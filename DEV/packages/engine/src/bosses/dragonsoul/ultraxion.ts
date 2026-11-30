@@ -231,6 +231,18 @@ export const UltraxionEncounter: BossEncounterModule = {
           preWarnMs: 0,
         },
         execute: (boss, engine) => {
+          const bPos = boss.position || { x: 500, y: 200 };
+          // 暮光时刻爆发视觉波纹：确保场上清晰可见暗影冲击范围
+          engine.effectsManager?.addGroundEffect({
+            kind: 'DAMAGE_ZONE',
+            spellId: 'hour_of_twilight_blast',
+            ownerId: boss.id,
+            x: bPos.x,
+            y: bPos.y,
+            radius: 300,
+            colorHex: '#7C3AED',
+            remainingMs: 1400,
+          });
           const living = livingFriendlies(engine);
           const soakIds = new Set(ai.ultraxSoakIds || []);
           const soakers = living.filter(u => soakIds.has(u.id) && isInTwilightRealm(u));
@@ -341,6 +353,18 @@ export const UltraxionEncounter: BossEncounterModule = {
     const casting = ai.currentCasting;
     if (casting?.skill.id === 'hour_of_twilight') {
       if (!ai.ultraxSoakIds) {
+        const bPos = boss.position || { x: 500, y: 200 };
+        // 暮光时刻读条 5 秒期间在 Boss 周围生成全团可见的暮光暗影预警圈
+        engine.effectsManager?.addGroundEffect({
+          kind: 'DAMAGE_ZONE',
+          spellId: 'hour_of_twilight',
+          ownerId: boss.id,
+          x: bPos.x,
+          y: bPos.y,
+          radius: 280,
+          colorHex: '#6D28D9',
+          remainingMs: 5000,
+        });
         const living = livingFriendlies(engine);
         const soakCount = living.length >= 15 ? 5 : Math.min(2, living.length);
         ai.ultraxSoakIds = pickSoakGroup(living, soakCount);

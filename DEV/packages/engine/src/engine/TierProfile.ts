@@ -130,10 +130,12 @@ export const AI_BOSS_BUDGET_SINGLE_DPS = 5000;
 /** 坦克相对满额 DPS 的折算；治疗不计入 Boss 血量预算 */
 export const AI_BOSS_BUDGET_TANK_FRAC = 0.8;
 export const AI_BOSS_BUDGET_HEALER_FRAC = 0;
-/** 英雄本相对普通本：Boss 血量倍率 */
+/** 英雄本相对普通本：Boss 血量倍率（血量保持不变） */
 export const HEROIC_DIFFICULTY_MULT = 1.5;
-/** 英雄本相对普通本：敌方/Boss 输出倍率 */
-export const HEROIC_ENEMY_DAMAGE_MULT = 1.2;
+/** 普通本敌方（Boss 与小怪）攻击倍率：20 轮全 AI 实测通过率 ~85%（17/20） */
+export const NORMAL_ENEMY_DAMAGE_MULT = 1.5;
+/** 英雄本（YX）敌方（Boss 与小怪）攻击倍率：20 轮全 AI 实测通过率 ~60%（12/20） */
+export const HEROIC_ENEMY_DAMAGE_MULT = 2.95;
 
 /** AI 队伍角色构成（与 DUNGEON_ROLE_QUOTAS 中位一致） */
 const AI_RAID_COMPOSITION = {
@@ -196,11 +198,12 @@ export function buildDungeonBossHpList(
   });
 }
 
-/** 难度对敌方/Boss 输出的倍率：普通 1.0，英雄 1.2，自定义由 coeff 处理 */
+/** 难度对敌方（Boss/小怪）输出的倍率：普通 1.5（~85%通过），英雄 2.95（~60%通过），自定义由 coeff 处理 */
 export function getDifficultyNumericMult(
   difficulty: 'NORMAL' | 'HEROIC' | 'CUSTOM',
 ): number {
   if (difficulty === 'HEROIC') return HEROIC_ENEMY_DAMAGE_MULT;
+  if (difficulty === 'NORMAL') return NORMAL_ENEMY_DAMAGE_MULT;
   return 1;
 }
 

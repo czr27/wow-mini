@@ -1,5 +1,6 @@
 import { facingPoseFromRad, type FacingPose } from '../facingOctant';
 import { recordSpriteCacheTiming } from '../CombatCanvas.js';
+import { resolveGraphicsQualitySpec } from '../../config/graphicsQualityConfig.js';
 
 export type PixelAction = 'idle' | 'move' | 'cast' | 'hit';
 
@@ -247,7 +248,13 @@ export function displayBucketedSprite(opts: BucketedSpriteDisplayOpts): HTMLCanv
   const dy = baseDy + (opts.offsetY ?? 0);
 
   opts.ctx.save();
-  opts.ctx.imageSmoothingEnabled = false;
+  const qSpec = resolveGraphicsQualitySpec();
+  if (opts.namespace.endsWith('_prop') || (qSpec.characterCrispDownscale && opts.scale < 1)) {
+    opts.ctx.imageSmoothingEnabled = true;
+    opts.ctx.imageSmoothingQuality = opts.namespace.endsWith('_prop') ? 'medium' : 'high';
+  } else {
+    opts.ctx.imageSmoothingEnabled = false;
+  }
   opts.ctx.drawImage(sprite, 0, 0, opts.width, opts.height, dx, dy, dw, dh);
   if (activeSpriteDrawCapture) {
     activeSpriteDrawCapture({

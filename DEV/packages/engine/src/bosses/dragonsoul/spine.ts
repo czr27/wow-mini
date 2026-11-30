@@ -122,32 +122,6 @@ export const SpineEncounter: BossEncounterModule = {
           }
         },
       },
-      {
-        id: 'fiery_grip',
-        name: '炽热抓握提示',
-        castTimeMs: 1000,
-        cooldownMs: 30_000,
-        lastCastMs: -25_000,
-        interruptible: false,
-        school: 'FIRE',
-        range: 400,
-        targetKind: 'AOE',
-        description: '预告滚转：全员需抓稳',
-        dbm: {
-          advice: '即将滚转！点击「抓稳防翻」',
-          voiceText: '抓稳防翻',
-          severity: 'CRITICAL',
-          preWarnMs: 0,
-        },
-        execute: (boss, engine) => {
-          engine.effectsManager?.addFloatingText({
-            targetId: boss.id,
-            text: '⚠️ 即将滚转！按住抓稳！',
-            category: 'STATUS',
-            isCrit: true,
-          });
-        },
-      },
     ];
   },
 

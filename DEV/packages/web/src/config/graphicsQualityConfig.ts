@@ -4,6 +4,7 @@
  */
 
 export const GRAPHICS_QUALITY_STORAGE_KEY = 'cata_graphics_quality_v1';
+export const DEFAULT_GRAPHICS_QUALITY = 35;
 
 export interface GraphicsQualitySpec {
   /** 0 = max performance (coarse baseline), 100 = max quality (fine detail & smooth trails) */
@@ -22,6 +23,12 @@ export interface GraphicsQualitySpec {
   trajectoryGlowPass: boolean;
   /** Whether distant units in 20-man may be throttled to 2fps */
   allowDistant2FpsThrottle: boolean;
+  /** Downscale smoothing for pixel sprites when drawn <1x (false at perf-max = coarse nearest-neighbor, true at quality = crisp downscale) */
+  characterCrispDownscale: boolean;
+  /** Yaw quantization buckets for class paper-doll sprites (16 at perf-max -> 32 at quality-max) */
+  characterYawBuckets: number;
+  /** Animation frame bucket step in ms for class paper-doll sprites (100ms at perf-max -> 50ms at quality-max) */
+  characterAnimStepMs: number;
 }
 
 let activeQuality = (() => {
@@ -36,7 +43,7 @@ let activeQuality = (() => {
   } catch {
     // ignore
   }
-  return 0;
+  return DEFAULT_GRAPHICS_QUALITY;
 })();
 
 const listeners = new Set<(q: number) => void>();
@@ -85,5 +92,8 @@ export function resolveGraphicsQualitySpec(quality = activeQuality): GraphicsQua
     trajectoryFineSegments: Math.round(4 + normalized * 20),
     trajectoryGlowPass: q >= 15,
     allowDistant2FpsThrottle: q < 35,
+    characterCrispDownscale: q >= 40,
+    characterYawBuckets: q >= 65 ? 32 : 16,
+    characterAnimStepMs: q >= 65 ? 50 : 100,
   };
 }

@@ -108,3 +108,40 @@ export function applyFacingPoseTransform(ctx: CanvasRenderingContext2D, pose: Fa
     ctx.scale(pose.shoulderScale, pose.depthScaleY);
   }
 }
+
+/**
+ * Angular hysteresis around the front/back boundary (sin(rad) ≈ 0).
+ * Prevents a character's face from flickering front ↔ back when camera yaw
+ * or movement interpolation hovers near the side-view boundary.
+ */
+export function stabilizeFacingFrontBack(
+  rad: number,
+  prevIsBack?: boolean,
+  hysteresisSin = 0.22
+): { rad: number; isBack: boolean } {
+  const a = normalizeRad(Number.isFinite(rad) ? rad : Math.PI / 2);
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+
+  let isBack: boolean;
+  if (prevIsBack === undefined) {
+    isBack = s < -0.15;
+  } else if (prevIsBack) {
+    // Currently showing back: require decisive forward sin > +hysteresisSin to flip to front
+    isBack = s < hysteresisSin;
+  } else {
+    // Currently showing front: require decisive backward sin < -hysteresisSin to flip to back
+    isBack = s < -hysteresisSin;
+  }
+
+  // If held in previous side within deadzone, nudge angle onto the held hemisphere
+  if (!isBack && s < 0.08) {
+    const heldRad = Math.atan2(0.08, c >= 0 ? Math.max(0.1, c) : Math.min(-0.1, c));
+    return { rad: heldRad, isBack: false };
+  }
+  if (isBack && s > -0.22) {
+    const heldRad = Math.atan2(-0.22, c >= 0 ? Math.max(0.1, c) : Math.min(-0.1, c));
+    return { rad: heldRad, isBack: true };
+  }
+  return { rad: a, isBack };
+}

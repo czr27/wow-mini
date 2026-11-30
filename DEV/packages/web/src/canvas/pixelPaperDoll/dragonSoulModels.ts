@@ -3292,6 +3292,7 @@ export function renderDsPropPixel(
     width: W,
     height: H,
     scale,
+    offsetY: anchor === 'bottom-center' && propId === 'ds_pillar' ? Math.round(11 * scale) : 0,
     anchor,
     namespace: 'ds_prop',
     modelId: propId,

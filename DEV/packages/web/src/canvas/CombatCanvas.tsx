@@ -69,6 +69,7 @@ import {
   ISO_PITCH_DEG_DEFAULT,
   ISO_PITCH_DEG_MIN,
   ISO_PITCH_DEG_MAX,
+  getIsoPitchBounds,
   orbitRadiansPerPixel,
   pitchDegFromOrbitDrag,
   pitchDegToSin,
@@ -81,6 +82,7 @@ import {
   worldToView,
   type ViewCamera,
 } from './canvasViewMath.js';
+import { stabilizeFacingFrontBack } from './facingOctant.js';
 
 import { CLASS_COLORS } from '../components/AuthAndCharacterModal.js';
 import {
@@ -305,18 +307,40 @@ export const SCENE_BASE_SCALES = {
  * - 人类/人形/常规触须：1.00x
  * - 小狗/黑狼/猎豹/软泥/蒸汽/源质箭等小型单位：0.78x
  */
-export function resolveMonsterBodyScale(idOrModel: string, name?: string): number {
+/**
+ * 每个 Boss / 小怪独立的尺寸修正系数（在现有 resolveMonsterBodyScale 基础之上相乘）。
+ * 例如大检察官怀特迈恩（whitemane）作为双 Boss 阶段召唤物，乘以修正系数后与 Boss 本体保持同 scale。
+ */
+export const MONSTER_SCALE_MULTIPLIERS: Record<string, number> = {
+  // Boss 实际像素缩放 = 0.627 * 1.05 = 0.65835；Whitemane 召唤物基础 = 0.72 * 0.60 = 0.432
+  // 0.65835 / 0.432 ≈ 1.524，使怀特迈恩与 Boss 完全同 scale
+  whitemane: (SCENE_BASE_SCALES.battle.boss * 1.05) / (0.72 * SCENE_BASE_SCALES.battle.monster),
+};
+
+export function resolveMonsterScaleMultiplier(idOrModel: string, name?: string): number {
   const key = `${idOrModel || ''} ${name || ''}`.toLowerCase();
-  if (/lava_drake|skyfire_drake|gargoyle_sentry|暮光龙|熔岩幼龙|幼龙|石像鬼/.test(key)) {
-    return 1.35;
+  if (key.includes('whitemane') || key.includes('怀特迈恩')) {
+    return MONSTER_SCALE_MULTIPLIERS.whitemane ?? 1.0;
   }
-  if (/scourge_abom|oaf|hideous_amalgamation|troll_berserker|twilight_drakonid|ohgan|憎恶|木虱|融合怪|狂战士|龙人|奥根/.test(key)) {
-    return 1.22;
-  }
-  if (/hunting_hound|dark_wolf|panther|molten_slag|vapor|yorsahj_blood|blood_|elementium_arrow|elementium_bolt|猎犬|黑狼|神殿豹|熔渣|蒸汽|血红|酸绿|暗黄|钴蓝|暗紫|深黑|源质箭/.test(key)) {
-    return 0.78;
+  for (const [pattern, mult] of Object.entries(MONSTER_SCALE_MULTIPLIERS)) {
+    if (key.includes(pattern.toLowerCase())) {
+      return mult;
+    }
   }
   return 1.0;
+}
+
+export function resolveMonsterBodyScale(idOrModel: string, name?: string): number {
+  const key = `${idOrModel || ''} ${name || ''}`.toLowerCase();
+  let base = 1.0;
+  if (/lava_drake|skyfire_drake|gargoyle_sentry|暮光龙|熔岩幼龙|幼龙|石像鬼/.test(key)) {
+    base = 1.35;
+  } else if (/scourge_abom|oaf|hideous_amalgamation|troll_berserker|twilight_drakonid|ohgan|憎恶|木虱|融合怪|狂战士|龙人|奥根/.test(key)) {
+    base = 1.22;
+  } else if (/hunting_hound|dark_wolf|panther|molten_slag|vapor|yorsahj_blood|blood_|elementium_arrow|elementium_bolt|猎犬|黑狼|神殿豹|熔渣|蒸汽|血红|酸绿|暗黄|钴蓝|暗紫|深黑|源质箭/.test(key)) {
+    base = 0.78;
+  }
+  return base * resolveMonsterScaleMultiplier(idOrModel, name);
 }
 
 /** GM / 房间实时缩放倍率（默认 1.0，叠加在 SCENE_BASE_SCALES 之上） */
@@ -4029,7 +4053,10 @@ export const CombatCanvas: React.FC<Props> = ({
       pivotY,
       screenX: camScreenX,
       screenY: camScreenY,
-      pitchSin: pitchDegToSin(isMaze ? mazePitchDegRef.current : bossPitchDegRef.current),
+      pitchSin: pitchDegToSin(
+        isMaze ? mazePitchDegRef.current : bossPitchDegRef.current,
+        isGmModeRef.current
+      ),
       zoom,
     };
   };
@@ -4071,6 +4098,14 @@ export const CombatCanvas: React.FC<Props> = ({
   /** 玩家 / AI 移动方向（八向建模） */
   const playerMoveDirRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const lastPlayerPosForFacingRef = useRef<{ x: number; y: number } | null>(null);
+  /** Per-unit front/back face hysteresis state to prevent front↔back face flicker near side-view angles */
+  const unitFaceBackStateRef = useRef<Map<string, boolean>>(new Map());
+  const stabilizeUnitViewFacing = (unitId: string, rawViewRad: number): number => {
+    const prevBack = unitFaceBackStateRef.current.get(unitId);
+    const res = stabilizeFacingFrontBack(rawViewRad, prevBack);
+    unitFaceBackStateRef.current.set(unitId, res.isBack);
+    return res.rad;
+  };
   const unitMoveDirRef = useRef<Record<string, { dx: number; dy: number }>>({});
   const companionPositionsRef = useRef<Record<string, { x: number; y: number }>>({});
   /** 远端单位/首领 目标位置 + 速度矢量推算缓存（消除坐标广播跳帧感，定期权威纠偏） */
@@ -5286,7 +5321,9 @@ export const CombatCanvas: React.FC<Props> = ({
           drag.yawAtStart + dx * orbitRadiansPerPixel(ISO_ORBIT_PX_PER_TURN) * orbitSens;
         const nextPitch = pitchDegFromOrbitDrag(
           drag.pitchDegAtStart,
-          dy * pitchSens
+          dy * pitchSens,
+          undefined,
+          isGmModeRef.current
         );
         if (isMaze) {
           mazeYawRadRef.current = nextYaw;
@@ -7352,7 +7389,7 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
                   scale: mazeCharScale,
                   showName: false,
                   pixelScale: 0.92,
-                  facingRad: viewRelativeFacingRad(facingRad, viewCam),
+                  facingRad: stabilizeUnitViewFacing(u.id, viewRelativeFacingRad(facingRad, viewCam)),
                   isMoving: mazeMoving,
                   isHit: (unitHitUntilRef.current.get(u.id) ?? 0) > poseNowMs,
                   isCasting: (unitCastUntilRef.current.get(u.id) ?? 0) > poseNowMs,
@@ -7437,9 +7474,10 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         combatCanvasDebugTelemetry.viewZoomRaw = Number(mazeZoomRef.current.toFixed(2));
         combatCanvasDebugTelemetry.viewZoomMin = Number(mazeBounds.minZoom.toFixed(2));
         combatCanvasDebugTelemetry.viewZoomMax = Number(mazeBounds.maxZoom.toFixed(2));
+        const mazePitchBounds = getIsoPitchBounds(isGmModeRef.current);
         combatCanvasDebugTelemetry.viewPitchDeg = Math.round(mazePitchDegRef.current);
-        combatCanvasDebugTelemetry.viewPitchMin = ISO_PITCH_DEG_MIN;
-        combatCanvasDebugTelemetry.viewPitchMax = ISO_PITCH_DEG_MAX;
+        combatCanvasDebugTelemetry.viewPitchMin = mazePitchBounds.min;
+        combatCanvasDebugTelemetry.viewPitchMax = mazePitchBounds.max;
         const activeMazeMobs =
           currentEncounterPack > 0
             ? (trashMobsRef.current || []).filter(
@@ -9466,7 +9504,7 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
                   const unitPoseNowMs = Date.now();
                   drawClassCharacter(ctx, u, drawSp, !!isPlayer, u.id === selectedUnitId, tickCount, idx, {
                     showName: showNm && !showHp,
-                    facingRad: viewRelativeFacingRad(wFacing, viewCam),
+                    facingRad: stabilizeUnitViewFacing(u.id, viewRelativeFacingRad(wFacing, viewCam)),
                     scale: combatCharEffScale,
                     animTimeMs: unitAnimTimeMs,
                     isMoving: Boolean((u as { isMoving?: boolean }).isMoving),
@@ -10087,9 +10125,10 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         combatCanvasDebugTelemetry.viewZoomRaw = Number(bossZoomRef.current.toFixed(2));
         combatCanvasDebugTelemetry.viewZoomMin = Number(bossBounds.minZoom.toFixed(2));
         combatCanvasDebugTelemetry.viewZoomMax = Number(bossBounds.maxZoom.toFixed(2));
+        const bossPitchBounds = getIsoPitchBounds(isGmModeRef.current);
         combatCanvasDebugTelemetry.viewPitchDeg = Math.round(bossPitchDegRef.current);
-        combatCanvasDebugTelemetry.viewPitchMin = ISO_PITCH_DEG_MIN;
-        combatCanvasDebugTelemetry.viewPitchMax = ISO_PITCH_DEG_MAX;
+        combatCanvasDebugTelemetry.viewPitchMin = bossPitchBounds.min;
+        combatCanvasDebugTelemetry.viewPitchMax = bossPitchBounds.max;
         combatCanvasDebugTelemetry.viewMode = viewCam.mode;
         combatCanvasDebugTelemetry.runPhase = runPhase;
         combatCanvasDebugTelemetry.mazeMobNames =

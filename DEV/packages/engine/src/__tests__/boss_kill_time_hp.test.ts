@@ -8,6 +8,7 @@ import {
   AI_BOSS_BUDGET_SINGLE_DPS,
   AI_BOSS_BUDGET_TANK_FRAC,
   HEROIC_DIFFICULTY_MULT,
+  NORMAL_ENEMY_DAMAGE_MULT,
   HEROIC_ENEMY_DAMAGE_MULT,
   estimateAiRaidDps,
   computeBossHpForKillTime,
@@ -26,7 +27,8 @@ describe('Boss 击杀时长血量预算（AI 队伍 DPS）', () => {
     assert.equal(AI_BOSS_BUDGET_SINGLE_DPS, 5000);
     assert.equal(AI_BOSS_BUDGET_TANK_FRAC, 0.8);
     assert.equal(HEROIC_DIFFICULTY_MULT, 1.5);
-    assert.equal(HEROIC_ENEMY_DAMAGE_MULT, 1.2);
+    assert.equal(NORMAL_ENEMY_DAMAGE_MULT, 1.5);
+    assert.equal(HEROIC_ENEMY_DAMAGE_MULT, 2.95);
 
     const d5 = estimateAiRaidDps('5man');
     const d20 = estimateAiRaidDps('20man');
@@ -40,8 +42,8 @@ describe('Boss 击杀时长血量预算（AI 队伍 DPS）', () => {
     assert.equal(BOSS_KILL_TIME_SEC['5man'].final, 180);
     assert.equal(BOSS_KILL_TIME_SEC['20man'].normal, 180);
     assert.equal(BOSS_KILL_TIME_SEC['20man'].final, 300);
-    assert.equal(getDifficultyNumericMult('HEROIC'), 1.2);
-    assert.equal(getDifficultyNumericMult('NORMAL'), 1);
+    assert.equal(getDifficultyNumericMult('HEROIC'), 2.95);
+    assert.equal(getDifficultyNumericMult('NORMAL'), 1.5);
   });
 
   it('3. 英雄血量 / (DPS×1.5) ≈ 目标秒数（±5%）', () => {

@@ -12,6 +12,7 @@ import {
   type PixelBuffer,
   type PixelLayerFlags,
 } from './pixelCore';
+import { resolveGraphicsQualitySpec } from '../../config/graphicsQualityConfig.js';
 
 export type WowClassId =
   | 'WARRIOR'
@@ -448,7 +449,6 @@ export function renderWowClassPixel64(
   const meta = WOW_CLASSES_META.find((m) => m.id === opts.classId)!;
   const layers: PixelLayerFlags = { ...DEFAULT_PIXEL_LAYERS, ...opts.layers };
 
-  const { pose, cos, sin, isBack, cloakFront } = getContinuousPose(opts.rad);
   const moving = opts.action === 'move';
   const casting = opts.action === 'cast';
   const hitting = opts.action === 'hit';
@@ -472,11 +472,18 @@ export function renderWowClassPixel64(
   const W = 64;
   const H = 80;
   const midX = 32;
-  const yawBucket = computeYawBucket(opts.rad);
-  const animBucket = computeAnimBucket(opts.timeMs, 100, 12);
-  const bucketTimeMs = animBucket * 100;
+  const qSpec = resolveGraphicsQualitySpec();
+  const yawBuckets = qSpec.characterYawBuckets;
+  const yawBucket = computeYawBucket(opts.rad, yawBuckets);
+  // 使用桶中心角计算统一姿态，防止同一朝向桶因不同边界角度首次命中缓存而出现正/反两张脸闪烁
+  const bucketRad = (yawBucket / yawBuckets) * Math.PI * 2 - Math.PI;
+  const { pose, cos, sin, isBack, cloakFront } = getContinuousPose(bucketRad);
+  const animStepMs = qSpec.characterAnimStepMs;
+  const animBucketCount = animStepMs <= 50 ? 24 : 12;
+  const animBucket = computeAnimBucket(opts.timeMs, animStepMs, animBucketCount);
+  const bucketTimeMs = animBucket * animStepMs;
   const layerMask = `${layers.shadow ? 1 : 0}${layers.ring ? 1 : 0}${layers.cloak ? 1 : 0}${layers.body ? 1 : 0}${layers.head ? 1 : 0}${layers.weapon ? 1 : 0}`;
-  const variantKey = `a:${opts.action}|l:${layerMask}`;
+  const variantKey = `a:${opts.action}|l:${layerMask}|y${qSpec.characterYawBuckets}`;
 
   displayBucketedSprite({
     ctx,

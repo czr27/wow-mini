@@ -19,37 +19,49 @@
  */
 export const ISO_PITCH_DEG_MIN = 3;
 export const ISO_PITCH_DEG_MAX = 90;
+export const ISO_PITCH_DEG_GM_MIN = -20;
+export const ISO_PITCH_DEG_GM_MAX = 110;
 export const ISO_PITCH_DEG_DEFAULT = 60;
-/** Ground view-depth scale at 20° / 90°. */
+/** Ground view-depth scale at 3° / 90°. */
 export const ISO_PITCH_SQUASH_AT_MIN = 0.4;
 export const ISO_PITCH_SQUASH_AT_MAX = 1;
 export const ISO_ORBIT_PX_PER_TURN = 514;
 export const ISO_PITCH_DRAG_PX_FULL = 140;
 
-export function clampIsoPitchDeg(pitchDeg: number): number {
-  if (!Number.isFinite(pitchDeg)) return ISO_PITCH_DEG_DEFAULT;
-  return Math.min(ISO_PITCH_DEG_MAX, Math.max(ISO_PITCH_DEG_MIN, pitchDeg));
+export function getIsoPitchBounds(isGmMode = false): { min: number; max: number } {
+  return isGmMode
+    ? { min: ISO_PITCH_DEG_GM_MIN, max: ISO_PITCH_DEG_GM_MAX }
+    : { min: ISO_PITCH_DEG_MIN, max: ISO_PITCH_DEG_MAX };
 }
 
-/** Map pitch degrees → view-depth Y-scale (20°→0.4 … 90°→1). */
-export function pitchDegToSin(pitchDeg: number): number {
-  const d = clampIsoPitchDeg(pitchDeg);
+export function clampIsoPitchDeg(pitchDeg: number, isGmMode = false): number {
+  if (!Number.isFinite(pitchDeg)) return ISO_PITCH_DEG_DEFAULT;
+  const { min, max } = getIsoPitchBounds(isGmMode);
+  return Math.min(max, Math.max(min, pitchDeg));
+}
+
+/** Map pitch degrees → view-depth Y-scale (3°→0.4 … 90°→1; GM [-20,110] extrapolates safely >= 0.18). */
+export function pitchDegToSin(pitchDeg: number, isGmMode = false): number {
+  const d = clampIsoPitchDeg(pitchDeg, isGmMode);
   const t = (d - ISO_PITCH_DEG_MIN) / (ISO_PITCH_DEG_MAX - ISO_PITCH_DEG_MIN);
-  return ISO_PITCH_SQUASH_AT_MIN + t * (ISO_PITCH_SQUASH_AT_MAX - ISO_PITCH_SQUASH_AT_MIN);
+  const raw = ISO_PITCH_SQUASH_AT_MIN + t * (ISO_PITCH_SQUASH_AT_MAX - ISO_PITCH_SQUASH_AT_MIN);
+  return Math.max(0.18, raw);
 }
 
 /** @deprecated Prefer pitchDegToSin(ISO_PITCH_DEG_DEFAULT). */
 export const ISO_PITCH_SIN = pitchDegToSin(ISO_PITCH_DEG_DEFAULT);
 
-/** Mouse down (positive dy) → 90°; mouse up → 20°. */
+/** Mouse down (positive dy) → max pitch; mouse up → min pitch. */
 export function pitchDegFromOrbitDrag(
   pitchDegAtStart: number,
   clientDy: number,
-  pxFullRange = ISO_PITCH_DRAG_PX_FULL
+  pxFullRange = ISO_PITCH_DRAG_PX_FULL,
+  isGmMode = false
 ): number {
-  const span = ISO_PITCH_DEG_MAX - ISO_PITCH_DEG_MIN;
+  const { min, max } = getIsoPitchBounds(isGmMode);
+  const span = max - min;
   const delta = (clientDy / Math.max(1, pxFullRange)) * span;
-  return clampIsoPitchDeg(pitchDegAtStart + delta);
+  return clampIsoPitchDeg(pitchDegAtStart + delta, isGmMode);
 }
 
 export type ViewCamera = {
