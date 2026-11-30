@@ -163,3 +163,56 @@ export function drawUnitSelectionRing(
 
   ctx.restore();
 }
+
+export interface UnitGroundAnchorParams {
+  x?: number;
+  y?: number;
+  shadowRx: number;
+  shadowRy: number;
+  shadowAlpha?: number;
+  ringRx?: number;
+  ringRy?: number;
+  isSelected?: boolean;
+  isEnemy?: boolean;
+  isSelf?: boolean;
+  classId?: string | null;
+  role?: string | null;
+  isBoss?: boolean;
+  facingRad?: number;
+  tickCount: number;
+}
+
+/**
+ * Shared foot-center ground anchor drawer (shadow + optional selection ring).
+ * Defaults to (0, 0) so Bosses, Players, Allies, Pets, Adds, and Trash Mobs
+ * always plant their shadow and selection ring strictly at their feet midpoint.
+ */
+export function drawUnitGroundAnchor(
+  ctx: CanvasRenderingContext2D,
+  opts: UnitGroundAnchorParams
+): void {
+  const cx = opts.x ?? 0;
+  const cy = opts.y ?? 0;
+  ctx.save();
+  ctx.fillStyle = `rgba(0, 0, 0, ${opts.shadowAlpha ?? 0.45})`;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, opts.shadowRx, opts.shadowRy, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  if (opts.isSelected) {
+    drawUnitSelectionRing(ctx, {
+      x: cx,
+      y: cy,
+      rx: opts.ringRx ?? opts.shadowRx * 1.15,
+      ry: opts.ringRy ?? opts.shadowRy * 1.15,
+      isEnemy: opts.isEnemy,
+      isSelf: opts.isSelf,
+      classId: opts.classId,
+      role: opts.role,
+      isBoss: opts.isBoss,
+      facingRad: opts.facingRad,
+      tickCount: opts.tickCount,
+    });
+  }
+}

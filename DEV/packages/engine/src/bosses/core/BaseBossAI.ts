@@ -38,6 +38,9 @@ export class BaseBossAI {
   /** 窒息术后安全治疗窗口期（首领行动锁定） */
   public asphyxiatePostDelay = 0;
 
+  /** 首领当前战斗累计毫秒数（所有 Boss 统一记录） */
+  public fightMs = 0;
+
   /** 当前加载的副本首领特性模块 */
   public encounterModule: BossEncounterModule | null = null;
 
@@ -133,6 +136,8 @@ export class BaseBossAI {
     if (!this.bossPersonality) {
       this.bossPersonality = createAIPersonality(boss.name || this.bossId, boss.id || this.bossId);
     }
+
+    this.fightMs += Math.max(0, deltaMs);
 
     // 1. 首领硬直与安全治疗窗口校验
     if (this.asphyxiatePostDelay > 0) {

@@ -5,7 +5,7 @@ export const SHADOWFANG_MAZE_PROFILE: MazeDungeonProfile = {
   dungeonId: 'shadowfang_keep',
   name: '影牙城堡',
   tier: '5man',
-  targetTravelMs: 7000,
+  targetTravelMs: 14000,
   theme: {
     id: 'sfk_cobble',
     floorColor: '#3a3a42',
@@ -31,7 +31,7 @@ export const DRAGON_SOUL_MAZE_PROFILE: MazeDungeonProfile = {
   dungeonId: 'dragon_soul',
   name: '巨龙之魂',
   tier: '20man',
-  targetTravelMs: 14000,
+  targetTravelMs: 28000,
   theme: {
     id: 'ds_obsidian',
     floorColor: '#2a1520',
@@ -49,7 +49,7 @@ export const DRAGON_SOUL_MAZE_PROFILE: MazeDungeonProfile = {
       '裂隙暮光卫士',
       '黑角军团斥候',
     ],
-    models: ['TWILIGHT_DRAKONID', 'LAVA_DRAKE', 'TWILIGHT_VOIDWEAVER', 'DRAGON_ANNIHILATOR'],
+    models: ['TWILIGHT_DRAKONID', 'LAVA_DRAKE', 'TWILIGHT_DRAKONID', 'LAVA_DRAKE'],
   },
 };
 
@@ -58,7 +58,7 @@ export const DEADMINES_MAZE_PROFILE: MazeDungeonProfile = {
   dungeonId: 'deadmines',
   name: '死亡矿井',
   tier: '5man',
-  targetTravelMs: 7000,
+  targetTravelMs: 14000,
   theme: {
     id: 'dm_steam',
     floorColor: '#3f3a32',
@@ -78,7 +78,7 @@ export const SCARLET_MONASTERY_MAZE_PROFILE: MazeDungeonProfile = {
   dungeonId: 'scarlet_monastery',
   name: '血色修道院',
   tier: '5man',
-  targetTravelMs: 7000,
+  targetTravelMs: 14000,
   theme: {
     id: 'sm_marble',
     floorColor: '#4a4040',
@@ -89,7 +89,7 @@ export const SCARLET_MONASTERY_MAZE_PROFILE: MazeDungeonProfile = {
   },
   trash: {
     packNames: ['血色新兵', '血色僧侣', '血色仆从', '血色百夫长', '血色追踪者'],
-    models: ['SCARLET_FOOTMAN', 'SCARLET_ACOLYTE', 'SCARLET_FOOTMAN', 'SCARLET_ACOLYTE'],
+    models: ['SCARLET_FOOTMAN', 'SCARLET_ACOLYTE', 'SCARLET_CENTURION', 'SCARLET_TRACKER'],
   },
 };
 
@@ -98,7 +98,7 @@ export const STRATHOLME_MAZE_PROFILE: MazeDungeonProfile = {
   dungeonId: 'stratholme',
   name: '斯坦索姆',
   tier: '5man',
-  targetTravelMs: 7000,
+  targetTravelMs: 14000,
   theme: {
     id: 'strat_ash',
     floorColor: '#3a322c',
@@ -109,7 +109,7 @@ export const STRATHOLME_MAZE_PROFILE: MazeDungeonProfile = {
   },
   trash: {
     packNames: ['血色火枪手', '天灾憎恶', '通灵塔侍僧', '石像鬼哨兵', '食尸鬼群'],
-    models: ['SCOURGE_ABOM', 'GARGOYLE_SENTRY', 'SCOURGE_ABOM', 'GARGOYLE_SENTRY'],
+    models: ['SCOURGE_ABOM', 'GARGOYLE_SENTRY', 'ACOLYTE_ZIGGURAT', 'SCOURGE_ABOM'],
   },
 };
 
@@ -118,7 +118,7 @@ export const ZULGURUB_MAZE_PROFILE: MazeDungeonProfile = {
   dungeonId: 'zulgurub',
   name: '祖尔格拉布',
   tier: '5man',
-  targetTravelMs: 7000,
+  targetTravelMs: 14000,
   theme: {
     id: 'zg_jungle',
     floorColor: '#2f3a28',

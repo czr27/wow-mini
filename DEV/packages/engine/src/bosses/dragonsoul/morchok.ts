@@ -1,10 +1,12 @@
 import type { BossEncounterModule, BossSkill } from '../core/BossTypes.js';
+import { isHumanTargetUnit } from '../core/BossTargetPicker.js';
 import type { CombatEngine } from '../../engine/CombatEngine.js';
 import type { Unit } from '../../types.js';
 
 export const CRUSH_ARMOR_SPELL_ID = 'crush_armor';
 export const RESONATING_CRYSTAL_SPELL_ID = 'resonating_crystal';
 export const RESONATING_CRYSTAL_LINK_ID = 'resonating_crystal_link';
+export const RESONATING_CRYSTAL_RADIUS_PX = 36;
 export const MORCHOK_PILLAR_SPELL_ID = 'morchok_pillar';
 
 export type MorchokCrystal = {
@@ -15,6 +17,7 @@ export type MorchokCrystal = {
 };
 
 export type MorchokAiState = {
+  fightMs?: number;
   morchokFightMs?: number;
   morchokPhase?: 'main' | 'black_blood';
   morchokPhaseAcc?: number;
@@ -149,7 +152,7 @@ export const MorchokEncounter: BossEncounterModule = {
         school: 'NATURE',
         range: 360,
         targetKind: 'AOE',
-        description: '连线最近若干人，12s 后爆炸；贴水晶伤害更低',
+        description: `连线最近若干人，12s 后爆炸；靠近水晶圈（${RESONATING_CRYSTAL_RADIUS_PX}px 内）提前吸收并降低伤害`,
         dbm: {
           advice: '靠近共鸣水晶减伤',
           voiceText: '靠近水晶',
@@ -165,11 +168,15 @@ export const MorchokEncounter: BossEncounterModule = {
           const cx = (ranged.position?.x ?? 300) + 40;
           const cy = (ranged.position?.y ?? 220) - 20;
           const linkCount = living.length >= 15 ? 7 : Math.min(3, living.length);
-          const sorted = [...living].sort(
-            (a, b) =>
+          const sorted = [...living].sort((a, b) => {
+            const ha = isHumanTargetUnit(a) ? 0 : 1;
+            const hb = isHumanTargetUnit(b) ? 0 : 1;
+            if (ha !== hb) return ha - hb;
+            return (
               dist(a.position || { x: 0, y: 0 }, { x: cx, y: cy }) -
-              dist(b.position || { x: 0, y: 0 }, { x: cx, y: cy }),
-          );
+              dist(b.position || { x: 0, y: 0 }, { x: cx, y: cy })
+            );
+          });
           const linked = sorted.slice(0, linkCount).map(u => u.id);
           if (!ai.morchokCrystals) ai.morchokCrystals = [];
           ai.morchokCrystals.push({
@@ -179,14 +186,15 @@ export const MorchokEncounter: BossEncounterModule = {
             explodeAtFightMs: (ai.morchokFightMs || 0) + 12_000,
           });
           engine.effectsManager?.addGroundEffect({
-            kind: 'DAMAGE_ZONE',
+            kind: 'UTILITY_ZONE',
             spellId: RESONATING_CRYSTAL_SPELL_ID,
             ownerId: boss.id,
             x: cx,
             y: cy,
-            radius: 28,
-            colorHex: '#60A5FA',
+            radius: RESONATING_CRYSTAL_RADIUS_PX,
+            colorHex: '#FACC15',
             remainingMs: 12_000,
+            tickValue: 0,
           });
           for (const id of linked) {
             const targetUnit = living.find(x => x.id === id);
@@ -298,14 +306,15 @@ export const MorchokEncounter: BossEncounterModule = {
           ];
           for (const p of ai.morchokPillars) {
             engine.effectsManager?.addGroundEffect({
-              kind: 'HEAL_ZONE',
+              kind: 'UTILITY_ZONE',
               spellId: MORCHOK_PILLAR_SPELL_ID,
               ownerId: boss.id,
               x: p.x,
               y: p.y,
               radius: p.radius,
-              colorHex: '#A8A29E',
+              colorHex: '#FACC15',
               remainingMs: 12_000,
+              tickValue: 0,
             });
           }
           engine.effectsManager?.addFloatingText({
@@ -321,7 +330,8 @@ export const MorchokEncounter: BossEncounterModule = {
 
   onTick(deltaMs, boss, engine, bossAiRaw) {
     const ai = bossAiRaw as MorchokAiState;
-    ai.morchokFightMs = (ai.morchokFightMs || 0) + deltaMs;
+    ai.fightMs = Math.max(ai.fightMs || 0, ai.morchokFightMs || 0) + deltaMs;
+    ai.morchokFightMs = ai.fightMs;
     if (!ai.morchokPhase) ai.morchokPhase = 'main';
     if (!ai.morchokCrystals) ai.morchokCrystals = [];
 
@@ -342,11 +352,48 @@ export const MorchokEncounter: BossEncounterModule = {
     }
 
     // 共鸣水晶：连线 AI 主动靠近吸收 + 到期爆炸
-    const fightMs = ai.morchokFightMs || 0;
+    const fightMs = Math.max(ai.fightMs ?? 0, ai.morchokFightMs ?? 0);
     const living = livingFriendlies(engine);
     const pending: MorchokCrystal[] = [];
     for (const c of ai.morchokCrystals) {
       if (fightMs < c.explodeAtFightMs) {
+        // 连线目标（含玩家或 AI）靠近水晶时，及时清除共鸣水晶连线 debuff 提前完成吸收
+        const remainingLinkedIds: string[] = [];
+        for (const id of c.linkedIds) {
+          const u = living.find(x => x.id === id);
+          if (!u?.position) {
+            remainingLinkedIds.push(id);
+            continue;
+          }
+          const d = dist(u.position, c);
+          if (d <= RESONATING_CRYSTAL_RADIUS_PX) {
+            const hadLink = (u.buffs || []).some(b => b.spellId === RESONATING_CRYSTAL_LINK_ID);
+            if (hadLink) {
+              if (engine.auraManager?.removeBuff) {
+                engine.auraManager.removeBuff(u, RESONATING_CRYSTAL_LINK_ID, boss.id);
+              } else {
+                u.buffs = (u.buffs || []).filter(b => b.spellId !== RESONATING_CRYSTAL_LINK_ID);
+              }
+              engine.effectsManager?.addFloatingText({
+                targetId: u.id,
+                text: '💎 已靠近共鸣水晶，连线吸收！',
+                category: 'STATUS',
+                isCrit: false,
+              });
+              engine.logCombatAction({
+                actorId: boss.id,
+                spellId: RESONATING_CRYSTAL_LINK_ID,
+                spellName: '共鸣水晶连线',
+                kind: 'CAST_LAND',
+                targetId: u.id,
+                visualTone: 'FRIENDLY',
+              });
+            }
+          } else {
+            remainingLinkedIds.push(id);
+          }
+        }
+        c.linkedIds = remainingLinkedIds;
         // AI 队友被点名共鸣水晶连线时主动向水晶移动
         for (const id of c.linkedIds) {
           const u = living.find(x => x.id === id);
@@ -362,13 +409,19 @@ export const MorchokEncounter: BossEncounterModule = {
             };
           }
         }
-        pending.push(c);
+        if (c.linkedIds.length > 0) {
+          pending.push(c);
+        }
         continue;
       }
       for (const id of c.linkedIds) {
         const u = living.find(x => x.id === id);
         if (!u) continue;
-        u.buffs = (u.buffs || []).filter(b => b.spellId !== RESONATING_CRYSTAL_LINK_ID);
+        if (engine.auraManager?.removeBuff) {
+          engine.auraManager.removeBuff(u, RESONATING_CRYSTAL_LINK_ID, boss.id);
+        } else {
+          u.buffs = (u.buffs || []).filter(b => b.spellId !== RESONATING_CRYSTAL_LINK_ID);
+        }
         const d = dist(u.position || { x: 0, y: 0 }, c);
         const baseFar = Math.round(
           Math.max(living.length >= 15 ? 95_000 : 75_000, (u.maxHp || 100_000) * 0.85) * furiousMult(ai)
@@ -382,6 +435,7 @@ export const MorchokEncounter: BossEncounterModule = {
           isCrit: d > 40,
         });
       }
+      c.linkedIds = [];
     }
     ai.morchokCrystals = pending;
 

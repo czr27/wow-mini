@@ -234,10 +234,16 @@ export function runCombatTickFrame(ctx: CombatTickCtx, state: CombatTickMutableS
           // Cast complete → local resolve + EFFECT publish
           if (player) {
             let loggedLocalLand = false;
+            let capturedChainTargetIds: string[] | undefined;
             if (!localCast.isChannel) {
               const origLog = engine.logCombatAction.bind(engine);
               engine.logCombatAction = ((partial: any) => {
-                if (partial?.actorId === player.id) loggedLocalLand = true;
+                if (partial?.actorId === player.id) {
+                  loggedLocalLand = true;
+                  if (Array.isArray(partial?.chainTargetIds) && partial.chainTargetIds.length > 0) {
+                    capturedChainTargetIds = [...partial.chainTargetIds];
+                  }
+                }
                 return origLog(partial);
               }) as CombatEngine['logCombatAction'];
               try {
@@ -262,8 +268,9 @@ export function runCombatTickFrame(ctx: CombatTickCtx, state: CombatTickMutableS
               unitId: myId,
               spellId: localCast.spellId,
               spellName: localCast.spellName,
-              targetId: localCast.targetId || myId,
+              targetId: capturedChainTargetIds?.[0] || localCast.targetId || myId,
               isHarmful: !!localCast.isHarmful,
+              ...(capturedChainTargetIds ? { chainTargetIds: capturedChainTargetIds } : {}),
             });
           }
           ctx.playerCastRef.current = null;
@@ -347,7 +354,6 @@ export function runCombatTickFrame(ctx: CombatTickCtx, state: CombatTickMutableS
     if (ctx.companionCastsRef) {
       ctx.companionCastsRef.current = nextCompanionCasts;
     }
-    ctx.setCompanionCasts(nextCompanionCasts);
     const boss = engine.bossUnit;
     if (boss) {
       syncBossCastHud({
@@ -360,13 +366,21 @@ export function runCombatTickFrame(ctx: CombatTickCtx, state: CombatTickMutableS
     if (ctx.wipeNetworkVote && !ctx.wipeNetworkVote.resolved) {
       ctx.setWipeVoteTimerMs(Math.max(0, ctx.wipeNetworkVote.timeoutMs - (now - ctx.wipeNetworkVote.startedAtMs)));
     }
-    ctx.setFriendlyUnits([...engine.friendlyUnits]);
-    // Re-copy boss so canvas sees isCasting / castProgress nameplate fields
-    ctx.setBossUnit(engine.bossUnit ? { ...engine.bossUnit } : undefined);
-    // Local ground rings (own totems + remote GROUND_PLACE apply) must reach React/canvas
-    ctx.setGroundEffects([...(engine.effectsManager?.groundEffects || [])]);
-    ctx.setFloatingTexts([...(engine.effectsManager?.floatingTexts || [])]);
-    ctx.setTargetBossName(rsm.getCurrentBoss()?.name || '首领');
+    // 20人本战斗中将 React HUD 快照提交节流至 10Hz（每 2 tick 一次），降低整树重渲染压力；仿真逻辑仍保持 20Hz
+    const shouldSyncGuestHud =
+      engine.friendlyUnits.length <= 5 ||
+      rsm.phase !== 'BOSS_COMBAT' ||
+      state.tickCount % 2 === 0;
+    if (shouldSyncGuestHud) {
+      ctx.setCompanionCasts(nextCompanionCasts);
+      ctx.setFriendlyUnits([...engine.friendlyUnits]);
+      // Re-copy boss so canvas sees isCasting / castProgress nameplate fields
+      ctx.setBossUnit(engine.bossUnit ? { ...engine.bossUnit } : undefined);
+      // Local ground rings (own totems + remote GROUND_PLACE apply) must reach React/canvas
+      ctx.setGroundEffects([...(engine.effectsManager?.groundEffects || [])]);
+      ctx.setFloatingTexts([...(engine.effectsManager?.floatingTexts || [])]);
+      ctx.setTargetBossName(rsm.getCurrentBoss()?.name || '首领');
+    }
     return;
   }
 
@@ -445,7 +459,9 @@ export function runCombatTickFrame(ctx: CombatTickCtx, state: CombatTickMutableS
     ctx.isNetworkHostRef.current && !!ctx.activeRoomIdRef.current && netClient.connected;
   if (networkedHost) {
     withNetworkVitals(engine, () => {
-      rsm.tick(deltaMs);
+      if (rsm.phase !== 'TRAVEL_RECOVERY') {
+        rsm.tick(deltaMs);
+      }
     });
   } else {
     rsm.tick(deltaMs);
@@ -501,9 +517,13 @@ export function runCombatTickFrame(ctx: CombatTickCtx, state: CombatTickMutableS
   }
 
   // Host broadcasts compact combat state + cast/CD timelines (~10Hz)
+  // 20人本战斗中将 10Hz 网络广播错峰到奇数 tick（与偶数 tick 的 React HUD 同步错开），避免同帧叠加卡顿尖峰
   if (ctx.isNetworkHostRef.current && ctx.activeRoomIdRef.current && netClient.connected) {
     const now = Date.now();
-    if (now - ctx.lastCombatBroadcastMsRef.current >= 100) {
+    const is20ManCombat = engine.friendlyUnits.length > 5 && rsm.phase === 'BOSS_COMBAT';
+    const broadcastIntervalMs = is20ManCombat ? 90 : 100;
+    const isStaggeredBroadcastTick = !is20ManCombat || state.tickCount % 2 === 1;
+    if (isStaggeredBroadcastTick && now - ctx.lastCombatBroadcastMsRef.current >= broadcastIntervalMs) {
       ctx.lastCombatBroadcastMsRef.current = now;
       const casts: NetworkCastTimeline[] = engine.getPendingCasts().map((c) => ({
         unitId: c.casterId,
@@ -578,18 +598,21 @@ export function runCombatTickFrame(ctx: CombatTickCtx, state: CombatTickMutableS
         }
       }
       const groundEffects = (engine.effectsManager?.groundEffects || []).map(serializeGroundEffectWire);
-      const floatingTexts = (engine.effectsManager?.floatingTexts || []).map((f) => ({
-        id: f.id,
-        targetId: f.targetId,
-        sourceId: f.sourceId,
-        text: f.text,
-        category: f.category,
-        isCrit: f.isCrit,
-        isFromPlayerOrPet: f.isFromPlayerOrPet,
-        isToPlayer: f.isToPlayer,
-        xOffset: f.xOffset,
-        createdAtMs: f.createdAtMs,
-      }));
+      // 仅广播最近 450ms 内的新跳字（覆盖 4+ 次 10Hz 广播冗余，客人按 id 增量去重），大幅缩小 JSON 体积
+      const floatingTexts = (engine.effectsManager?.floatingTexts || [])
+        .filter((f) => now - f.createdAtMs <= 450)
+        .map((f) => ({
+          id: f.id,
+          targetId: f.targetId,
+          sourceId: f.sourceId,
+          text: f.text,
+          category: f.category,
+          isCrit: f.isCrit,
+          isFromPlayerOrPet: f.isFromPlayerOrPet,
+          isToPlayer: f.isToPlayer,
+          xOffset: f.xOffset,
+          createdAtMs: f.createdAtMs,
+        }));
       const recentActions = engine.drainRecentActions();
       // Host canvas also draws FX from actions (guests get the same via COMBAT_STATE)
       if (recentActions.length > 0) {
@@ -908,9 +931,15 @@ export function runCombatTickFrame(ctx: CombatTickCtx, state: CombatTickMutableS
           : { ok: true };
         if (resCheck.ok) {
           let loggedLocalLand = false;
+          let capturedChainTargetIds: string[] | undefined;
           const origLog = engine.logCombatAction.bind(engine);
           engine.logCombatAction = ((partial: any) => {
-            if (partial?.actorId === player.id) loggedLocalLand = true;
+            if (partial?.actorId === player.id) {
+              loggedLocalLand = true;
+              if (Array.isArray(partial?.chainTargetIds) && partial.chainTargetIds.length > 0) {
+                capturedChainTargetIds = [...partial.chainTargetIds];
+              }
+            }
             return origLog(partial);
           }) as CombatEngine['logCombatAction'];
           try {
@@ -942,8 +971,9 @@ export function runCombatTickFrame(ctx: CombatTickCtx, state: CombatTickMutableS
                 unitId: ctx.currentChar.id,
                 spellId: prev.spellId,
                 spellName: prev.spellName,
-                targetId: prev.targetId || ctx.currentChar.id,
+                targetId: capturedChainTargetIds?.[0] || prev.targetId || ctx.currentChar.id,
                 isHarmful: !!prev.isHarmful,
+                ...(capturedChainTargetIds ? { chainTargetIds: capturedChainTargetIds } : {}),
               });
             }
           }
@@ -1305,7 +1335,7 @@ export function runCombatTickFrame(ctx: CombatTickCtx, state: CombatTickMutableS
       if (progress >= 1) {
         withNetworkVitals(engine, () => {
           for (const dead of deadAllies) {
-            engine.resurrectUnit(dead.id, 0.5, 0.5);
+            engine.resurrectUnit(dead.id, 0.9, 0.9);
           }
         });
         for (const dead of deadAllies) {
@@ -1339,20 +1369,31 @@ export function runCombatTickFrame(ctx: CombatTickCtx, state: CombatTickMutableS
   if (ctx.companionCastsRef) {
     ctx.companionCastsRef.current = nextHostCasts;
   }
-  ctx.setCompanionCasts(nextHostCasts);
-  ctx.setIncomingHeals(currentHeals);
-  ctx.setIncomingCasts(currentIncomingCasts);
 
-  // Sync React state
-  ctx.setRunPhase(rsm.phase);
-  ctx.setFriendlyUnits([...engine.friendlyUnits]);
-  ctx.setBossUnit(engine.bossUnit ? { ...engine.bossUnit } : undefined);
-  ctx.setGroundEffects([...(engine.effectsManager?.groundEffects || [])]);
-  ctx.setFloatingTexts([...(engine.effectsManager?.floatingTexts || [])]);
-  ctx.setTravelRemainingMs(rsm.travelRemainingMs);
-  ctx.setWipeVoteTimerMs(rsm.wipeVoteTimerMs);
-  ctx.setTotalDurationSec(Math.round(rsm.totalRunDurationSec));
-  ctx.setTargetBossName(rsm.getCurrentBoss()?.name || '首领');
-  ctx.setIsCorpseRunning(rsm.isCorpseRunning);
-  ctx.setCorpseRunTimerMs(rsm.corpseRunTimerMs);
+  // 20人本战斗中将 React HUD 同步节流至 10Hz（每 2 tick 一次），切阶段/Boss 死亡瞬间立刻同步
+  const bossDeadNow = !engine.bossUnit || engine.bossUnit.hp <= 0 || (!engine.bossUnit.isAlive && !engine.bossUnit.alive);
+  const shouldSyncHostHud =
+    engine.friendlyUnits.length <= 5 ||
+    rsm.phase !== 'BOSS_COMBAT' ||
+    bossDeadNow ||
+    state.tickCount % 2 === 0;
+
+  if (shouldSyncHostHud) {
+    ctx.setCompanionCasts(nextHostCasts);
+    ctx.setIncomingHeals(currentHeals);
+    ctx.setIncomingCasts(currentIncomingCasts);
+
+    // Sync React state
+    ctx.setRunPhase(rsm.phase);
+    ctx.setFriendlyUnits([...engine.friendlyUnits]);
+    ctx.setBossUnit(engine.bossUnit ? { ...engine.bossUnit } : undefined);
+    ctx.setGroundEffects([...(engine.effectsManager?.groundEffects || [])]);
+    ctx.setFloatingTexts([...(engine.effectsManager?.floatingTexts || [])]);
+    ctx.setTravelRemainingMs(rsm.travelRemainingMs);
+    ctx.setWipeVoteTimerMs(rsm.wipeVoteTimerMs);
+    ctx.setTotalDurationSec(Math.round(rsm.totalRunDurationSec));
+    ctx.setTargetBossName(rsm.getCurrentBoss()?.name || '首领');
+    ctx.setIsCorpseRunning(rsm.isCorpseRunning);
+    ctx.setCorpseRunTimerMs(rsm.corpseRunTimerMs);
+  }
 }

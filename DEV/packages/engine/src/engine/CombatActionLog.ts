@@ -32,6 +32,8 @@ export interface CombatActionEvent {
   aoePulse?: boolean;
   /** HEAL=green, FRIENDLY=yellow, ENEMY=red */
   visualTone?: 'HEAL' | 'FRIENDLY' | 'ENEMY';
+  /** Ordered bounce target unit IDs for chain spells (e.g. chain_heal / chain_lightning) */
+  chainTargetIds?: string[];
 }
 
 const MAX_ACTIONS = 48;
@@ -55,6 +57,7 @@ export class CombatActionLog {
       radius: partial.radius,
       aoePulse: partial.aoePulse,
       visualTone: partial.visualTone,
+      ...(partial.chainTargetIds?.length ? { chainTargetIds: [...partial.chainTargetIds] } : {}),
     };
     this.events.push(ev);
     if (this.events.length > MAX_ACTIONS) {

@@ -222,7 +222,7 @@ export interface NormalizedSpell {
   tickIntervalMs: number;
   /** Buff/Debuff 最大层数（如大地之盾 9 层） */
   maxStacks: number;
-  groundKind?: 'TOTEM' | 'HEAL_ZONE' | 'DAMAGE_ZONE' | 'CONE_WARNING';
+  groundKind?: 'TOTEM' | 'HEAL_ZONE' | 'DAMAGE_ZONE' | 'CONE_WARNING' | 'UTILITY_ZONE';
   groundColorHex?: string;
   groundRadius?: number;
   /**

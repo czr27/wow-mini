@@ -75,16 +75,18 @@ export interface NetworkCastTimeline {
   interruptible?: boolean;
 }
 
-/** Compact ground FX for host→guest (puddles / cones / totems). */
+/** Compact ground FX for host→guest (puddles / cones / totems / utility zones). */
 export interface NetworkGroundEffectSnapshot {
   id: string;
-  kind: 'TOTEM' | 'HEAL_ZONE' | 'DAMAGE_ZONE' | 'CONE_WARNING';
+  kind: 'TOTEM' | 'HEAL_ZONE' | 'DAMAGE_ZONE' | 'CONE_WARNING' | 'UTILITY_ZONE';
   spellId: string;
   ownerId: string;
   x: number;
   y: number;
   radius: number;
   colorHex: string;
+  /** 可选：光圈视觉特例配色覆盖，仅用于渲染，不参与结算 */
+  visualTheme?: 'nature' | 'holy' | 'fire' | 'frost';
   remainingMs: number;
   facingRad?: number;
   coneAngleRad?: number;
@@ -124,6 +126,8 @@ export interface NetworkCombatAction {
   radius?: number;
   aoePulse?: boolean;
   visualTone?: 'HEAL' | 'FRIENDLY' | 'ENEMY';
+  /** Ordered bounce target unit IDs for chain spells (chain_heal / chain_lightning) */
+  chainTargetIds?: string[];
 }
 
 export interface TemporaryExtraAction {
@@ -353,6 +357,8 @@ export interface CombatEffect {
   kind: CombatEffectKind;
   amount?: number;
   isCrit?: boolean;
+  /** Ordered bounce target unit IDs for chain spells (authoritative chain path) */
+  chainTargetIds?: string[];
   buff?: CombatEffectBuffPayload;
   removeSpellId?: string;
   x?: number;
@@ -372,8 +378,9 @@ export interface CombatEffect {
   interruptible?: boolean;
   /** GROUND_PLACE: stable id so remotes share the same ring / snapshot row */
   groundEffectId?: string;
-  groundKind?: 'TOTEM' | 'HEAL_ZONE' | 'DAMAGE_ZONE' | 'CONE_WARNING';
+  groundKind?: 'TOTEM' | 'HEAL_ZONE' | 'DAMAGE_ZONE' | 'CONE_WARNING' | 'UTILITY_ZONE';
   colorHex?: string;
+  visualTheme?: 'nature' | 'holy' | 'fire' | 'frost';
   remainingMs?: number;
   tickIntervalMs?: number;
   tickValue?: number;
@@ -491,10 +498,12 @@ export type GmCommandKind =
   | 'RESET_COOLDOWNS'
   | 'CLEAR_GROUND_HAZARDS'
   | 'FAST_FORWARD_10S'
+  | 'ADD_MAZE_TIME_600S'
   | 'SKIP_TRAVEL'
   | 'SPAWN_WILD_PACK'
   | 'TOGGLE_FRIENDLY_INVINCIBLE'
-  | 'TOGGLE_ENEMY_INVINCIBLE';
+  | 'TOGGLE_ENEMY_INVINCIBLE'
+  | 'SET_ROOM_GM_SCALE';
 
 export interface GmCommandPayload {
   /** V2 唯一指令 ID，防重传重复执行 */
@@ -507,7 +516,12 @@ export interface GmCommandPayload {
   mult?: number;
   skillId?: string;
   count?: number;
+  /** 召唤野怪时指定的怪物名称/类型（来自当前副本支持的小怪池） */
+  wildMobName?: string;
   enabled?: boolean;
+  bossScale?: number;
+  monsterScale?: number;
+  characterScale?: number;
 }
 
 export interface CastInterruptPayload {

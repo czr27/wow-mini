@@ -267,15 +267,26 @@ export interface ClassDef {
 }
 
 // ── Ground Effect ─────────────────────────────────────────────
+export type GroundEffectKind =
+  | 'TOTEM'
+  | 'HEAL_ZONE'
+  | 'DAMAGE_ZONE'
+  | 'CONE_WARNING'
+  | 'UTILITY_ZONE';
+
+export type GroundRingVisualTheme = 'nature' | 'holy' | 'fire' | 'frost';
+
 export interface GroundEffect {
   id: string;
-  kind: 'TOTEM' | 'HEAL_ZONE' | 'DAMAGE_ZONE' | 'CONE_WARNING';
+  kind: GroundEffectKind;
   spellId: string;
   ownerId: string;
   x: number;
   y: number;
   radius: number;
   colorHex: string;
+  /** 可选：仅影响前端光圈视觉配色特例覆盖（如治疗之雨用 frost 蓝），严禁参与战斗/AI 结算 */
+  visualTheme?: GroundRingVisualTheme;
   remainingMs: number;
   tickIntervalMs?: number;
   tickElapsedMs?: number;

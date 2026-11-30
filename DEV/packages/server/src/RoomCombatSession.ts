@@ -641,6 +641,7 @@ export class RoomCombatSession {
             y: effect.y ?? tgt.position.y,
             radius: effect.radius ?? 80,
             colorHex: effect.colorHex || '#4ade80',
+            visualTheme: effect.visualTheme,
             remainingMs: effect.remainingMs ?? 8000,
             tickIntervalMs: effect.tickIntervalMs ?? 1000,
             tickValue: effect.tickValue ?? 0,
@@ -761,11 +762,22 @@ export class RoomCombatSession {
         }
         break;
       }
+      case 'ADD_MAZE_TIME_600S': {
+        const addMs = 600_000;
+        const baseTotal = Math.max(this.rsm.totalTravelMs || 0, this.rsm.travelRemainingMs || 0);
+        this.rsm.totalTravelMs = Math.max(0, baseTotal + addMs);
+        this.rsm.travelRemainingMs = Math.max(0, (this.rsm.travelRemainingMs || 0) + addMs);
+        if (this.rsm.travelRemainingMs > 0) {
+          this.rsm.phase = 'TRAVEL_RECOVERY';
+        }
+        this.broadcastSnapshotAndBatch();
+        break;
+      }
       case 'SKIP_TRAVEL':
         this.rsm.fastForwardTravel();
         break;
       case 'SPAWN_WILD_PACK': {
-        const spawned = spawnGmWildPack(this.engine, cmd.count);
+        const spawned = spawnGmWildPack(this.engine, cmd.count, cmd.wildMobName);
         if (spawned.length > 0 && this.engine.bossUnit) {
           this.engine.effectsManager?.addFloatingText({
             targetId: this.engine.bossUnit.id,
@@ -783,6 +795,8 @@ export class RoomCombatSession {
       case 'TOGGLE_ENEMY_INVINCIBLE':
         this.engine.gmEnemyInvincible =
           cmd.enabled !== undefined ? !!cmd.enabled : !this.engine.gmEnemyInvincible;
+        break;
+      case 'SET_ROOM_GM_SCALE':
         break;
     }
   }
@@ -881,15 +895,17 @@ export class RoomCombatSession {
       this.engine.effectsManager.clearAll();
       this.bossAi = null;
       this.approachedBossId = null;
-      // Broadcast RESURRECT effects for human players so their local authority revives cleanly
+      // Broadcast RESURRECT effects for human players so their local authority revives to 100% HP/MP
       for (const u of this.engine.friendlyUnits) {
         if (u.isHumanControlled && !(u as any).isAi) {
           this.pendingEffects.push({
             effectId: `srv_rez_${u.id}_${Date.now()}`,
             sourceId: 'server',
             targetId: u.id,
-            spellId: 'wipe_retry_resurrect',
+            spellId: 'corpse_run_rez',
+            spellName: '重试进本',
             kind: 'RESURRECT',
+            amount: 100,
             atMs: Date.now(),
           });
         }
@@ -929,7 +945,7 @@ export class RoomCombatSession {
         this.travelReviveTimerMs += deltaMs;
         if (this.travelReviveTimerMs >= 8000) {
           for (const dead of deadAllies) {
-            this.engine.resurrectUnit(dead.id, 0.5, 0.5);
+            this.engine.resurrectUnit(dead.id, 0.9, 0.9);
             this.engine.effectsManager?.addFloatingText({
               targetId: dead.id,
               text: '系统群体复活！',
@@ -1166,17 +1182,23 @@ export class RoomCombatSession {
 
         let targetX = formationResult.targetPos.x;
         let targetY = formationResult.targetPos.y;
-        const hasWaldenRedToxin = !!u.buffs?.some(
-          (b) => b.spellId === 'walden_red_toxin' || b.spellId === 'toxic_coagulant'
+        const hasWaldenPotion = !!u.buffs?.some(
+          (b) =>
+            b.spellId === 'walden_red_toxin' ||
+            b.spellId === 'toxic_coagulant' ||
+            b.spellId === 'walden_green_toxin' ||
+            b.spellId === 'toxic_catalyst'
         );
         if (
-          !hasWaldenRedToxin &&
+          !hasWaldenPotion &&
           primaryTank &&
           primaryTank.id !== u.id &&
           primaryTankPos &&
           formationResult.reason !== 'DODGE_HAZARD' &&
           formationResult.tradeOffDecision !== 'SEEK_HEAL_ZONE' &&
-          formationResult.tradeOffDecision !== 'STAY_IN_CURRENT_HEAL_ZONE'
+          formationResult.tradeOffDecision !== 'STAY_IN_CURRENT_HEAL_ZONE' &&
+          formationResult.tradeOffDecision !== 'DUNGEON_SPREAD' &&
+          formationResult.tradeOffDecision !== 'DUNGEON_STACK'
         ) {
           const stacked = clampPosWithinTankRange({ x: targetX, y: targetY }, primaryTankPos);
           targetX = stacked.x;
@@ -1290,8 +1312,11 @@ export class RoomCombatSession {
           position: { ...u.position },
           buffs: u.buffs,
         });
-        // 暂停真人单位身上的 Buff tick（由其所属客户端权威结算），避免服务端重复跳 HoT/DoT 与弹字
-        u.buffs = [];
+        // 暂停真人单位身上的 Buff tick（由其所属客户端权威结算），避免服务端重复跳 HoT/DoT 与弹字；
+        // 但保留连线机制 buff（共鸣水晶连线 / 毒性链接）在服务端视野中，以便服务端权威判定吸收/扯断并下发驱散
+        u.buffs = (u.buffs || []).filter(
+          (b) => b.spellId === 'resonating_crystal_link' || b.spellId === 'toxic_link'
+        );
       }
     }
 
@@ -1315,17 +1340,30 @@ export class RoomCombatSession {
     try {
       this.engine.tick(deltaMs);
     } finally {
-      for (const u of this.engine.friendlyUnits) {
-        const saved = humanSaved.get(u.id);
-        if (saved) {
-          u.hp = saved.hp;
-          if (saved.mp !== undefined) u.mp = saved.mp;
-          u.isAlive = saved.isAlive;
-          u.alive = saved.isAlive;
-          u.position = saved.position;
-          u.buffs = saved.buffs;
+        for (const u of this.engine.friendlyUnits) {
+          const saved = humanSaved.get(u.id);
+          if (saved) {
+            const clearedLinkSpellIds = new Set<string>();
+            for (const linkSpellId of ['resonating_crystal_link', 'toxic_link'] as const) {
+              const hadLink = (saved.buffs || []).some((b) => b.spellId === linkSpellId);
+              const stillHasLinkOnServer = (u.buffs || []).some(
+                (b) => b.spellId === linkSpellId
+              );
+              if (hadLink && !stillHasLinkOnServer) {
+                clearedLinkSpellIds.add(linkSpellId);
+              }
+            }
+            u.hp = saved.hp;
+            if (saved.mp !== undefined) u.mp = saved.mp;
+            u.isAlive = saved.isAlive;
+            u.alive = saved.isAlive;
+            u.position = saved.position;
+            u.buffs =
+              clearedLinkSpellIds.size > 0
+                ? (saved.buffs || []).filter((b) => !clearedLinkSpellIds.has(b.spellId))
+                : saved.buffs;
+          }
         }
-      }
       if (em && parkedHumanGround.length > 0) {
         em.groundEffects = [...(em.groundEffects || []), ...parkedHumanGround];
       }
@@ -1396,6 +1434,7 @@ export class RoomCombatSession {
       y: g.y,
       radius: g.radius,
       colorHex: g.colorHex,
+      visualTheme: g.visualTheme,
       remainingMs: g.remainingMs,
       facingRad: g.facingRad,
       coneAngleRad: g.coneAngleRad,

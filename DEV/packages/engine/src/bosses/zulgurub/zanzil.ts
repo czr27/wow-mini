@@ -30,12 +30,15 @@ function living(engine: CombatEngine): Unit[] {
 /** 玩家/AI 饮用对应大锅（测试与 UI 可调） */
 export function drinkZanzilCauldron(engine: CombatEngine, unit: Unit, kind: ZanzilElixir) {
   const spellId = CAULDRON_BUFF[kind];
-  unit.buffs = (unit.buffs || []).filter(
-    b =>
-      b.spellId !== CAULDRON_BUFF.frost &&
-      b.spellId !== CAULDRON_BUFF.fire &&
-      b.spellId !== CAULDRON_BUFF.toxic,
-  );
+  for (const oldSpellId of [CAULDRON_BUFF.frost, CAULDRON_BUFF.fire, CAULDRON_BUFF.toxic]) {
+    if (unit.buffs?.some(b => b.spellId === oldSpellId)) {
+      if (engine.auraManager?.removeBuff) {
+        engine.auraManager.removeBuff(unit, oldSpellId, unit.id);
+      } else {
+        unit.buffs = (unit.buffs || []).filter(b => b.spellId !== oldSpellId);
+      }
+    }
+  }
   engine.applyBuff(unit, {
     id: `cauldron_${kind}_${Date.now()}_${unit.id}`,
     spellId,
@@ -114,7 +117,7 @@ export const ZanzilEncounter: BossEncounterModule = {
 
           // AI 自动喝对的锅；玩家需自行
           for (const u of living(engine)) {
-            if (!u.isPlayer) drinkZanzilCauldron(engine, u, kind);
+            if (!u.isPlayer && !u.isHumanControlled) drinkZanzilCauldron(engine, u, kind);
           }
 
           // 原版复活药剂：冰霜召唤赞吉利僵尸群，火焰召唤古拉巴什狂战士
@@ -176,14 +179,15 @@ export const ZanzilEncounter: BossEncounterModule = {
       ];
       for (const p of pots) {
         engine.effectsManager?.addGroundEffect({
-          kind: 'HEAL_ZONE',
+          kind: 'UTILITY_ZONE',
           spellId: `cauldron_marker_${p.kind}`,
           ownerId: boss.id,
           x: p.x,
           y: bPos.y + 100,
           radius: 30,
-          colorHex: p.color,
+          colorHex: '#FACC15',
           remainingMs: 999_000,
+          tickValue: 0,
         });
       }
       engine.effectsManager?.addFloatingText({

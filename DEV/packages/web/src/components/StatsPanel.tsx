@@ -370,56 +370,110 @@ export const StatsPanel: React.FC<Props> = ({
   const effectiveDurationSec = baseline ? Math.max(0, durationSec - baseline.durationSec) : durationSec;
   const dur = Math.max(1, effectiveDurationSec);
 
-  const stats = units.map(u => {
-    const base = baseline?.units[u.id];
-    const rawDamage = Math.max(0, (u.combatStats?.damageDealt || 0) - (base?.damageDealt || 0));
-    const rawHeal = Math.max(0, (u.combatStats?.healingDone || 0) - (base?.healingDone || 0));
-    const overheal = Math.max(0, (u.combatStats?.overhealDone || 0) - (base?.overhealDone || 0));
-    const interrupts = Math.max(0, (u.combatStats?.interruptCount || 0) - (base?.interruptCount || 0));
-    const rawTaken = u.combatStats?.damageTaken ?? (u.maxHp - u.hp);
-    const damageTaken = Math.max(0, rawTaken - (base?.damageTaken || 0));
+  // 20人本高频刷新节流：非悬停状态下每 350ms 才重算一次排行榜，技能明细仅对悬停单位按需计算
+  const statsCacheRef = useRef<{
+    atMs: number;
+    metric: typeof metric;
+    baseline: StatsBaseline | null;
+    unitCount: number;
+    durSec: number;
+    stats: Array<{
+      id: string;
+      name: string;
+      classId: Unit['classId'];
+      isPlayer?: boolean;
+      dps: number;
+      totalDamage: number;
+      effectiveHps: number;
+      totalHeal: number;
+      damageTaken: number;
+      interrupts: number;
+    }>;
+    maxVal: number;
+  } | null>(null);
 
-    return {
-      id: u.id,
-      name: u.name,
-      classId: u.classId,
-      isPlayer: u.isPlayer,
-      dps: Math.max(0, Math.round(rawDamage / dur)),
-      totalDamage: rawDamage,
-      effectiveHps: Math.max(0, Math.round(rawHeal / dur)),
-      totalHeal: rawHeal,
-      damageTaken: Math.max(0, damageTaken),
-      interrupts,
-      skillDamage: subtractSkillMap(u.combatStats?.skillDamage, base?.skillDamage),
-      skillHealing: subtractSkillMap(u.combatStats?.skillHealing, base?.skillHealing),
-      skillDamageTaken: subtractSkillMap(u.combatStats?.skillDamageTaken, base?.skillDamageTaken),
-    };
-  });
+  const nowStatsMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const prevCache = statsCacheRef.current;
+  const canReuseStats =
+    prevCache &&
+    units.length > 5 &&
+    prevCache.metric === metric &&
+    prevCache.baseline === baseline &&
+    prevCache.unitCount === units.length &&
+    nowStatsMs - prevCache.atMs < 350;
 
-  if (metric === 'DPS') {
-    stats.sort((a, b) => b.totalDamage - a.totalDamage);
-  } else if (metric === 'EFFECTIVE_HPS') {
-    stats.sort((a, b) => b.totalHeal - a.totalHeal);
-  } else if (metric === 'DAMAGE_TAKEN') {
-    stats.sort((a, b) => b.damageTaken - a.damageTaken);
+  let stats: NonNullable<typeof statsCacheRef.current>['stats'];
+  let maxVal: number;
+
+  if (canReuseStats) {
+    stats = prevCache.stats;
+    maxVal = prevCache.maxVal;
   } else {
-    stats.sort((a, b) => b.interrupts - a.interrupts);
+    stats = units.map(u => {
+      const base = baseline?.units[u.id];
+      const rawDamage = Math.max(0, (u.combatStats?.damageDealt || 0) - (base?.damageDealt || 0));
+      const rawHeal = Math.max(0, (u.combatStats?.healingDone || 0) - (base?.healingDone || 0));
+      const interrupts = Math.max(0, (u.combatStats?.interruptCount || 0) - (base?.interruptCount || 0));
+      const rawTaken = u.combatStats?.damageTaken ?? (u.maxHp - u.hp);
+      const damageTaken = Math.max(0, rawTaken - (base?.damageTaken || 0));
+
+      return {
+        id: u.id,
+        name: u.name,
+        classId: u.classId,
+        isPlayer: u.isPlayer,
+        dps: Math.max(0, Math.round(rawDamage / dur)),
+        totalDamage: rawDamage,
+        effectiveHps: Math.max(0, Math.round(rawHeal / dur)),
+        totalHeal: rawHeal,
+        damageTaken: Math.max(0, damageTaken),
+        interrupts,
+      };
+    });
+
+    if (metric === 'DPS') {
+      stats.sort((a, b) => b.totalDamage - a.totalDamage);
+    } else if (metric === 'EFFECTIVE_HPS') {
+      stats.sort((a, b) => b.totalHeal - a.totalHeal);
+    } else if (metric === 'DAMAGE_TAKEN') {
+      stats.sort((a, b) => b.damageTaken - a.damageTaken);
+    } else {
+      stats.sort((a, b) => b.interrupts - a.interrupts);
+    }
+
+    maxVal = Math.max(
+      1,
+      ...stats.map(s =>
+        metric === 'DPS'
+          ? s.totalDamage
+          : metric === 'EFFECTIVE_HPS'
+          ? s.totalHeal
+          : metric === 'DAMAGE_TAKEN'
+          ? s.damageTaken
+          : s.interrupts
+      )
+    );
+    statsCacheRef.current = {
+      atMs: nowStatsMs,
+      metric,
+      baseline,
+      unitCount: units.length,
+      durSec: dur,
+      stats,
+      maxVal,
+    };
   }
 
-  const maxVal = Math.max(
-    1,
-    ...stats.map(s =>
-      metric === 'DPS'
-        ? s.totalDamage
-        : metric === 'EFFECTIVE_HPS'
-        ? s.totalHeal
-        : metric === 'DAMAGE_TAKEN'
-        ? s.damageTaken
-        : s.interrupts
-    )
-  );
-
-  const hoveredStat = hoveredUnitId ? stats.find(s => s.id === hoveredUnitId) : null;
+  const hoveredBaseStat = hoveredUnitId ? stats.find(s => s.id === hoveredUnitId) : null;
+  const hoveredUnit = hoveredBaseStat ? units.find(u => u.id === hoveredBaseStat.id) : null;
+  const hoveredStat = hoveredBaseStat
+    ? {
+        ...hoveredBaseStat,
+        skillDamage: subtractSkillMap(hoveredUnit?.combatStats?.skillDamage, baseline?.units[hoveredBaseStat.id]?.skillDamage),
+        skillHealing: subtractSkillMap(hoveredUnit?.combatStats?.skillHealing, baseline?.units[hoveredBaseStat.id]?.skillHealing),
+        skillDamageTaken: subtractSkillMap(hoveredUnit?.combatStats?.skillDamageTaken, baseline?.units[hoveredBaseStat.id]?.skillDamageTaken),
+      }
+    : null;
 
   // Adaptive tooltip placement: show to the right if near screen left edge
   const isNearLeftEdge = pos.x < 320;

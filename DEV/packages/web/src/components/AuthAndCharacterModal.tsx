@@ -1314,6 +1314,7 @@ export const AuthAndCharacterModal: React.FC<Props> = ({
                                             src={rewardUrl}
                                             alt={cert.dungeonName}
                                             className="w-full h-full object-cover rounded-sm"
+                                            style={{ imageRendering: 'pixelated' }}
                                           />
                                         ) : (
                                           <span className="text-base leading-none">📜</span>

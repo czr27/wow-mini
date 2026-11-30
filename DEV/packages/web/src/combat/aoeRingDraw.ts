@@ -3,7 +3,7 @@
  * Remote ground auras: throw from caster → land → grow small→full (not pop-in).
  * Flat fill (no radial feather). Transparency from radius: ≤5yd 40% … ≥30yd 96%.
  */
-import type { GroundEffect, Unit, NetworkCombatAction } from '@cata-raid-sim/engine';
+import type { GroundEffect, GroundRingVisualTheme, Unit, NetworkCombatAction } from '@cata-raid-sim/engine';
 import {
   AOE_FADE_MS,
   AOE_INSTANT_HOLD_MS,
@@ -43,6 +43,8 @@ export interface AoeRingState {
   y: number;
   radius: number;
   tone: AoeVisualTone;
+  /** 可选视觉色系特例覆盖（如治疗之雨 frost 蓝），仅用于渲染 */
+  visualTheme?: GroundRingVisualTheme;
   /** true → white outline; false → red outline (by caster side, not fill tone) */
   friendlyCaster: boolean;
   baseAlpha: number;
@@ -299,19 +301,27 @@ export function syncPersistentRingsFromGround(
 
   for (const g of groundEffects) {
     if (g.kind === 'CONE_WARNING') continue;
-    // Totem / heal / damage zones all show a radius fill
-    if (g.kind !== 'HEAL_ZONE' && g.kind !== 'DAMAGE_ZONE' && g.kind !== 'TOTEM') continue;
+    // Totem / heal / damage / utility zones all show a radius fill
+    if (
+      g.kind !== 'HEAL_ZONE' &&
+      g.kind !== 'DAMAGE_ZONE' &&
+      g.kind !== 'TOTEM' &&
+      g.kind !== 'UTILITY_ZONE'
+    ) {
+      continue;
+    }
     liveIds.add(g.id);
     const owner = unitsById.get(g.ownerId);
     const isHealFill = isHealFillGroundEffect(g);
     const isSafeCover =
+      g.kind === 'UTILITY_ZONE' ||
       g.spellId === 'morchok_pillar' ||
       g.spellId === 'resonating_crystal' ||
       g.spellId === 'zonozz_ball_target' ||
       g.spellId === 'twilight_onslaught_soak' ||
       (g.spellId || '').startsWith('cauldron_marker_');
     const friendlyCaster = isSafeCover || !isEnemyActorUnit(owner);
-    // 填充只看分类：绿治疗 / 黄增益 / 红伤害；描边看敌我
+    // 填充只看语义分类：绿治疗 / 黄功能增益 / 红伤害；描边看敌我
     const finalTone = resolveAoeTone({
       groundKind: g.kind,
       spellId: g.spellId,
@@ -324,6 +334,7 @@ export function syncPersistentRingsFromGround(
       existing.landY = g.y;
       existing.targetRadius = g.radius;
       existing.tone = finalTone;
+      existing.visualTheme = g.visualTheme;
       existing.friendlyCaster = friendlyCaster;
       existing.baseAlpha = baseAlpha;
       existing.spellId = g.spellId;
@@ -368,6 +379,7 @@ export function syncPersistentRingsFromGround(
         fromY,
         flight: resolveProjectileFlightStyle(owner?.classId),
       });
+      ring.visualTheme = g.visualTheme;
       next.push(ring);
       byId.set(g.id, ring);
     }
@@ -512,10 +524,109 @@ export function drawAoeRing(
     ctx.arc(pose.x, pose.y, rad, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Deterministic spell/class motif accents (lightweight, non-cluttering)
+    // Deterministic spell/class motif accents + subtle animated water/hazard ripples inside zone
     const motif = resolveAoeRingMotif(ring.spellId, ring.ownerClassId, ring.tone);
     const accentA = Math.min(0.65, alpha + 0.22);
     if (rad >= 14) {
+      const wavePhase = ((now % 1600) / 1600);
+      const isBossHazard = ring.friendlyCaster === false || ring.tone === 'ENEMY';
+      if (isBossHazard) {
+        // Boss 危险地面区域底下的水波涌动、流动水纹与上浮水泡
+        const waterA = Math.min(0.45, alpha * 0.72 + 0.08);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(pose.x, pose.y, Math.max(2, rad - 1.5), 0, Math.PI * 2);
+        ctx.clip();
+
+        // 缓慢呼吸涌动的暗水底波
+        const pulseR = rad * (0.28 + 0.58 * wavePhase);
+        ctx.strokeStyle = `rgba(${Math.min(255, r + 45)}, ${Math.min(255, g + 35)}, ${Math.min(255, b + 35)}, ${waterA * (1 - wavePhase * 0.65)})`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(pose.x, pose.y, pulseR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 底部静态水痕：多组形态各异的水痕（弧带/折波/双丝纹），原地渐隐渐显并交错轮替
+        const streakCount = rad >= 36 ? 6 : 4;
+        const streakSpecs = [
+          { yFrac: -0.40, xFrac: -0.22, lenFrac: 0.34, phase: 0.0, style: 0, tilt: -0.06 },
+          { yFrac: -0.16, xFrac: 0.21, lenFrac: 0.38, phase: 0.27, style: 1, tilt: 0.05 },
+          { yFrac: 0.12, xFrac: -0.18, lenFrac: 0.36, phase: 0.54, style: 2, tilt: 0.04 },
+          { yFrac: 0.38, xFrac: 0.17, lenFrac: 0.32, phase: 0.81, style: 0, tilt: -0.05 },
+          { yFrac: -0.02, xFrac: -0.03, lenFrac: 0.28, phase: 0.41, style: 1, tilt: -0.03 },
+          { yFrac: 0.24, xFrac: 0.06, lenFrac: 0.30, phase: 0.68, style: 2, tilt: 0.03 },
+        ];
+        for (let idx = 0; idx < streakCount; idx++) {
+          const sp = streakSpecs[idx];
+          const localT = (wavePhase + sp.phase) % 1;
+          // 原地渐隐渐显：平缓淡入 -> 短暂驻留 -> 平缓淡出，交错轮换
+          let fadeFactor = 0;
+          if (localT < 0.32) {
+            fadeFactor = localT / 0.32;
+          } else if (localT < 0.58) {
+            fadeFactor = 1;
+          } else {
+            fadeFactor = Math.max(0, 1 - (localT - 0.58) / 0.42);
+          }
+          const lifeAlpha = fadeFactor * fadeFactor * (3 - 2 * fadeFactor);
+
+          const wy = pose.y + rad * sp.yFrac;
+          const maxHalfW = Math.sqrt(Math.max(0, rad * rad - (rad * sp.yFrac) * (rad * sp.yFrac))) * 0.78;
+          const segSpan = Math.min(maxHalfW * 0.9, Math.max(7, rad * sp.lenFrac));
+          const centerOffset = sp.xFrac * Math.min(rad * 0.45, maxHalfW * 0.65);
+          const clampedCenter = Math.max(-maxHalfW + segSpan * 0.5, Math.min(maxHalfW - segSpan * 0.5, centerOffset));
+          const sx = pose.x + clampedCenter;
+          const x0 = sx - segSpan * 0.5;
+          const x1 = sx + segSpan * 0.5;
+          const y0 = wy - segSpan * 0.5 * sp.tilt;
+          const y1 = wy + segSpan * 0.5 * sp.tilt;
+
+          if (x1 - x0 > 4 && lifeAlpha > 0.02) {
+            ctx.save();
+            ctx.strokeStyle = `rgba(${outline[0]}, ${outline[1]}, ${outline[2]}, ${waterA * 0.72 * lifeAlpha})`;
+            ctx.lineWidth = 1.1;
+            ctx.beginPath();
+            if (sp.style === 0) {
+              // 形态 0：柔和静态弧形水痕
+              ctx.moveTo(x0, y0);
+              ctx.quadraticCurveTo(sx, wy - 1.6, x1, y1);
+            } else if (sp.style === 1) {
+              // 形态 1：微折角断续水痕
+              const xm1 = x0 + (x1 - x0) * 0.36;
+              const xm2 = x0 + (x1 - x0) * 0.68;
+              ctx.moveTo(x0, y0);
+              ctx.lineTo(xm1, wy + 1.2);
+              ctx.lineTo(xm2, wy - 1.0);
+              ctx.lineTo(x1, y1);
+            } else {
+              // 形态 2：双股交错细水痕
+              ctx.moveTo(x0, y0 - 1.1);
+              ctx.quadraticCurveTo(sx, wy + 1.1, x1, y1 - 1.1);
+              ctx.moveTo(x0 + 2, y0 + 1.4);
+              ctx.lineTo(x1 - 1, y1 + 1.4);
+            }
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        // 区域水底冒出的小水泡
+        const bubbleCount = rad >= 34 ? 5 : 3;
+        for (let i = 0; i < bubbleCount; i++) {
+          const bt = (wavePhase + i / bubbleCount) % 1;
+          const ang = (i * 2.39996) + Math.sin(wavePhase * Math.PI * 2 + i) * 0.25;
+          const dist = rad * (0.18 + ((i * 37) % 50) / 100);
+          const bx = pose.x + Math.cos(ang) * dist;
+          const by = pose.y + Math.sin(ang) * dist - bt * 7;
+          const br = Math.max(1.2, (1 - Math.abs(bt - 0.5) * 1.4) * 2.6);
+          ctx.fillStyle = `rgba(255, 255, 255, ${waterA * (1 - bt * 0.7)})`;
+          ctx.beginPath();
+          ctx.arc(bx, by, br, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
       ctx.strokeStyle = `rgba(${outline[0]}, ${outline[1]}, ${outline[2]}, ${accentA * 0.55})`;
       ctx.lineWidth = 1;
       if (motif === 'WATER_RIPPLE') {

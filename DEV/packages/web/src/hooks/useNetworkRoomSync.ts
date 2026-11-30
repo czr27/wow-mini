@@ -1,3 +1,7 @@
+import {
+  setRoomGmScales,
+  recordServerTravelTelemetry,
+} from '../canvas/CombatCanvas.js';
 import { useEffect, useRef, type MutableRefObject, type Dispatch, type SetStateAction } from 'react';
 import type {
   CharacterRecord,
@@ -70,6 +74,7 @@ import {
   trackAuthoritySeat,
 } from '../combat/authorityPresence.js';
 import { serializeGroundEffectWire } from '../combat/summonReport.js';
+import { recordCrystalLinkTrace } from '../canvas/CombatCanvas.js';
 import {
   applyRemoteCastEffect,
   companionCastsFromTimelines,
@@ -153,6 +158,7 @@ export type NetworkRoomSyncDeps = {
   setPlayerGcdRemainingMs: Dispatch<SetStateAction<number>>;
   setPlayerGcdTotalMs: Dispatch<SetStateAction<number>>;
   setTravelRemainingMs: Dispatch<SetStateAction<number>>;
+  setTotalTravelMs?: Dispatch<SetStateAction<number | null>>;
   setTargetBossName?: Dispatch<SetStateAction<string>>;
   setRevivingUnitId?: Dispatch<SetStateAction<string | null>>;
   setReviveProgress?: Dispatch<SetStateAction<number>>;
@@ -213,6 +219,9 @@ export function useNetworkRoomSync(deps: NetworkRoomSyncDeps) {
   depsRef.current = deps;
   /** Guest: ignore stale/out-of-order COMBAT_STATE; newer full snapshots heal missed ones */
   const lastAppliedCombatSeqRef = useRef(0);
+  /** 权威包时间仲裁：记录最近一次已采纳权威包的时间戳（timeMs/atMs）与本地收到/驱散时间戳 */
+  const lastAuthPacketTimeMsRef = useRef(0);
+  const lastCrystalLinkDispelAtMsRef = useRef<Record<string, number>>({});
   /** Guest: full unit mirror only on first seed or seq-gap recovery — steady state is deltas */
   const guestUnitsSeededRef = useRef(false);
   const fallbackBossOverheadSkillRef = useRef<string | null>(null);
@@ -229,6 +238,43 @@ export function useNetworkRoomSync(deps: NetworkRoomSyncDeps) {
 
     const d = () => depsRef.current;
     const currentChar = d().currentChar;
+
+    // 20人本高频 WS 战斗包合批刷新 React HUD：内存中的 engine 立即更新，React setState 按 80ms 节流合并，
+    // 防止每秒数十次 COMBAT_EFFECT/COMBAT_BATCH/COMBAT_STATE 冲垮主线程帧率
+    let lastCombatHudFlushAtMs = 0;
+    let combatHudFlushTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingFlushGround = false;
+    const flushCombatHudNow = () => {
+      if (combatHudFlushTimer) {
+        clearTimeout(combatHudFlushTimer);
+        combatHudFlushTimer = null;
+      }
+      lastCombatHudFlushAtMs = performance.now();
+      const eng = d().engineRef.current;
+      d().setFriendlyUnits([...eng.friendlyUnits]);
+      d().setBossUnit(eng.bossUnit ? { ...eng.bossUnit } : undefined);
+      if (pendingFlushGround) {
+        pendingFlushGround = false;
+        d().setGroundEffects([...(eng.effectsManager?.groundEffects || [])]);
+      }
+    };
+    const scheduleCombatHudFlush = (includeGround = false, immediate = false) => {
+      if (includeGround) pendingFlushGround = true;
+      const eng = d().engineRef.current;
+      const in20ManCombat =
+        eng.friendlyUnits.length > 5 && d().rsmRef.current?.phase === 'BOSS_COMBAT';
+      if (immediate || !in20ManCombat) {
+        flushCombatHudNow();
+        return;
+      }
+      const nowPerf = performance.now();
+      const elapsed = nowPerf - lastCombatHudFlushAtMs;
+      if (elapsed >= 80) {
+        flushCombatHudNow();
+      } else if (!combatHudFlushTimer) {
+        combatHudFlushTimer = setTimeout(flushCombatHudNow, Math.max(16, 80 - elapsed));
+      }
+    };
 
     // Always attach to the game server (incl. localhost). Session id may be
     // a placeholder until the player has a character.
@@ -692,6 +738,22 @@ export function useNetworkRoomSync(deps: NetworkRoomSyncDeps) {
         // 兜底 ack（即时 INPUT_ACK 丢了时仍能停重传）
         netClient.ackReliableInputs(snap.ackedInputIds);
 
+        // 权威包发出时间仲裁：若快照带有明确 timeMs 且早于已生效的更新包，视为乱序迟到包跳过；否则以较新时间戳为准
+        const snapAuthTimeMs =
+          typeof snap.timeMs === 'number' && Number.isFinite(snap.timeMs) && snap.timeMs > 0
+            ? snap.timeMs
+            : Date.now();
+        if (
+          typeof snap.timeMs === 'number' &&
+          Number.isFinite(snap.timeMs) &&
+          snap.timeMs > 0 &&
+          lastAuthPacketTimeMsRef.current > 0 &&
+          snap.timeMs < lastAuthPacketTimeMsRef.current - 50
+        ) {
+          return;
+        }
+        lastAuthPacketTimeMsRef.current = Math.max(lastAuthPacketTimeMsRef.current, snapAuthTimeMs);
+
         // 全量状态快照：只接受更新的 seq（乱序旧包丢弃；中间丢包由后续快照补血量/位置）
         const seq = typeof snap.seq === 'number' ? snap.seq : msg.seq ?? 0;
         const prevSeq = lastAppliedCombatSeqRef.current;
@@ -707,6 +769,12 @@ export function useNetworkRoomSync(deps: NetworkRoomSyncDeps) {
         // seq-gap 时同样走 preserve 路径补齐丢包。
         if (snap.units?.length) {
           applyWorldSnapshotsPreservingAuthority(engine, snap.units);
+          for (const u of engine.friendlyUnits) {
+            const dispAt = lastCrystalLinkDispelAtMsRef.current[u.id] || 0;
+            if (dispAt > 0 && snapAuthTimeMs >= dispAt) {
+              u.buffs = (u.buffs || []).filter((b) => b.spellId !== 'resonating_crystal_link');
+            }
+          }
           guestUnitsSeededRef.current = true;
         } else if (seqGap) {
           // gap without units — nothing to mirror
@@ -720,8 +788,7 @@ export function useNetworkRoomSync(deps: NetworkRoomSyncDeps) {
             }
           }
         }
-        d().setFriendlyUnits([...engine.friendlyUnits]);
-        d().setBossUnit(engine.bossUnit ? { ...engine.bossUnit } : undefined);
+        scheduleCombatHudFlush(false, snap.runPhase !== 'BOSS_COMBAT');
         if (snap.bossTargetId !== undefined) d().setBossTargetId(snap.bossTargetId ?? null);
         if (snap.runPhase) {
           if (rsm) rsm.phase = snap.runPhase as RunPhase;
@@ -735,6 +802,16 @@ export function useNetworkRoomSync(deps: NetworkRoomSyncDeps) {
           }
           if (typeof snap.totalTravelMs === 'number') {
             rsm.totalTravelMs = snap.totalTravelMs;
+            d().setTotalTravelMs?.(snap.totalTravelMs);
+          }
+          if (typeof snap.travelRemainingMs === 'number' || typeof snap.totalTravelMs === 'number') {
+            recordServerTravelTelemetry({
+              totalTravelMs: snap.totalTravelMs,
+              travelRemainingMs: snap.travelRemainingMs,
+              runPhase: snap.runPhase,
+              seq,
+              updatedAtMs: Date.now(),
+            });
           }
           if (typeof snap.reviveProgress === 'number') {
             const prog = Math.max(0, Math.min(1, snap.reviveProgress));
@@ -891,7 +968,7 @@ export function useNetworkRoomSync(deps: NetworkRoomSyncDeps) {
               recentOverheadSkillName: overheadRef.current,
               setGuestBossCasting: d().setGuestBossCasting,
             });
-            d().setBossUnit({ ...engine.bossUnit });
+            scheduleCombatHudFlush(false);
           } else {
             d().setGuestBossCasting(null);
           }
@@ -947,9 +1024,12 @@ export function useNetworkRoomSync(deps: NetworkRoomSyncDeps) {
       }
       if (msg.type === 'GM_COMMAND' && msg.payload) {
         const gmCmd = msg.payload as GmCommandPayload;
-        // V2: 发出方本地已直接消费，回收自己发出的广播时跳过防重复消费
-        if (gmCmd.senderId && d().currentChar?.id && gmCmd.senderId === d().currentChar.id) {
-          return;
+        if (gmCmd.kind === 'SET_ROOM_GM_SCALE') {
+          setRoomGmScales({
+            bossScale: gmCmd.bossScale,
+            monsterScale: gmCmd.monsterScale,
+            characterScale: gmCmd.characterScale,
+          });
         }
         if (d().isNetworkHostRef.current || d().isNetworkGuestRef.current) {
           d().onGmCommand?.(gmCmd);
@@ -961,8 +1041,7 @@ export function useNetworkRoomSync(deps: NetworkRoomSyncDeps) {
         if (d().isNetworkHostRef.current || d().isNetworkGuestRef.current) {
           ingestCombatEffect(engine, effect, { onHudEffect: applyCastHud });
         }
-        d().setFriendlyUnits([...engine.friendlyUnits]);
-        d().setBossUnit(engine.bossUnit ? { ...engine.bossUnit } : undefined);
+        scheduleCombatHudFlush(false);
       }
       if (msg.type === 'OWNER_SNAPSHOT' && msg.payload) {
         const snap = msg.payload as OwnerSnapshot;
@@ -986,9 +1065,7 @@ export function useNetworkRoomSync(deps: NetworkRoomSyncDeps) {
           snap.ownerId !== d().currentChar?.id
         ) {
           mergeOwnerSnapshotUnits(engine, snap);
-          d().setFriendlyUnits([...engine.friendlyUnits]);
-          d().setBossUnit(engine.bossUnit ? { ...engine.bossUnit } : undefined);
-          d().setGroundEffects([...(engine.effectsManager?.groundEffects || [])]);
+          scheduleCombatHudFlush(true);
         }
       }
       if (msg.type === 'COMBAT_BATCH' && msg.payload) {
@@ -1017,8 +1094,42 @@ export function useNetworkRoomSync(deps: NetworkRoomSyncDeps) {
             );
           }
         }
-        d().setFriendlyUnits([...engine.friendlyUnits]);
-        d().setBossUnit(engine.bossUnit ? { ...engine.bossUnit } : undefined);
+        for (const eff of batch.effects || []) {
+          const effAuthTimeMs =
+            typeof (eff as any).atMs === 'number' && Number.isFinite((eff as any).atMs) && (eff as any).atMs > 0
+              ? (eff as any).atMs
+              : typeof (batch as any).timeMs === 'number' && Number.isFinite((batch as any).timeMs) && (batch as any).timeMs > 0
+                ? (batch as any).timeMs
+                : Date.now();
+          if (effAuthTimeMs > lastAuthPacketTimeMsRef.current) {
+            lastAuthPacketTimeMsRef.current = effAuthTimeMs;
+          }
+          if (
+            (eff.kind === 'REMOVE_BUFF' || eff.kind === 'DISPEL') &&
+            (eff.removeSpellId === 'resonating_crystal_link' ||
+              eff.spellId === 'resonating_crystal_link')
+          ) {
+            const targetUnit =
+              engine.friendlyUnits.find((u) => u.id === eff.targetId) ||
+              (engine.bossUnit?.id === eff.targetId ? engine.bossUnit : undefined);
+            if (eff.targetId) {
+              lastCrystalLinkDispelAtMsRef.current[eff.targetId] = Math.max(
+                lastCrystalLinkDispelAtMsRef.current[eff.targetId] || 0,
+                effAuthTimeMs
+              );
+            }
+            if (targetUnit) {
+              targetUnit.buffs = (targetUnit.buffs || []).filter(
+                (b) => b.spellId !== 'resonating_crystal_link'
+              );
+            }
+            const localSelfId = getCombatAuthorityContext().localPlayerId;
+            if (targetUnit?.isPlayer || (localSelfId && targetUnit?.id === localSelfId)) {
+              recordCrystalLinkTrace({ srvDispelCountDelta: 1 });
+            }
+          }
+        }
+        scheduleCombatHudFlush(false);
       }
       if (msg.type === 'MEMBER_HOT_SWAP' && msg.payload) {
         const body = msg.payload as {
@@ -1266,6 +1377,10 @@ export function useNetworkRoomSync(deps: NetworkRoomSyncDeps) {
     });
 
     return () => {
+      if (combatHudFlushTimer) {
+        clearTimeout(combatHudFlushTimer);
+        combatHudFlushTimer = null;
+      }
       setHostEffectHudHook(null);
       unsub();
     };

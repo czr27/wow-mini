@@ -113,6 +113,14 @@ export function executePlayerInstantEffects(ctx: InstantEffectsCtx): boolean {
         category: 'HEAL',
         isCrit: false,
       });
+      engine.logCombatAction({
+        actorId: player.id,
+        spellId: 'rejuvenation',
+        spellName: '回春术',
+        kind: 'INSTANT',
+        targetId: target.id,
+        visualTone: 'HEAL',
+      });
       triggerSlotCooldown();
       return true;
     } else if (slot.spellId === 'lifebloom') {

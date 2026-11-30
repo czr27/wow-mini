@@ -5,7 +5,7 @@ import {
   getSpellByAnyId,
   LEVEL_80_MAX_HASTE,
 } from '@cata-raid-sim/engine';
-import { SPELL_ICONS, SPELL_TOOLTIPS, type SpellTooltipInfo } from '../assets/pixelIcons.js';
+import { getSpellIcon, SPELL_TOOLTIPS, type SpellTooltipInfo } from '../assets/pixelIcons.js';
 import { DEBUFF_REGISTRY } from './RaidFrames.js';
 
 export const AURA_DESCRIPTIONS: Record<string, string> = {
@@ -122,7 +122,7 @@ export const AuraIconList: React.FC<AuraIconListProps> = ({
         {displayList.map((b) => {
           const isDebuff = b.kind === 'DEBUFF';
           const debuffMeta = DEBUFF_REGISTRY[b.spellId];
-          const svgIcon = SPELL_ICONS[b.spellId];
+          const svgIcon = getSpellIcon(b.spellId);
 
           // Border color by dispel type or buff kind
           const borderColor = isDebuff

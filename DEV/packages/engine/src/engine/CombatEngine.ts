@@ -2630,6 +2630,7 @@ export class CombatEngine {
           role: s.role as Unit['role'],
           isPlayer: s.isPlayer,
           isHumanControlled: !!s.isHumanControlled || s.isPlayer,
+          ...(s.isAi != null ? { isAi: s.isAi } : {}),
           isPet: !!s.isPet || unitKind === 'PET',
           ownerId: s.ownerId,
           unitKind,
@@ -2716,6 +2717,7 @@ export class CombatEngine {
       }
       unit.buffs = s.buffs.map((b) => ({ ...b }));
       if (s.isHumanControlled != null) unit.isHumanControlled = !!s.isHumanControlled || s.isPlayer;
+      if (s.isAi != null) (unit as { isAi?: boolean }).isAi = s.isAi;
       if (s.isPet != null || s.unitKind === 'PET') unit.isPet = !!s.isPet || s.unitKind === 'PET';
       if (s.ownerId !== undefined) unit.ownerId = s.ownerId;
       // Drop stale AI kind when seat is now human-controlled so resolveUnitKind → PLAYER

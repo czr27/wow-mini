@@ -99,7 +99,6 @@ export type CombatHudScreenProps = {
   spellResourceErrors: Record<string, string>;
   incomingHeals: Record<string, number>;
   incomingCasts: Record<string, IncomingHealCast[]>;
-  savedRaidMarks: Record<string, string>;
   skipTravelVote: NetworkVoteState | null;
   mySkipVote: 'YES' | 'NO' | null;
   currentChar: CharacterRecord | null;
@@ -120,7 +119,6 @@ export type CombatHudScreenProps = {
   onPlayerRevive: () => void;
   onSkipTravelVote: (choice: 'YES' | 'NO') => void;
   onDispelUnit: (targetUnitId?: string | null) => void;
-  onSetRaidMark: (targetUnitName: string, mark: string | null) => void;
   onCastSlot: (slotIdx: number, opts?: { selfCast?: boolean }) => void;
   onSwapSlots: (src: number, dest: number) => void;
   onAssignSlot: (slotIdx: number, spellId: string) => void;
@@ -250,7 +248,6 @@ export function CombatHudScreen(props: CombatHudScreenProps) {
     spellResourceErrors,
     incomingHeals,
     incomingCasts,
-    savedRaidMarks,
     skipTravelVote,
     mySkipVote,
     currentChar,
@@ -271,7 +268,6 @@ export function CombatHudScreen(props: CombatHudScreenProps) {
     onPlayerRevive,
     onSkipTravelVote,
     onDispelUnit,
-    onSetRaidMark,
     onCastSlot,
     onSwapSlots,
     onAssignSlot,
@@ -494,8 +490,6 @@ export function CombatHudScreen(props: CombatHudScreenProps) {
             incomingHeals={incomingHeals}
             incomingCasts={incomingCasts}
             accountId={account?.id || account?.username || 'default'}
-            raidMarks={savedRaidMarks}
-            onSetRaidMark={onSetRaidMark}
             initialPos={
               dungeonTier === '20man'
                 ? currentChar?.uiLayout?.raidFrames20man ?? currentChar?.uiLayout?.raidFrames

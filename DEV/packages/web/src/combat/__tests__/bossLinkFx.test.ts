@@ -99,6 +99,9 @@ describe('bossLinkFx', () => {
     });
     assert.equal(closeBeams.length, 1);
     assert.equal(closeBeams[0].kind, 'resonating_crystal');
+    assert.equal(closeBeams[0].fromIsTerrain, true);
+    assert.equal(closeBeams[0].fromX, 320);
+    assert.equal(closeBeams[0].toUnitId, 'p1');
     assert.equal(closeBeams[0].danger, false);
 
     p1.position = { x: 240, y: 200 };
@@ -148,5 +151,35 @@ describe('bossLinkFx', () => {
     // 2 Boss->Crystal + 1 Crystal<->Crystal
     assert.equal(beams.length, 3);
     assert.ok(beams.every((b) => b.kind === 'conductive_crystal'));
+  });
+
+  it('哈加拉 传导水晶：支持实际引擎 summonSpellId (hagara_conductive_crystal)', () => {
+    const boss = makeUnit({
+      id: 'hagara',
+      name: '哈加拉',
+      classId: 'BOSS',
+      role: 'ENEMY',
+      unitKind: 'BOSS',
+      position: { x: 500, y: 200 },
+    });
+    const c1 = makeUnit({
+      id: 'hc1',
+      name: 'Crystal Alpha',
+      classId: 'NPC',
+      role: 'ENEMY',
+      unitKind: 'ADD',
+      summonSpellId: 'hagara_conductive_crystal',
+      position: { x: 420, y: 170 },
+    });
+    const all = [boss, c1];
+    const beams = resolveBossLinkBeams({
+      units: [],
+      bossUnit: boss,
+      enemyUnits: [c1],
+      groundEffects: [],
+      resolveUnitPos: (id) => all.find((u) => u.id === id)?.position ?? null,
+    });
+    assert.equal(beams.length, 1);
+    assert.equal(beams[0].kind, 'conductive_crystal');
   });
 });

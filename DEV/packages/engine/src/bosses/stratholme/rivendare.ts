@@ -100,6 +100,18 @@ export const RivendareEncounter: BossEncounterModule = {
               summonSpellId: SKELETON_SUMMON,
             });
           }
+          engine.effectsManager?.addGroundEffect({
+            kind: 'DAMAGE_ZONE',
+            spellId: 'sh_necrotic_rune',
+            ownerId: boss.id,
+            x: bPos.x - 10,
+            y: bPos.y + 55,
+            radius: 45,
+            colorHex: '#8B5CF6',
+            remainingMs: 8000,
+            tickIntervalMs: 2000,
+            tickValue: 4000,
+          });
           engine.effectsManager?.addFloatingText({
             targetId: boss.id,
             text: '💀 骷髅增援！',

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import type { Unit } from '@cata-raid-sim/engine';
-import { CLASS_PIXEL_AVATARS, SPELL_ICONS } from '../assets/pixelIcons.js';
+import { CLASS_PIXEL_AVATARS, getSpellIcon } from '../assets/pixelIcons.js';
 import { CLASS_COLORS_CATA } from './RaidFrames.js';
 import { AuraIconList, CastBarSpellHover, type UnitFrameCastState } from './AuraTooltip.js';
 import { clampHudPosToViewport } from '../utils/hudLayout.js';
@@ -362,11 +362,11 @@ export const FocusUnitFrame: React.FC<FocusUnitFrameProps> = ({
 
                 <div className="relative z-10 flex items-center space-x-1 pointer-events-none truncate max-w-[155px]">
                   {(castState.spellIcon || castState.spellId) &&
-                  SPELL_ICONS[castState.spellIcon || castState.spellId || ''] ? (
+                  getSpellIcon(castState.spellIcon || castState.spellId || '') ? (
                     <div
                       className="w-3.5 h-3.5 rounded overflow-hidden flex-shrink-0"
                       dangerouslySetInnerHTML={{
-                        __html: SPELL_ICONS[castState.spellIcon || castState.spellId || ''],
+                        __html: getSpellIcon(castState.spellIcon || castState.spellId || ''),
                       }}
                     />
                   ) : (

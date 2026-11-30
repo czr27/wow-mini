@@ -118,6 +118,7 @@ export function mergeGroundEffectsPreservingAuthority(
     y: number;
     radius: number;
     colorHex: string;
+    visualTheme?: 'nature' | 'holy' | 'fire' | 'frost';
     remainingMs: number;
     facingRad?: number;
     coneAngleRad?: number;
@@ -152,6 +153,7 @@ export function mergeGroundEffectsPreservingAuthority(
       y: g.y,
       radius: g.radius,
       colorHex: g.colorHex,
+      visualTheme: g.visualTheme,
       remainingMs: g.remainingMs,
       tickIntervalMs: g.tickIntervalMs ?? 1000,
       tickElapsedMs: 0,

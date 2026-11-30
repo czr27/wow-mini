@@ -159,8 +159,37 @@ describe('小怪 AI 与坦克拉怪 (AddAI + TankAI)', () => {
     }
 
     assert.ok(add.position.x < 350, '小怪应向坦克移动');
+    assert.equal(add.targetId, tank.id, '小怪应暴露当前仇恨目标 targetId');
     assert.equal(barrier.position.x, 420, '固定机关不得移动');
     assert.ok(tank.hp < 100_000, '小怪进入近战后应造成普攻伤害');
+    const actions = engine.drainRecentActions();
+    assert.ok(
+      actions.some((a) => a.actorId === add.id && a.spellId === 'auto_attack' && a.targetId === tank.id),
+      '小怪普攻应产出 recentActions 动作供服务端广播与客户端绘制特效'
+    );
+  });
+
+  it('5. applyNetworkUnitSnapshots 应保留 AI 队友的 isAi 与 targetId 字段，保证房主与客人一致', () => {
+    const server = new CombatEngine();
+    server.addUnit(
+      makeUnit({
+        id: 'ai_healer_1',
+        name: 'AI牧师',
+        classId: 'PRIEST',
+        role: 'HEALER',
+        isPlayer: false,
+        isHumanControlled: false,
+        isAi: true,
+        targetId: 'tank1',
+      })
+    );
+    const snaps = server.buildNetworkUnitSnapshots();
+    const guest = new CombatEngine();
+    guest.applyNetworkUnitSnapshots(snaps);
+    const synced = guest.getUnit('ai_healer_1');
+    assert.ok(synced, '客人端应重建 AI 队友');
+    assert.equal((synced as { isAi?: boolean }).isAi, true, '客人端应保留 isAi=true');
+    assert.equal(synced!.targetId, 'tank1', '客人端应同步 AI 队友的 targetId');
   });
 
   it('4. 赞吉尔冰霜/火焰药剂召唤赞吉利僵尸与古拉巴什狂战士；瑞文戴尔死亡契约献祭骷髅；赫洛德 25% 召学徒', () => {

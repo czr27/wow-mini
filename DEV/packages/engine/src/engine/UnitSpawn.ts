@@ -4,6 +4,7 @@
  */
 import type { ClassId, RoleId, Unit, UnitStats } from '../types.js';
 import type { CombatEngine } from './CombatEngine.js';
+import { HEROIC_DIFFICULTY_MULT } from './TierProfile.js';
 
 export type CombatUnitKind = 'PLAYER' | 'AI' | 'PET' | 'ADD' | 'NPC' | 'BOSS';
 
@@ -23,6 +24,8 @@ export interface SpawnUnitOpts {
   isHumanControlled?: boolean;
   despawnAtElapsedMs?: number;
   summonSpellId?: string;
+  /** Skip automatic difficulty HP scaling on ADD units (e.g. when HP is already derived from boss.maxHp). */
+  skipDifficultyScale?: boolean;
 }
 
 /** Timed combat pets (wolves / gargoyle) keyed by short or full spell id. */
@@ -128,9 +131,34 @@ export function createSpawnedUnit(opts: SpawnUnitOpts): Unit {
   return unit;
 }
 
+/**
+ * Scale ADD base HP (authored at HEROIC baseline, matching spawnBoss) by engine difficulty:
+ * - HEROIC: 1.0x
+ * - NORMAL: / HEROIC_DIFFICULTY_MULT
+ * - CUSTOM: * customDifficulty.bossHpCoeff
+ */
+export function scaleAddHpByDifficulty(engine: CombatEngine, baseHp: number): number {
+  if (engine.difficulty === 'CUSTOM') {
+    return Math.max(1000, Math.round(baseHp * (engine.customDifficulty?.bossHpCoeff ?? 1.0)));
+  }
+  if (engine.difficulty === 'NORMAL') {
+    return Math.max(1000, Math.round(baseHp / HEROIC_DIFFICULTY_MULT));
+  }
+  return baseHp;
+}
+
 /** Spawn and register; returns the unit. */
 export function spawnCombatUnit(engine: CombatEngine, opts: SpawnUnitOpts): Unit {
-  const unit = createSpawnedUnit(opts);
+  let effectiveOpts = opts;
+  if (opts.unitKind === 'ADD' && !opts.skipDifficultyScale) {
+    const baseMaxHp = opts.maxHp ?? opts.hp ?? 50_000;
+    const baseHp = opts.hp ?? baseMaxHp;
+    const scaledMaxHp = scaleAddHpByDifficulty(engine, baseMaxHp);
+    const scaledHp =
+      baseHp === baseMaxHp ? scaledMaxHp : scaleAddHpByDifficulty(engine, baseHp);
+    effectiveOpts = { ...opts, hp: scaledHp, maxHp: scaledMaxHp };
+  }
+  const unit = createSpawnedUnit(effectiveOpts);
   engine.addUnit(unit);
   return unit;
 }

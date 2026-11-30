@@ -6,6 +6,7 @@ export const UNDEAD_ADD_SUMMON = 'ramstein_undead';
 export type RamsteinAiState = {
   ramFightMs?: number;
   ramAddAcc?: number;
+  ramPropsPlaced?: boolean;
   skills?: BossSkill[];
 };
 
@@ -62,6 +63,36 @@ export const RamsteinEncounter: BossEncounterModule = {
   onTick(deltaMs, boss, engine, bossAiRaw) {
     const ai = bossAiRaw as RamsteinAiState;
     ai.ramFightMs = (ai.ramFightMs || 0) + deltaMs;
+    if (!ai.ramPropsPlaced) {
+      ai.ramPropsPlaced = true;
+      const bPos = boss.position || { x: 500, y: 200 };
+      engine.effectsManager?.addGroundEffect({
+        kind: 'DAMAGE_ZONE',
+        spellId: 'sh_slaughter_gate',
+        ownerId: boss.id,
+        x: bPos.x,
+        y: bPos.y - 75,
+        radius: 42,
+        colorHex: '#64748B',
+        remainingMs: 45_000,
+        tickIntervalMs: 5000,
+        tickValue: 0,
+      });
+      for (const ox of [-110, 110]) {
+        engine.effectsManager?.addGroundEffect({
+          kind: 'DAMAGE_ZONE',
+          spellId: 'sh_ruined_pillar',
+          ownerId: boss.id,
+          x: bPos.x + ox,
+          y: bPos.y - 45,
+          radius: 32,
+          colorHex: '#78716C',
+          remainingMs: 45_000,
+          tickIntervalMs: 5000,
+          tickValue: 0,
+        });
+      }
+    }
     ai.ramAddAcc = (ai.ramAddAcc || 0) + deltaMs;
     if ((ai.ramAddAcc || 0) >= 20_000) {
       ai.ramAddAcc = 0;

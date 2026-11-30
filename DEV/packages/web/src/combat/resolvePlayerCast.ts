@@ -212,6 +212,17 @@ export function resolvePlayerCast(
         engine.threatManager.addThreat(enemy.id, player.id, hit);
         jumpAmt *= 0.7;
       });
+      if (targets.length > 0) {
+        engine.logCombatAction({
+          actorId: player.id,
+          spellId: 'chain_lightning',
+          spellName: '闪电链',
+          kind: 'CAST_LAND',
+          targetId: targets[0].id,
+          chainTargetIds: targets.map((e) => e.id),
+          visualTone: 'FRIENDLY',
+        });
+      }
       syncUnitResources(player);
     } else if (spellId === 'healing_wave') {
       const target = (castTargetId ? engine.friendlyUnits.find(u => u.id === castTargetId) : null)
@@ -341,6 +352,17 @@ export function resolvePlayerCast(
           '治疗链'
         );
       });
+      if (chainTargets.length > 0) {
+        engine.logCombatAction({
+          actorId: player.id,
+          spellId: 'chain_heal',
+          spellName: '治疗链',
+          kind: 'CAST_LAND',
+          targetId: chainTargets[0].id,
+          chainTargetIds: chainTargets.map((a) => a.id),
+          visualTone: 'HEAL',
+        });
+      }
     } else if (spellId === 'revive' || spellId === 'ancestral_spirit' || spellId === 'redemption' || spellId === 'resurrection') {
       const deadTarget = engine.friendlyUnits.find(u => (!u.isAlive && !u.alive) || u.hp <= 0);
       if (deadTarget) {

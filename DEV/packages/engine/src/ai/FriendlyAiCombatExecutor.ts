@@ -374,6 +374,17 @@ export function executeAiNormalizedSpell(
           engine.healUnit(u, ally, amt, bCrit, sp.name);
           jumpAmt *= 0.85;
         });
+        if (chainTargets.length > 0) {
+          engine.logCombatAction({
+            actorId: u.id,
+            spellId: sp.shortId || 'chain_heal',
+            spellName: sp.name,
+            kind: 'CAST_LAND',
+            targetId: chainTargets[0].id,
+            chainTargetIds: chainTargets.map((a) => a.id),
+            visualTone: 'HEAL',
+          });
+        }
         return;
       }
 
@@ -751,6 +762,7 @@ export function runFriendlyAiCombatTick(ctx: FriendlyAiCombatTickCtx): void {
             if (deductAiResource(u, interruptSp.resourceKind, cost)) {
               const success = ctx.bossAi!.interruptCurrentCast();
               if (success) {
+                u.targetId = boss.id;
                 ctx.markAiCdUsed(u.id, interruptSp.shortId);
                 if (u.combatStats) u.combatStats.interruptCount++;
                 engine.effectsManager?.addFloatingText({
@@ -871,6 +883,7 @@ export function runFriendlyAiCombatTick(ctx: FriendlyAiCombatTickCtx): void {
       if (tankLooseAdd && isTankHealthy(u) && (ctx.tickCount + tickOffset) % 8 === 0) {
         const tauntSp = ownedSpells.find(sp => sp.isTaunt && ctx.isAiCdReady(u.id, sp.shortId, sp.cooldownMs || 8000));
         if (tauntSp) {
+          u.targetId = tankLooseAdd.id;
           ctx.markAiCdUsed(u.id, tauntSp.shortId);
           engine.threatManager.applyTaunt(tankLooseAdd.id, u.id);
           engine.effectsManager?.addFloatingText({
@@ -883,6 +896,7 @@ export function runFriendlyAiCombatTick(ctx: FriendlyAiCombatTickCtx): void {
       } else if (threatDecision.shouldTaunt && (ctx.tickCount + tickOffset) % 12 === 0) {
         const tauntSp = ownedSpells.find(sp => sp.isTaunt && ctx.isAiCdReady(u.id, sp.shortId, sp.cooldownMs || 8000));
         if (tauntSp) {
+          u.targetId = boss.id;
           ctx.markAiCdUsed(u.id, tauntSp.shortId);
           engine.threatManager.applyTaunt(boss.id, u.id);
           engine.effectsManager?.addFloatingText({
@@ -944,6 +958,9 @@ export function runFriendlyAiCombatTick(ctx: FriendlyAiCombatTickCtx): void {
     }
 
     if (activeAiCast) {
+      if (activeAiCast.targetId) {
+        u.targetId = activeAiCast.targetId;
+      }
       activeAiCast.elapsedMs += ctx.deltaMs;
       const progress = Math.min(1, activeAiCast.elapsedMs / Math.max(100, activeAiCast.totalMs));
       if (progress >= 1) {
@@ -1055,6 +1072,7 @@ export function runFriendlyAiCombatTick(ctx: FriendlyAiCombatTickCtx): void {
       const targetUnit = decision.targetUnit || (roleFilter === 'HEAL'
         ? [...engine.friendlyUnits].filter(a => (a.alive || a.isAlive) && a.hp > 0).sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp))[0] || u
         : boss);
+      u.targetId = targetUnit.id;
 
       const hastedCastMs = chosen.castMs > 0 ? chosen.castMs : 0;
 

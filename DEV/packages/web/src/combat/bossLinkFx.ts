@@ -15,6 +15,9 @@ export interface BossLinkBeam {
   fromY: number;
   toX: number;
   toY: number;
+  fromUnitId?: string;
+  toUnitId?: string;
+  fromIsTerrain?: boolean;
   /** Distance in world px (used for color/tension cues) */
   dist: number;
   /** True when tether is in danger state (e.g. toxic_link too close, crystal too far) */
@@ -51,6 +54,9 @@ export function resolveBossLinkBeams(opts: {
       fromY: pA.y,
       toX: pB.x,
       toY: pB.y,
+      fromUnitId: a.id,
+      toUnitId: b.id,
+      fromIsTerrain: false,
       dist,
       danger: dist < 80,
     });
@@ -78,10 +84,12 @@ export function resolveBossLinkBeams(opts: {
       beams.push({
         id: `crystal_${u.id}_${best.id}`,
         kind: 'resonating_crystal',
-        fromX: p.x,
-        fromY: p.y,
-        toX: best.x,
-        toY: best.y,
+        fromX: best.x,
+        fromY: best.y,
+        toX: p.x,
+        toY: p.y,
+        toUnitId: u.id,
+        fromIsTerrain: true,
         dist: bestD,
         danger: bestD > 45,
       });
@@ -96,7 +104,9 @@ export function resolveBossLinkBeams(opts: {
     (e) =>
       (e.isAlive ?? e.alive) &&
       e.hp > 0 &&
-      (e.summonSpellId === 'conductive_crystal' || (e.name || '').startsWith('传导水晶'))
+      (e.summonSpellId === 'conductive_crystal' ||
+        e.summonSpellId === 'hagara_conductive_crystal' ||
+        (e.name || '').startsWith('传导水晶'))
   );
   if (bossPos && conductiveCrystals.length > 0) {
     const crystalPts = conductiveCrystals
@@ -111,6 +121,9 @@ export function resolveBossLinkBeams(opts: {
         fromY: bossPos.y,
         toX: c.pos.x,
         toY: c.pos.y,
+        fromUnitId: boss!.id,
+        toUnitId: c.id,
+        fromIsTerrain: false,
         dist: Math.hypot(c.pos.x - bossPos.x, c.pos.y - bossPos.y),
         danger: true,
       });
@@ -128,6 +141,9 @@ export function resolveBossLinkBeams(opts: {
           fromY: a.pos.y,
           toX: b.pos.x,
           toY: b.pos.y,
+          fromUnitId: a.id,
+          toUnitId: b.id,
+          fromIsTerrain: true,
           dist: Math.hypot(b.pos.x - a.pos.x, b.pos.y - a.pos.y),
           danger: true,
         });

@@ -75,10 +75,11 @@ describe('巨龙之魂：剩余五王专属', () => {
   it('1. 佐诺兹：黑光近距撞击叠易伤；虚空刷触须', () => {
     const { engine, boss, dps, ai } = setup('zonozz', '督军佐诺兹');
     const ball = ai.skills.find(s => s.id === 'black_blood_ball')!;
-    dps.position = { x: 500, y: 200 };
     ball.execute(boss, engine);
     const st = ai as ZonozzAiState;
-    assert.equal(st.zonozzBallCarrierId, dps.id);
+    const carrier = engine.friendlyUnits.find(u => u.id === st.zonozzBallCarrierId)!;
+    assert.ok(carrier);
+    carrier.position = { x: 500, y: 200 };
     st.zonozzFightMs = st.zonozzBallResolveAt;
     ai.tick(50, boss, engine);
     assert.ok((st.zonozzAngerStacks || 0) >= 1);

@@ -240,7 +240,7 @@ export const ChatPanel: React.FC<Props> = ({ variant, messages, onSendMessage })
         width: `${size.width}px`,
         height: isCollapsed ? 'auto' : `${size.height}px`,
       }}
-      className="fixed z-40 rounded-xl border border-[#323252]/70 bg-[#0a0a16]/65 hover:bg-[#0a0a16]/80 focus-within:bg-[#0a0a16]/85 backdrop-blur-sm shadow-xl flex flex-col overflow-hidden transition-colors select-none"
+      className="fixed z-40 rounded-xl border border-[#323252]/70 bg-[#0a0a16]/85 hover:bg-[#0a0a16]/90 focus-within:bg-[#0a0a16]/95 shadow-xl flex flex-col overflow-hidden transition-colors select-none"
     >
       {/* Draggable Header */}
       <div

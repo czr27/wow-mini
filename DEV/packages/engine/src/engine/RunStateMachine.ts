@@ -14,7 +14,7 @@ export interface DungeonConfig {
   id: string;
   name: string;
   tier: '5man' | '20man';
-  /** 赶路目标时长；缺省 5人 7s / 20人 14s */
+  /** 赶路目标时长；缺省 5人 14s / 20人 28s */
   travelMs?: number;
   bosses: Array<{
     id: string;
@@ -35,7 +35,7 @@ export const SHADOWFANG_KEEP_CONFIG: DungeonConfig = {
   id: 'shadowfang_keep',
   name: '影牙城堡（英雄模式 · Lv.80）',
   tier: '5man',
-  travelMs: 7000,
+  travelMs: 14000,
   // AI 满编可持续 DPS → 非尾王 ≈2 分钟 / 尾王 ≈3 分钟
   bosses: withKillTimeHp('5man', [
     { id: 'ashbury', name: '亚什布里男爵', timelineId: 'ashbury' },
@@ -50,7 +50,7 @@ export const DRAGON_SOUL_CONFIG: DungeonConfig = {
   id: 'dragon_soul',
   name: '巨龙之魂（英雄模式 20人 · Lv.80）',
   tier: '20man',
-  travelMs: 14000,
+  travelMs: 28000,
   // AI 满编可持续 DPS → 非尾王 ≈3 分钟 / 尾王 ≈5 分钟
   bosses: withKillTimeHp('20man', [
     { id: 'morchok', name: '莫卓克', timelineId: 'morchok' },
@@ -68,7 +68,7 @@ export const DEADMINES_CONFIG: DungeonConfig = {
   id: 'deadmines',
   name: '死亡矿井（英雄模式 · Lv.80）',
   tier: '5man',
-  travelMs: 7000,
+  travelMs: 14000,
   bosses: withKillTimeHp('5man', [
     { id: 'glubtok', name: '戈洛克托克', timelineId: 'glubtok' },
     { id: 'helix', name: '赫利克斯·碎轮', timelineId: 'helix' },
@@ -90,7 +90,7 @@ export const SCARLET_MONASTERY_CONFIG: DungeonConfig = {
   id: 'scarlet_monastery',
   name: '血色修道院（英雄模式 · Lv.80）',
   tier: '5man',
-  travelMs: 7000,
+  travelMs: 14000,
   bosses: withKillTimeHp('5man', [
     { id: 'vishas', name: '审讯员韦沙斯', timelineId: 'vishas' },
     { id: 'thalnoren', name: '血法师萨尔诺斯', timelineId: 'thalnoren' },
@@ -105,7 +105,7 @@ export const STRATHOLME_CONFIG: DungeonConfig = {
   id: 'stratholme',
   name: '斯坦索姆（英雄模式 · Lv.80）',
   tier: '5man',
-  travelMs: 7000,
+  travelMs: 14000,
   bosses: withKillTimeHp('5man', [
     { id: 'willey', name: '炮手威利', timelineId: 'willey' },
     { id: 'balnazzar', name: '巴纳扎尔', timelineId: 'balnazzar' },
@@ -118,7 +118,7 @@ export const ZULGURUB_CONFIG: DungeonConfig = {
   id: 'zulgurub',
   name: '祖尔格拉布（英雄模式 · Lv.80）',
   tier: '5man',
-  travelMs: 7000,
+  travelMs: 14000,
   bosses: withKillTimeHp('5man', [
     { id: 'venoxis', name: '高阶祭司温诺希斯', timelineId: 'venoxis' },
     { id: 'mandokir', name: '血领主曼多基尔', timelineId: 'mandokir' },
@@ -165,8 +165,8 @@ export class RunStateMachine {
   public phase: RunPhase = 'LOBBY';
   public currentBossIndex = 0;
   public travelRemainingMs = 0;
-  /** 5 人约 7s、20 人约 14s；startRun / 进赶路时按 dungeon.tier 刷新 */
-  public totalTravelMs = 7000;
+  /** 5 人约 14s、20 人约 28s；startRun / 进赶路时按 dungeon.tier 刷新 */
+  public totalTravelMs = 14000;
   public wipeVoteTimerMs = 0;
   public totalRunDurationSec = 0;
   public encounterReports: EncounterReport[] = [];
@@ -188,7 +188,7 @@ export class RunStateMachine {
     if (typeof this.dungeon.travelMs === 'number' && this.dungeon.travelMs > 0) {
       return this.dungeon.travelMs;
     }
-    return this.dungeon.tier === '20man' ? 14000 : 7000;
+    return this.dungeon.tier === '20man' ? 28000 : 14000;
   }
 
   public beginTravelRecovery() {
@@ -288,35 +288,11 @@ export class RunStateMachine {
 
     if (this.phase === 'TRAVEL_RECOVERY') {
       const deadUnits = this.getDeadUnits();
-      if (deadUnits.length > 0) {
-        // Dead teammates exist: wait for revival or corpse run
-        const hasReviver = this.hasLivingRevivers();
-        if (!hasReviver) {
-          // All revivers are dead! 10-second corpse run penalty!
-          if (!this.isCorpseRunning) {
-            this.isCorpseRunning = true;
-            this.corpseRunTimerMs = this.totalCorpseRunMs;
-          }
-          this.corpseRunTimerMs -= deltaMs;
-          if (this.corpseRunTimerMs <= 0) {
-            // Corpse run finished: mass resurrection!
-            this.massResurrect();
-            this.combatEngine.effectsManager?.addFloatingText({
-              targetId: this.combatEngine.friendlyUnits[0]?.id || 'raid',
-              text: '跑尸归来 · 全员群体复活！',
-              category: 'HEAL',
-              isCrit: true,
-            });
-          }
-        } else {
-          // Living revivers exist: waiting for revival
-          this.isCorpseRunning = false;
-          this.corpseRunTimerMs = 0;
-        }
-      } else {
+      // 不再触发跑尸，统一保持非跑尸状态等待迷宫群体复活
+      this.isCorpseRunning = false;
+      this.corpseRunTimerMs = 0;
+      if (deadUnits.length === 0) {
         // All teammates are alive: normal travel countdown
-        this.isCorpseRunning = false;
-        this.corpseRunTimerMs = 0;
         this.travelRemainingMs -= deltaMs;
         if (this.travelRemainingMs <= 0) {
           this.enterBossCombat();

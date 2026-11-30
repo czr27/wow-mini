@@ -115,15 +115,28 @@ function artResourcesPlugin(): Plugin {
       });
     },
 
-    // In build mode, copy ART/resources to dist/ART/resources and generate manifest
+    // In build mode, copy all ART/resources (including pixelized .jpg/.svg) to dist/ART/resources and generate manifest
     closeBundle() {
       try {
         const distArtDir = path.resolve(__dirname, 'dist/ART');
         const distArtResourcesDir = path.resolve(distArtDir, 'resources');
         if (fs.existsSync(artResourcesDir)) {
           fs.mkdirSync(distArtResourcesDir, { recursive: true });
-          fs.cpSync(artResourcesDir, distArtResourcesDir, { recursive: true });
-          syncManifest(distArtResourcesDir);
+          const distFiles: string[] = [];
+          const distHashes: Record<string, string> = {};
+          for (const entry of fs.readdirSync(artResourcesDir, { withFileTypes: true })) {
+            if (!entry.isFile() || entry.name.startsWith('.') || entry.name === 'manifest.json') continue;
+            const srcFile = path.join(artResourcesDir, entry.name);
+            const dstFile = path.join(distArtResourcesDir, entry.name);
+            fs.copyFileSync(srcFile, dstFile);
+            distFiles.push(entry.name);
+            distHashes[entry.name] = crypto.createHash('sha256').update(fs.readFileSync(dstFile)).digest('hex').slice(0, 12);
+          }
+          fs.writeFileSync(
+            path.join(distArtResourcesDir, 'manifest.json'),
+            JSON.stringify({ files: distFiles, hashes: distHashes, updatedAt: Date.now() }, null, 2),
+            'utf-8'
+          );
         }
       } catch (err) {
         console.warn('[artResourcesPlugin] Failed to copy ART resources to dist:', err);

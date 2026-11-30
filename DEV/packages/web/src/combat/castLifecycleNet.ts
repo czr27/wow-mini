@@ -31,6 +31,8 @@ export type CastLifecyclePublish = {
   interruptible?: boolean;
   isHarmful?: boolean;
   atMs?: number;
+  /** Ordered bounce target unit IDs for chain spells (chain_heal / chain_lightning) */
+  chainTargetIds?: string[];
 };
 
 export function publishCastStart(p: CastLifecyclePublish) {
@@ -49,7 +51,10 @@ export function publishCastStart(p: CastLifecyclePublish) {
 }
 
 export function publishCastLand(
-  p: Pick<CastLifecyclePublish, 'unitId' | 'spellId' | 'spellName' | 'targetId' | 'isHarmful' | 'atMs'>
+  p: Pick<
+    CastLifecyclePublish,
+    'unitId' | 'spellId' | 'spellName' | 'targetId' | 'isHarmful' | 'atMs' | 'chainTargetIds'
+  >
 ) {
   publishCombatEffectAlreadyApplied({
     sourceId: p.unitId,
@@ -58,6 +63,7 @@ export function publishCastLand(
     spellName: p.spellName,
     kind: 'CAST_LAND',
     visualTone: p.isHarmful ? 'ENEMY' : 'HEAL',
+    ...(p.chainTargetIds?.length ? { chainTargetIds: [...p.chainTargetIds] } : {}),
     atMs: p.atMs ?? Date.now(),
   });
 }

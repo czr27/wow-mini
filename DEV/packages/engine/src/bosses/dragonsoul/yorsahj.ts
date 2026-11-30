@@ -153,7 +153,7 @@ export const YorsahjEncounter: BossEncounterModule = {
           ai.yorsahjPendingColors = colors;
           ai.yorsahjFuseAt = (ai.yorsahjFightMs || 0) + 12_000;
           const bPos = boss.position || { x: 500, y: 200 };
-          const hp = living(engine).length >= 15 ? 140_000 : 45_000;
+          const hp = living(engine).length >= 15 ? 600_000 : 180_000;
           colors.forEach((c, i) => {
             const meta = COLOR_META[c];
             spawnCombatUnit(engine, {

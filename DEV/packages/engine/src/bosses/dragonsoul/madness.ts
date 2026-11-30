@@ -90,7 +90,7 @@ export const MadnessEncounter: BossEncounterModule = {
         description: '召唤源质箭；未击杀则落地重创',
         execute: (boss, engine) => {
           const bPos = boss.position || { x: 500, y: 200 };
-          const hp = living(engine).length >= 15 ? 180_000 : 55_000;
+          const hp = living(engine).length >= 15 ? 550_000 : 165_000;
           spawnCombatUnit(engine, {
             id: `bolt_${Date.now()}`,
             name: '源质箭',
@@ -235,6 +235,19 @@ export const MadnessEncounter: BossEncounterModule = {
       if (despawn != null && (engine.elapsed || 0) >= despawn - 50) {
         if ((e.alive ?? e.isAlive) && (e.hp ?? 0) > 0) {
           (e as any)._boltLanded = true;
+          const boltPos = e.position || boss.position || { x: 460, y: 210 };
+          engine.effectsManager?.addGroundEffect({
+            kind: 'DAMAGE_ZONE',
+            spellId: 'ds_scorched_pit',
+            ownerId: boss.id,
+            x: boltPos.x,
+            y: boltPos.y,
+            radius: 52,
+            colorHex: '#F97316',
+            remainingMs: 12_000,
+            tickIntervalMs: 2000,
+            tickValue: 6000,
+          });
           for (const u of living(engine)) {
             engine.dealDamage(boss, u, 35_000, 'PHYSICAL', true, '源质箭落地');
           }

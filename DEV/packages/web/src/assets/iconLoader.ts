@@ -168,14 +168,10 @@ export function getInitialArtFiles(): string[] {
 
 /**
  * 格式化图标 HTML：
- * 如果存在自绘 SVG，嵌入在后置隐藏容器中作为 onerror 回退保护；
- * 确保即使图片加载偶发异常，UI 也能平滑 fallback 自绘图标。
+ * 直接挂载像素风格 <img>（支持可选像素图兜底），不再嵌入矢量 SVG 兜底。
  */
-export function formatArtIconHtml(url: string, displayName: string, fallbackSvg?: string): string {
-  if (fallbackSvg) {
-    return `<img src="${url}" alt="${displayName}" class="w-full h-full object-cover rounded pointer-events-none" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='block';" /><div style="display:none;width:100%;height:100%;" class="w-full h-full">${fallbackSvg}</div>`;
-  }
-  return `<img src="${url}" alt="${displayName}" class="w-full h-full object-cover rounded pointer-events-none" />`;
+export function formatArtIconHtml(url: string, displayName: string, _fallbackHtml?: string): string {
+  return `<img src="${url}" alt="${displayName}" class="w-full h-full object-cover rounded pointer-events-none" style="image-rendering:pixelated;" />`;
 }
 
 /**

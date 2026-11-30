@@ -1,7 +1,7 @@
 import type { BossEncounterModule, BossSkill } from '../core/BossTypes.js';
 import type { CombatEngine } from '../../engine/CombatEngine.js';
 import type { Unit } from '../../types.js';
-import { pickWeightedBossTarget } from '../core/BossTargetPicker.js';
+import { isHumanTargetUnit, pickWeightedBossTarget } from '../core/BossTargetPicker.js';
 
 /** 暮光领域 buff id */
 export const TWILIGHT_REALM_SPELL_ID = 'twilight_realm';
@@ -45,7 +45,11 @@ function ensureMaps(ai: UltraxionAiState) {
 
 export function enterTwilightRealm(engine: CombatEngine, u: Unit, sourceId = 'ultraxion') {
   if (!(u.alive ?? u.isAlive)) return;
-  u.buffs = (u.buffs || []).filter(b => b.spellId !== TWILIGHT_REALM_SPELL_ID);
+  if (engine.auraManager?.removeBuff) {
+    engine.auraManager.removeBuff(u, TWILIGHT_REALM_SPELL_ID, sourceId);
+  } else {
+    u.buffs = (u.buffs || []).filter(b => b.spellId !== TWILIGHT_REALM_SPELL_ID);
+  }
   engine.applyBuff(u, {
     id: `twilight_realm_${u.id}`,
     spellId: TWILIGHT_REALM_SPELL_ID,
@@ -106,25 +110,24 @@ function monstrosityIntervalMs(fightMs: number): number {
 }
 
 function pickSoakGroup(living: Unit[], count: number): string[] {
-  const tanks = living.filter(u => u.role === 'TANK');
-  const others = living.filter(u => u.role !== 'TANK');
-  const picks: Unit[] = [];
-  if (tanks[0]) picks.push(tanks[0]);
-  for (const u of others) {
-    if (picks.length >= count) break;
-    picks.push(u);
-  }
-  while (picks.length < count && picks.length < living.length) {
-    const u = living[picks.length];
-    if (u && !picks.includes(u)) picks.push(u);
-    else break;
-  }
-  return picks.map(u => u.id);
+  const ordered = [...living].sort((a, b) => {
+    const ha = isHumanTargetUnit(a) ? 0 : 1;
+    const hb = isHumanTargetUnit(b) ? 0 : 1;
+    if (ha !== hb) return ha - hb;
+    const ta = a.role === 'TANK' ? 0 : 1;
+    const tb = b.role === 'TANK' ? 0 : 1;
+    return ta - tb;
+  });
+  return ordered.slice(0, Math.min(count, ordered.length)).map(u => u.id);
 }
 
 function applyFadingLight(engine: CombatEngine, boss: Unit, ai: UltraxionAiState, target: Unit, durationMs: number) {
   ensureMaps(ai);
-  target.buffs = (target.buffs || []).filter(b => b.spellId !== FADING_LIGHT_SPELL_ID);
+  if (engine.auraManager?.removeBuff) {
+    engine.auraManager.removeBuff(target, FADING_LIGHT_SPELL_ID, boss.id);
+  } else {
+    target.buffs = (target.buffs || []).filter(b => b.spellId !== FADING_LIGHT_SPELL_ID);
+  }
   engine.applyBuff(target, {
     id: `fading_light_${Date.now()}_${target.id}`,
     spellId: FADING_LIGHT_SPELL_ID,
@@ -353,7 +356,7 @@ export const UltraxionEncounter: BossEncounterModule = {
       }
       // AI / 非玩家：非分摊者提前离开
       for (const u of livingFriendlies(engine)) {
-        if (u.isPlayer) continue;
+        if (isHumanTargetUnit(u)) continue;
         if (ai.ultraxSoakIds?.includes(u.id)) continue;
         if (isInTwilightRealm(u)) useHeroicWill(engine, ai, u);
       }
@@ -382,7 +385,11 @@ export const UltraxionEncounter: BossEncounterModule = {
       }
       if (next <= 0) {
         ai.ultraxFadingLeftMs!.delete(uid);
-        u.buffs = (u.buffs || []).filter(b => b.spellId !== FADING_LIGHT_SPELL_ID);
+        if (engine.auraManager?.removeBuff) {
+          engine.auraManager.removeBuff(u, FADING_LIGHT_SPELL_ID, boss.id);
+        } else {
+          u.buffs = (u.buffs || []).filter(b => b.spellId !== FADING_LIGHT_SPELL_ID);
+        }
         if (isInTwilightRealm(u)) {
           engine.dealDamage(boss, u, 999_999, 'SHADOW', true, '凋零之光');
           engine.effectsManager?.addFloatingText({
@@ -396,7 +403,7 @@ export const UltraxionEncounter: BossEncounterModule = {
       }
       ai.ultraxFadingLeftMs!.set(uid, next);
       // AI 在剩余 <2.5s 时自动英勇意志
-      if (!u.isPlayer && next <= 2500 && isInTwilightRealm(u)) {
+      if (!u.isPlayer && !u.isHumanControlled && next <= 2500 && isInTwilightRealm(u)) {
         useHeroicWill(engine, ai, u);
       }
     }

@@ -13,10 +13,19 @@ function unitAlive(u: Unit | undefined | null): boolean {
 function guessGroundKind(
   spellId: string,
   hint?: CombatEffect['groundKind']
-): 'TOTEM' | 'HEAL_ZONE' | 'DAMAGE_ZONE' | 'CONE_WARNING' {
+): 'TOTEM' | 'HEAL_ZONE' | 'DAMAGE_ZONE' | 'CONE_WARNING' | 'UTILITY_ZONE' {
   if (hint) return hint;
   const s = spellId.toLowerCase();
   if (s.includes('cone') || s.includes('barrage') || s.includes('扇')) return 'CONE_WARNING';
+  if (
+    s.includes('pillar') ||
+    s.includes('crystal') ||
+    s.includes('soak') ||
+    s.includes('cauldron_marker') ||
+    s.includes('zonozz_ball_target')
+  ) {
+    return 'UTILITY_ZONE';
+  }
   if (s.includes('heal') || s.includes('rain') || s.includes('tide') || s.includes('lightwell')) {
     return s.includes('tide') || s.includes('totem') || s.includes('lightwell') || s.includes('spirit')
       ? 'TOTEM'
@@ -29,8 +38,10 @@ function guessGroundKind(
 }
 
 function guessGroundColor(spellId: string, kind: string): string {
+  if (kind === 'UTILITY_ZONE') return '#FACC15';
   if (kind === 'HEAL_ZONE' || kind === 'TOTEM') {
     const s = spellId.toLowerCase();
+    if (s.includes('healing_rain') || s.includes('治疗之雨')) return '#38BDF8';
     if (s.includes('spirit') || s.includes('mana') || s.includes('wind')) return '#EAB308';
     return '#10B981';
   }
@@ -322,6 +333,7 @@ export function applyCombatEffectToEngine(
               y,
               radius,
               colorHex: effect.colorHex || guessGroundColor(effect.spellId, groundKind),
+              visualTheme: effect.visualTheme,
               remainingMs: effect.remainingMs ?? 10_000,
               tickIntervalMs: effect.tickIntervalMs ?? 1000,
               tickElapsedMs: 0,
@@ -374,6 +386,7 @@ export function applyCombatEffectToEngine(
         radius: effect.radius,
         aoePulse: effect.kind === 'AOE_PULSE',
         visualTone: effect.visualTone,
+        ...(effect.chainTargetIds?.length ? { chainTargetIds: [...effect.chainTargetIds] } : {}),
       });
       return;
     default:

@@ -176,6 +176,21 @@ export function executeGmCommand(cmd: GmCommandPayload, ctx: GmCommandExecCtx): 
       break;
     }
 
+    case 'ADD_MAZE_TIME_600S': {
+      const addMs = 600_000;
+      if (!isNetworked && rsm) {
+        const baseTotal = Math.max(rsm.totalTravelMs || 0, rsm.travelRemainingMs || 0);
+        rsm.totalTravelMs = Math.max(0, baseTotal + addMs);
+        rsm.travelRemainingMs = Math.max(0, (rsm.travelRemainingMs || 0) + addMs);
+        if (rsm.travelRemainingMs > 0) {
+          rsm.phase = 'TRAVEL_RECOVERY';
+        }
+      }
+      onSyncHud?.();
+      note = isNetworked ? '已发送迷宫 +600s 指令至服务器同步' : '已增加迷宫时长 +600s';
+      break;
+    }
+
     case 'SKIP_TRAVEL': {
       if (canMutateWorld) {
         rsm?.fastForwardTravel?.();
@@ -186,7 +201,7 @@ export function executeGmCommand(cmd: GmCommandPayload, ctx: GmCommandExecCtx): 
 
     case 'SPAWN_WILD_PACK': {
       if (canMutateWorld) {
-        const spawned = spawnGmWildPack(engine, cmd.count);
+        const spawned = spawnGmWildPack(engine, cmd.count, cmd.wildMobName);
         if (spawned.length > 0 && engine.bossUnit) {
           engine.effectsManager?.addFloatingText({
             targetId: engine.bossUnit.id,

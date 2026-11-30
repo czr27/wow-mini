@@ -206,7 +206,13 @@ export const HelixEncounter: BossEncounterModule = {
         ai.helixLeapAcc = 0;
         // 清除旧骑乘
         for (const u of living(engine)) {
-          u.buffs = (u.buffs || []).filter(b => b.spellId !== 'helix_leap');
+          if (u.buffs?.some(b => b.spellId === 'helix_leap')) {
+            if (engine.auraManager?.removeBuff) {
+              engine.auraManager.removeBuff(u, 'helix_leap', boss.id);
+            } else {
+              u.buffs = (u.buffs || []).filter(b => b.spellId !== 'helix_leap');
+            }
+          }
         }
         const pool = living(engine);
         const t = pickWeightedBossTarget(pool);

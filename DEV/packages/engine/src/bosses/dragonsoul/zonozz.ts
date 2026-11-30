@@ -2,7 +2,8 @@ import type { BossEncounterModule, BossSkill } from '../core/BossTypes.js';
 import type { CombatEngine } from '../../engine/CombatEngine.js';
 import type { Unit } from '../../types.js';
 import { spawnCombatUnit } from '../../engine/UnitSpawn.js';
-import { pickWeightedBossTarget } from '../core/BossTargetPicker.js';
+import { isHumanTargetUnit, pickWeightedBossTarget } from '../core/BossTargetPicker.js';
+import { AUTO_ATTACK_RANGE_PX } from '../../ai/TankAI.js';
 
 export const DISRUPTING_SHADOWS_ID = 'disrupting_shadows';
 export const VOID_TENTACLE_SUMMON = 'zonozz_void_tentacle';
@@ -12,7 +13,7 @@ export const ZONOZZ_BALL_TARGET_GROUND_ID = 'zonozz_ball_target';
 
 const ZONOZZ_BALL_DURATION_MS = 8000;
 const ZONOZZ_BALL_EARLY_COLLIDE_MS = 1500;
-const ZONOZZ_BALL_HIT_RADIUS = 100;
+const ZONOZZ_BALL_HIT_RADIUS = AUTO_ATTACK_RANGE_PX;
 
 export type ZonozzAiState = {
   zonozzFightMs?: number;
@@ -125,8 +126,12 @@ export const ZonozzEncounter: BossEncounterModule = {
 
           // Clear any leftover ball carrier buffs / boss target rings
           for (const u of engine.friendlyUnits) {
-            if (u.buffs?.length) {
-              u.buffs = u.buffs.filter(b => b.spellId !== BLACK_BLOOD_CARRIER_ID);
+            if (u.buffs?.some(b => b.spellId === BLACK_BLOOD_CARRIER_ID)) {
+              if (engine.auraManager?.removeBuff) {
+                engine.auraManager.removeBuff(u, BLACK_BLOOD_CARRIER_ID, boss.id);
+              } else {
+                u.buffs = u.buffs.filter(b => b.spellId !== BLACK_BLOOD_CARRIER_ID);
+              }
             }
           }
           if (engine.effectsManager?.groundEffects) {
@@ -155,13 +160,13 @@ export const ZonozzEncounter: BossEncounterModule = {
           const bPos = boss.position || { x: 500, y: 200 };
           engine.effectsManager?.addGroundEffect({
             id: `${ZONOZZ_BALL_TARGET_GROUND_ID}_${Date.now()}`,
-            kind: 'HEAL_ZONE',
+            kind: 'UTILITY_ZONE',
             spellId: ZONOZZ_BALL_TARGET_GROUND_ID,
             ownerId: boss.id,
             x: bPos.x,
             y: bPos.y,
             radius: ZONOZZ_BALL_HIT_RADIUS,
-            colorHex: '#A855F7',
+            colorHex: '#FACC15',
             remainingMs: ZONOZZ_BALL_DURATION_MS,
             tickIntervalMs: 1000,
             tickValue: 0,
@@ -169,7 +174,7 @@ export const ZonozzEncounter: BossEncounterModule = {
 
           engine.emitDbmAlert?.({
             title: `⚫ 黑光球点名：${carrier.name}`,
-            advice: carrier.isPlayer
+            advice: isHumanTargetUnit(carrier)
               ? '你身上有黑光球！立刻移动进入 Boss 紫色圆环撞击！'
               : `持球者 ${carrier.name} 需在 8 秒内进入 Boss 紫色圆环撞击！`,
             voiceText: '分摊撞球',
@@ -212,8 +217,8 @@ export const ZonozzEncounter: BossEncounterModule = {
               unitKind: 'ADD',
               role: 'ENEMY',
               classId: 'NPC',
-              hp: living(engine).length >= 15 ? 160_000 : 50_000,
-              maxHp: living(engine).length >= 15 ? 160_000 : 50_000,
+              hp: living(engine).length >= 15 ? 450_000 : 140_000,
+              maxHp: living(engine).length >= 15 ? 450_000 : 140_000,
               position: {
                 x: bPos.x + (i % 3) * 60 - 60,
                 y: bPos.y + Math.floor(i / 3) * 50 + 40,
@@ -298,6 +303,22 @@ export const ZonozzEncounter: BossEncounterModule = {
           // 易伤窗口：撞击对 Boss 造成显著百分比伤害 + 叠加 +15%/层 易伤
           const impactDmg = Math.max(80_000 * stacks, Math.round((boss.maxHp || 0) * 0.04));
           engine.dealDamage(carrier, boss, impactDmg, 'SHADOW', true, '黑光撞击');
+          // 撞击成功后立即移除持球者身上的黑光球 Buff，并触发 Boss 对玩家/团员的技能特效
+          if (engine.auraManager?.removeBuff) {
+            engine.auraManager.removeBuff(carrier, BLACK_BLOOD_CARRIER_ID, boss.id);
+          } else {
+            carrier.buffs = (carrier.buffs || []).filter(b => b.spellId !== BLACK_BLOOD_CARRIER_ID);
+          }
+          engine.logCombatAction?.({
+            kind: 'INSTANT',
+            spellId: 'black_blood_ball_impact',
+            spellName: '黑光撞击',
+            actorId: boss.id,
+            targetId: carrier.id,
+            x: carrier.position?.x,
+            y: carrier.position?.y,
+            visualTone: 'ENEMY',
+          });
           engine.effectsManager?.addFloatingText({
             targetId: boss.id,
             text: `💥 黑光撞击！Boss 易伤 ${stacks} 层 (+${stacks * 15}%)！`,
@@ -330,8 +351,12 @@ export const ZonozzEncounter: BossEncounterModule = {
 
         // Cleanup carrier buff & target ring
         for (const u of engine.friendlyUnits) {
-          if (u.buffs?.length) {
-            u.buffs = u.buffs.filter(b => b.spellId !== BLACK_BLOOD_CARRIER_ID);
+          if (u.buffs?.some(b => b.spellId === BLACK_BLOOD_CARRIER_ID)) {
+            if (engine.auraManager?.removeBuff) {
+              engine.auraManager.removeBuff(u, BLACK_BLOOD_CARRIER_ID, boss.id);
+            } else {
+              u.buffs = u.buffs.filter(b => b.spellId !== BLACK_BLOOD_CARRIER_ID);
+            }
           }
         }
         if (engine.effectsManager?.groundEffects) {

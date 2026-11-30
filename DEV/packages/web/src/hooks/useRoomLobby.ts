@@ -279,13 +279,13 @@ export function useRoomLobby(deps: RoomLobbyDeps) {
     const quota = DUNGEON_ROLE_QUOTAS[room.dungeonId] || DUNGEON_ROLE_QUOTAS.shadowfang_keep;
     const localHasAi = room.members.some((m) => m.isAi);
     const underfilled = room.members.length < quota.capacity;
-    // 普通/英雄未满，或自定义已点过 AI：开局前再补一次并先发 AUTO_FILL，
-    // 保证 START 到达服务端时名册已齐（覆盖乐观补齐竞态）。
+    // 普通/英雄未满时才自动补 AI；自定义模式严格尊重最终进入房间时刻的名册（AI 有无由房主增减决定）
     const shouldSyncFill =
       underfilled &&
-      (room.difficulty !== 'CUSTOM' || localHasAi || validation.reasons.some((r) => r.includes('未满')));
+      room.difficulty !== 'CUSTOM' &&
+      validation.reasons.some((r) => r.includes('未满'));
 
-    if (shouldSyncFill || (!validation.canStart && validation.reasons.some((r) => r.includes('未满')))) {
+    if (shouldSyncFill) {
       roomFacadeRef.current.autoFillAi(activeRoomId);
       setRoomsTick((t) => t + 1);
       room = roomFacadeRef.current.getRoom(activeRoomId) || roomManager.getRoom(activeRoomId);
@@ -301,7 +301,8 @@ export function useRoomLobby(deps: RoomLobbyDeps) {
     }
     isNetworkHostRef.current = true;
     isNetworkGuestRef.current = false;
-    // 服务端 startGame：非自定义必补；自定义若已有 AI 也会补齐剩余空位
+    void localHasAi;
+    // 服务端根据最新房间名册创建战斗会话并下发 ROOM_START
     netClient.startRoom(activeRoomId);
   };
 

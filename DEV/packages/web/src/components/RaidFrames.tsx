@@ -5,7 +5,7 @@ import {
   isCasterRadiusRaidBuffSpellId,
   resolveCombatDisplayPrefs,
 } from '@cata-raid-sim/engine';
-import { SPELL_ICONS } from '../assets/pixelIcons.js';
+import { getSpellIcon } from '../assets/pixelIcons.js';
 import { clampHudPosToViewport } from '../utils/hudLayout.js';
 
 /** 全团/小队长效维护 buff 不进团队框小图标（野性印记、奥术智慧、坚韧、王者、号角等） */
@@ -337,6 +337,551 @@ function loadSavedUiPrefs(
   return clampLayout(store[tier], !!is20Man);
 }
 
+interface RaidMemberCardHandlers {
+  onSelectUnit: (unitId: string) => void;
+  onHoverUnit?: (unitId: string | null) => void;
+  onQuickDispel?: (unitId: string) => void;
+  onSetFocus?: (unitId: string) => void;
+}
+
+interface RaidMemberCardProps {
+  unit: Unit;
+  hp: number;
+  maxHp: number;
+  mp: number;
+  maxMp: number;
+  energy: number;
+  absorb: number;
+  isAlive: boolean;
+  isSelected: boolean;
+  isBossTarget: boolean;
+  isBeingRevived: boolean;
+  reviveProgress: number;
+  isOutOfRange: boolean;
+  isResizing: boolean;
+  incomingHealVal: number;
+  unitIncomingCasts: IncomingHealCast[];
+  incomingCastSig: string;
+  auraSig: string;
+  playerId?: string;
+  playerDispelCapabilities: DispelType[];
+  playerDispelKey: string;
+  displayPrefs: ReturnType<typeof resolveCombatDisplayPrefs>;
+  displayPrefsKey: string;
+  handlersRef: React.MutableRefObject<RaidMemberCardHandlers>;
+}
+
+function computeUnitAuraSig(
+  unit: Unit,
+  playerId: string | undefined,
+  showBuffs: boolean,
+  showDebuffs: boolean,
+  showStanding: boolean
+): string {
+  const buffs = unit.buffs;
+  if (!buffs || buffs.length === 0) return '';
+  let sig = '';
+  for (let i = 0; i < buffs.length; i++) {
+    const b = buffs[i];
+    if (b.kind === 'DEBUFF') {
+      if (!showDebuffs) continue;
+    } else if (b.kind === 'BUFF') {
+      const hidden = isRaidFrameHiddenRaidBuff(b.spellId || '');
+      if (hidden && !showStanding) continue;
+      if (!hidden && (!showBuffs || (playerId && b.sourceUnitId !== playerId))) {
+        if (b.spellId !== 'bone_shield' && !b.tags?.includes('HOT')) continue;
+      }
+    }
+    const remBucket = Math.ceil(Math.max(0, b.remainingMs || 0) / 400);
+    sig += `${b.id}:${b.stacks || 1}:${remBucket}|`;
+  }
+  return sig;
+}
+
+function computeIncomingCastSig(casts: IncomingHealCast[], fallbackHeal: number): string {
+  if (casts.length === 0) return fallbackHeal > 0 ? `f:${Math.round(fallbackHeal)}` : '';
+  let sig = '';
+  for (let i = 0; i < casts.length; i++) {
+    sig += `${casts[i].casterId}:${Math.round(casts[i].amount)}|`;
+  }
+  return sig;
+}
+
+const RaidMemberCard = React.memo<RaidMemberCardProps>(
+  ({
+    unit,
+    hp,
+    maxHp,
+    mp,
+    maxMp,
+    energy,
+    absorb,
+    isAlive,
+    isSelected,
+    isBossTarget,
+    isBeingRevived,
+    reviveProgress,
+    isOutOfRange,
+    isResizing,
+    incomingHealVal,
+    unitIncomingCasts,
+    playerId,
+    playerDispelCapabilities,
+    displayPrefs,
+    handlersRef,
+  }) => {
+    const hpPct = maxHp > 0 ? Math.max(0, Math.min(100, (hp / maxHp) * 100)) : 0;
+    const missingHp = Math.max(0, maxHp - hp);
+    const classColor = CLASS_COLORS_CATA[unit.classId] || '#888888';
+    const isTank = unit.role === 'TANK';
+    const isOT = isBossTarget && !isTank;
+
+    // Layer 2: Absorption Shield (骨盾/真言术:盾/屏障)
+    let absorbAmount = 0;
+    const boneShieldBuff = unit.buffs?.find(b => b.spellId === 'bone_shield');
+    if (boneShieldBuff) {
+      absorbAmount += (boneShieldBuff.stacks || 1) * 8000;
+    }
+    if (absorb) {
+      absorbAmount = Math.max(absorbAmount, absorb);
+    }
+    const absorbPct = maxHp > 0 ? Math.min(100 - hpPct, (absorbAmount / maxHp) * 100) : 0;
+
+    // 血线基准：当前生命值 + 吸收盾所在位置
+    const basePct = Math.min(100, hpPct + absorbPct);
+    const availablePct = Math.max(0, 100 - basePct);
+
+    // Layer 3: 多人读条预治疗 (Incoming Cast Heals)
+    const finalIncomingCasts: IncomingHealCast[] =
+      unitIncomingCasts.length > 0
+        ? unitIncomingCasts
+        : incomingHealVal > 0
+        ? [{ casterId: 'direct_heal', casterName: '治疗施法', spellName: '治疗术', amount: incomingHealVal }]
+        : [];
+    const totalCastHealVal = finalIncomingCasts.reduce((acc, c) => acc + c.amount, 0);
+
+    // Layer 4: HoT治疗下1秒明确预期的加血量 (Next 1s HoT Prediction)
+    const nextSecHot = calculateNextSecHotHeal(unit, 1000);
+    const hotExpectedVal = nextSecHot.totalExpectedHeal;
+    const hotPct =
+      maxHp > 0 && availablePct > 0 ? Math.min(availablePct, (hotExpectedVal / maxHp) * 100) : 0;
+
+    const totalExpectedIncoming = totalCastHealVal + hotExpectedVal;
+
+    // Debuff / Dispel Queue
+    const allAuras = unit.buffs || [];
+    const unitDebuffs = allAuras.filter(b => b.kind === 'DEBUFF');
+
+    let activeDispelType: DispelType | null = null;
+    for (const d of unitDebuffs) {
+      const meta = DEBUFF_REGISTRY[d.spellId];
+      const dType = (meta?.dispelType || d.dispelType) as DispelType | undefined;
+      if (dType && playerDispelCapabilities.includes(dType)) {
+        activeDispelType = dType;
+        break;
+      }
+    }
+
+    if (unitDebuffs.length > 1) {
+      unitDebuffs.sort((a, b) => {
+        const metaA = DEBUFF_REGISTRY[a.spellId];
+        const metaB = DEBUFF_REGISTRY[b.spellId];
+        const typeA = (metaA?.dispelType || a.dispelType) as DispelType | undefined;
+        const typeB = (metaB?.dispelType || b.dispelType) as DispelType | undefined;
+        const dispellableA = (typeA && playerDispelCapabilities.includes(typeA)) ? 1 : 0;
+        const dispellableB = (typeB && playerDispelCapabilities.includes(typeB)) ? 1 : 0;
+        if (dispellableA !== dispellableB) {
+          return dispellableB - dispellableA;
+        }
+        const prioA = metaA?.priority ?? 50;
+        const prioB = metaB?.priority ?? 50;
+        return prioB - prioA;
+      });
+    }
+
+    const visibleDebuffs = displayPrefs.showRaidFrameDebuffs ? unitDebuffs : [];
+    const regularBuffs = displayPrefs.showRaidFrameBuffs
+      ? allAuras.filter(
+          (b) =>
+            b.kind === 'BUFF' &&
+            (!playerId || b.sourceUnitId === playerId) &&
+            !isRaidFrameHiddenRaidBuff(b.spellId || ''),
+        )
+      : [];
+    const standingBuffs = displayPrefs.showRaidFrameStandingBuffs
+      ? allAuras.filter(
+          (b) => b.kind === 'BUFF' && isRaidFrameHiddenRaidBuff(b.spellId || ''),
+        )
+      : [];
+    const beneficialBuffs = [...regularBuffs, ...standingBuffs];
+
+    const dispelBorderColor = activeDispelType
+      ? 'border-yellow-400 ring-2 ring-yellow-400/90 shadow-[0_0_12px_rgba(250,204,21,0.85)] animate-pulse'
+      : '';
+
+    return (
+      <div
+        onClick={(e) => {
+          if (e.shiftKey) {
+            e.preventDefault();
+            handlersRef.current.onSetFocus?.(unit.id);
+          } else {
+            handlersRef.current.onSelectUnit(unit.id);
+          }
+        }}
+        onMouseEnter={() => handlersRef.current.onHoverUnit?.(unit.id)}
+        onMouseLeave={() => handlersRef.current.onHoverUnit?.(null)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        className={`relative rounded flex-1 min-h-0 w-full border cursor-pointer ${
+          isResizing ? 'transition-none' : 'transition-all'
+        } overflow-hidden flex flex-col justify-between ${
+          isOT
+            ? 'border-red-600 ring-2 ring-red-500 shadow-[0_0_16px_rgba(239,68,68,0.95)] animate-pulse'
+            : isSelected
+            ? 'border-yellow-400 ring-2 ring-yellow-400/95 shadow-[0_0_12px_rgba(250,204,21,0.7)]'
+            : activeDispelType
+            ? dispelBorderColor
+            : 'border-[#1e1e2d] hover:border-gray-400'
+        } ${!isAlive ? 'opacity-50' : isOutOfRange ? 'opacity-40 grayscale-[30%]' : ''}`}
+        style={{ backgroundColor: 'rgba(19, 19, 24, 0.45)' }}
+      >
+        {/* ── Layer 1: Base Health Bar (Class-Colored) ──────────────────────── */}
+        {isAlive && (
+          <div
+            className="absolute inset-y-0 left-0 pointer-events-none transition-all duration-150 z-0"
+            style={{
+              width: `${hpPct}%`,
+              backgroundColor: classColor,
+              backgroundImage: 'linear-gradient(to bottom, rgba(255,255,255,0.22), rgba(0,0,0,0.28))',
+            }}
+          />
+        )}
+
+        {/* ── Layer 2: Absorption Shield (浅色半透明填充，叠加在血条前方) ────── */}
+        {isAlive && absorbPct > 0 && (
+          <div
+            className="absolute inset-y-0 pointer-events-none transition-all duration-150 z-[1] border-l border-yellow-200/80"
+            style={{
+              left: `${hpPct}%`,
+              width: `${absorbPct}%`,
+              backgroundColor: 'rgba(254, 240, 138, 0.45)',
+              backgroundImage:
+                'repeating-linear-gradient(45deg, transparent, transparent 4px, rgba(255,255,255,0.2) 4px, rgba(255,255,255,0.2) 8px)',
+            }}
+          />
+        )}
+
+        {/* ── Layer 3: Multiple Teammates Incoming Cast Heals ── */}
+        {isAlive && availablePct > 0 && finalIncomingCasts.map((cast, cIdx) => {
+          const castPct = maxHp > 0 ? Math.min(availablePct, (cast.amount / maxHp) * 100) : 0;
+          if (castPct <= 0) return null;
+          return (
+            <div
+              key={`cast_${cast.casterId}_${cIdx}`}
+              className="absolute inset-y-0 pointer-events-none transition-all duration-150 z-[2] border-r-2 border-emerald-300"
+              style={{
+                left: `${basePct}%`,
+                width: `${castPct}%`,
+                backgroundColor: 'rgba(52, 211, 153, 0.35)',
+                backgroundImage: 'linear-gradient(to right, rgba(110, 231, 183, 0.30), rgba(16, 185, 129, 0.25))',
+                boxShadow: '0 0 6px rgba(52, 211, 153, 0.4)',
+              }}
+            />
+          );
+        })}
+
+        {/* ── Layer 4: Next 1-Second Definite HoT Heal Prediction ── */}
+        {isAlive && availablePct > 0 && hotPct > 0 && (
+          <div
+            className="absolute inset-y-0 pointer-events-none transition-all duration-150 z-[3] border-r border-cyan-300"
+            style={{
+              left: `${basePct}%`,
+              width: `${hotPct}%`,
+              backgroundColor: 'rgba(56, 189, 248, 0.38)',
+              backgroundImage:
+                'repeating-linear-gradient(45deg, transparent, transparent 3px, rgba(255, 255, 255, 0.16) 3px, rgba(255, 255, 255, 0.16) 6px)',
+              boxShadow: '0 0 4px rgba(56, 189, 248, 0.5)',
+            }}
+          />
+        )}
+
+        {/* ── Top-Left: Role Icon ────────────────── */}
+        <div className="absolute top-0.5 left-1 z-30 flex items-center space-x-0.5 pointer-events-none">
+          <div className="w-[15px] h-[15px] flex items-center justify-center flex-shrink-0 drop-shadow select-none">
+            {unit.role === 'TANK' ? (
+              <svg viewBox="0 0 16 16" className="w-full h-full drop-shadow" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M8 1L2 3.5V7.5C2 11.5 4.5 14.5 8 15.5C11.5 14.5 14 11.5 14 7.5V3.5L8 1Z" fill="#1E3A5F" stroke="#60A5FA" strokeWidth="1.2"/>
+                <path d="M8 3L4 4.8V7.5C4 10.3 5.7 12.5 8 13.5C10.3 12.5 12 10.3 12 7.5V4.8L8 3Z" fill="#3B82F6"/>
+                <path d="M8 3.5V13C9.8 12.1 11.2 10.2 11.2 7.5V5.2L8 3.5Z" fill="#93C5FD"/>
+              </svg>
+            ) : unit.role === 'HEALER' ? (
+              <svg viewBox="0 0 16 16" className="w-full h-full drop-shadow" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <rect width="16" height="16" rx="2" fill="#064E3B"/>
+                <rect x="6" y="2" width="4" height="12" rx="0.5" fill="#22C55E"/>
+                <rect x="2" y="6" width="12" height="4" rx="0.5" fill="#22C55E"/>
+                <rect x="7" y="3" width="2" height="10" fill="#86EFAC"/>
+                <rect x="3" y="7" width="10" height="2" fill="#86EFAC"/>
+              </svg>
+            ) : (
+              <svg viewBox="0 0 16 16" className="w-full h-full drop-shadow" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <rect width="16" height="16" rx="2" fill="#450A0A"/>
+                <path d="M3 13L11 5M11 5L13 3M11 5L10 3M11 5L13 6M1 15L2.5 13.5" stroke="#F87171" strokeWidth="1.4" strokeLinecap="round"/>
+                <path d="M3 12L5 14" stroke="#FCA5A5" strokeWidth="1.4" strokeLinecap="round"/>
+                <path d="M13 13L5 5M5 5L3 3M5 5L6 3M5 5L3 6M15 15L13.5 13.5" stroke="#F87171" strokeWidth="1.4" strokeLinecap="round"/>
+                <path d="M13 12L11 14" stroke="#FCA5A5" strokeWidth="1.4" strokeLinecap="round"/>
+              </svg>
+            )}
+          </div>
+          {activeDispelType && isAlive && (
+            <span
+              className="text-[7.5px] bg-yellow-400 text-black px-1 rounded font-black border border-yellow-300 animate-pulse shadow flex items-center space-x-0.5 cursor-pointer hover:bg-yellow-300 pointer-events-auto"
+              onClick={(e) => {
+                e.stopPropagation();
+                handlersRef.current.onQuickDispel?.(unit.id);
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                handlersRef.current.onQuickDispel?.(unit.id);
+              }}
+            >
+              <span>✨</span>
+              <span>驱散</span>
+            </span>
+          )}
+        </div>
+
+        {/* ── Top-Right: Health Deficit / Percentage / Incoming Heals ─────────── */}
+        <div className="absolute top-0.5 right-1 z-30 flex items-center space-x-0.5 font-mono text-[8px] pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,1)]">
+          {!isAlive ? (
+            <span className="text-red-400 font-bold text-[7.5px] bg-black/80 px-0.5 rounded border border-red-500/50">
+              💀 阵亡
+            </span>
+          ) : (
+            <>
+              {missingHp > 0 ? (
+                <span className="text-red-200 font-black bg-black/70 px-0.5 rounded text-[7.5px]">
+                  -{Math.round(missingHp / 1000)}k
+                </span>
+              ) : (
+                <span className="text-white/80 font-black text-[7.5px]">
+                  100%
+                </span>
+              )}
+              {totalExpectedIncoming > 0 && (
+                <span className="text-emerald-300 font-extrabold bg-black/85 px-0.5 rounded text-[7px] border border-emerald-500/40">
+                  +{totalExpectedIncoming >= 1000 ? `${(totalExpectedIncoming / 1000).toFixed(totalExpectedIncoming >= 10000 ? 0 : 1)}k` : `${Math.round(totalExpectedIncoming)}`}
+                </span>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* ── Center: Character Name ─── */}
+        <div className="absolute inset-0 z-20 flex items-center justify-center px-1 pointer-events-none">
+          <div className="flex items-center space-x-0.5 max-w-full">
+            {displayPrefs.showRaidFrameNames ? (
+              <>
+                <span
+                  className="truncate text-[10.5px] font-extrabold tracking-wide text-white drop-shadow-[0_1px_2px_rgba(0,0,0,1)]"
+                  style={{
+                    textShadow:
+                      '0 0 3px #000, 0 1px 2px #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000',
+                  }}
+                >
+                  {unit.name}
+                </span>
+                {unit.isPlayer && (
+                  <span className="text-[6.5px] bg-amber-400 text-black px-0.5 rounded font-black shadow flex-shrink-0">
+                    我
+                  </span>
+                )}
+              </>
+            ) : null}
+          </div>
+        </div>
+
+        {/* ── Center Lower: Resurrect Progress ──── */}
+        {isBeingRevived && (
+          <div className="absolute inset-x-1 bottom-2.5 z-30 pointer-events-none flex justify-center">
+            <div className="bg-black/90 px-1 py-0.2 rounded border border-amber-400 text-[7px] font-bold text-amber-300 animate-pulse shadow">
+              ✨ 复活中 {Math.round(reviveProgress * 100)}%
+            </div>
+          </div>
+        )}
+
+        {/* ── [Bottom-Left] Harmful Debuffs ─── */}
+        <div className="absolute bottom-0.5 left-1 z-30 flex items-center space-x-0.5 flex-wrap max-w-[85%]">
+          {isAlive &&
+            visibleDebuffs.map((b) => {
+              const meta = DEBUFF_REGISTRY[b.spellId] || {
+                label: b.name.substring(0, 1),
+                color: '#EF4444',
+                border: 'border-red-600',
+                priority: 50,
+              };
+              const duration = b.durationMs || 10000;
+              const remaining = Math.max(0, b.remainingMs);
+              const elapsedRatio = Math.max(0, Math.min(1, (duration - remaining) / duration));
+              const shadowDeg = Math.round(elapsedRatio * 360);
+
+              const debuffDispelType = (meta.dispelType || b.dispelType) as DispelType | undefined;
+              const canSelfDispel = Boolean(
+                debuffDispelType && playerDispelCapabilities.includes(debuffDispelType)
+              );
+
+              const iconSvg = getSpellIcon(b.spellId);
+
+              return (
+                <div
+                  key={b.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handlersRef.current.onQuickDispel?.(unit.id);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handlersRef.current.onQuickDispel?.(unit.id);
+                  }}
+                  className={`w-[14px] h-[14px] rounded relative overflow-hidden flex items-center justify-center bg-black/90 flex-shrink-0 shadow cursor-pointer hover:scale-110 transition ${
+                    canSelfDispel
+                      ? 'ring-[1.5px] ring-white shadow-[0_0_6px_rgba(255,255,255,0.95)]'
+                      : ''
+                  }`}
+                >
+                  {iconSvg ? (
+                    <div
+                      className="w-full h-full pointer-events-none"
+                      dangerouslySetInnerHTML={{ __html: iconSvg }}
+                    />
+                  ) : (
+                    <span
+                      className="text-[7.5px] font-black z-10 select-none drop-shadow pointer-events-none"
+                      style={{ color: canSelfDispel ? '#FFFFFF' : meta.color }}
+                    >
+                      {meta.label}
+                    </span>
+                  )}
+                  <div
+                    className="absolute inset-0 pointer-events-none z-20 rounded"
+                    style={{
+                      background: `conic-gradient(rgba(0, 0, 0, 0.78) 0deg, rgba(0, 0, 0, 0.78) ${shadowDeg}deg, transparent ${shadowDeg}deg, transparent 360deg)`,
+                    }}
+                  />
+                  {b.stacks > 1 && (
+                    <span className="absolute bottom-0 right-0 bg-red-950/95 text-red-200 text-[9px] font-black font-mono px-0.5 rounded-tl leading-none z-30 pointer-events-none drop-shadow border-t border-l border-red-500/50 shadow-sm">
+                      {b.stacks}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+        </div>
+
+        {/* ── [Bottom-Right] Beneficial HoTs / Buffs ─── */}
+        <div className="absolute bottom-0.5 right-1 z-30 flex items-center space-x-0.5 flex-wrap justify-end max-w-[85%]">
+          {isAlive &&
+            beneficialBuffs.map((b) => {
+              const conf = BUFF_ICONS_CONFIG[b.spellId] || {
+                label: b.name.substring(0, 1),
+                color: '#38BDF8',
+                border: 'border-cyan-500/80',
+              };
+              const duration = b.durationMs || 15000;
+              const remaining = Math.max(0, b.remainingMs);
+              const elapsedRatio = Math.max(0, Math.min(1, (duration - remaining) / duration));
+              const shadowDeg = Math.round(elapsedRatio * 360);
+              const isHotTickingSoon = nextSecHot.details.some(d => d.spellId === b.spellId);
+              const iconSvg = getSpellIcon(b.spellId);
+
+              return (
+                <div
+                  key={b.id}
+                  className={`w-[14px] h-[14px] rounded relative overflow-hidden flex items-center justify-center bg-black/90 flex-shrink-0 shadow transition-all ${
+                    isHotTickingSoon ? 'ring-1 ring-cyan-400 shadow-[0_0_8px_rgba(56,189,248,0.85)]' : ''
+                  }`}
+                >
+                  {iconSvg ? (
+                    <div
+                      className="w-full h-full pointer-events-none"
+                      dangerouslySetInnerHTML={{ __html: iconSvg }}
+                    />
+                  ) : (
+                    <span
+                      className="text-[7.5px] font-black z-10 select-none drop-shadow pointer-events-none"
+                      style={{ color: conf.color }}
+                    >
+                      {conf.label}
+                    </span>
+                  )}
+                  <div
+                    className="absolute inset-0 pointer-events-none z-20 rounded"
+                    style={{
+                      background: `conic-gradient(rgba(0, 0, 0, 0.78) 0deg, rgba(0, 0, 0, 0.78) ${shadowDeg}deg, transparent ${shadowDeg}deg, transparent 360deg)`,
+                    }}
+                  />
+                  {b.stacks > 1 && (
+                    <span className="absolute bottom-0 right-0 bg-black/95 text-amber-300 text-[9px] font-black font-mono px-0.5 rounded-tl leading-none z-30 pointer-events-none drop-shadow border-t border-l border-amber-400/50 shadow-sm">
+                      {b.stacks}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+        </div>
+
+        {/* ── Mana & Energy Bar Strip ─────────── */}
+        {maxMp > 0 && isAlive ? (
+          <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#071324] overflow-hidden z-20 pointer-events-none">
+            <div
+              className="h-full bg-blue-500 transition-all duration-150"
+              style={{
+                width: `${Math.min(100, Math.max(0, (mp / maxMp) * 100))}%`,
+              }}
+            />
+          </div>
+        ) : unit.classId === 'ROGUE' && isAlive ? (
+          <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#241c07] overflow-hidden z-20 pointer-events-none">
+            <div
+              className="h-full bg-[#FFF569] transition-all duration-150"
+              style={{
+                width: `${Math.min(100, Math.max(0, (energy / 100) * 100))}%`,
+              }}
+            />
+          </div>
+        ) : null}
+      </div>
+    );
+  },
+  (prev, next) => {
+    if (prev.unit.id !== next.unit.id) return false;
+    if (prev.unit.name !== next.unit.name) return false;
+    if (prev.unit.role !== next.unit.role) return false;
+    if (prev.unit.classId !== next.unit.classId) return false;
+    if (prev.hp !== next.hp || prev.maxHp !== next.maxHp) return false;
+    if (prev.mp !== next.mp || prev.maxMp !== next.maxMp) return false;
+    if (prev.energy !== next.energy || prev.absorb !== next.absorb) return false;
+    if (prev.isAlive !== next.isAlive) return false;
+    if (prev.isSelected !== next.isSelected) return false;
+    if (prev.isBossTarget !== next.isBossTarget) return false;
+    if (prev.isBeingRevived !== next.isBeingRevived) return false;
+    if (prev.isBeingRevived && Math.round(prev.reviveProgress * 100) !== Math.round(next.reviveProgress * 100)) {
+      return false;
+    }
+    if (prev.isOutOfRange !== next.isOutOfRange) return false;
+    if (prev.isResizing !== next.isResizing) return false;
+    if (prev.incomingCastSig !== next.incomingCastSig) return false;
+    if (prev.auraSig !== next.auraSig) return false;
+    if (prev.displayPrefsKey !== next.displayPrefsKey) return false;
+    if (prev.playerDispelKey !== next.playerDispelKey) return false;
+    return true;
+  }
+);
+
 interface Props {
   units: Unit[];
   selectedUnitId: string | null;
@@ -360,8 +905,6 @@ interface Props {
   incomingHeals?: Record<string, number>;
   incomingCasts?: Record<string, IncomingHealCast[]>;
   accountId?: string;
-  raidMarks?: Record<string, string>;
-  onSetRaidMark?: (unitName: string, mark: string | null) => void;
   initialPos?: { x: number; y: number; width?: number; height?: number } | null;
   onSavePos?: (pos: { x: number; y: number; width?: number; height?: number }) => void;
   /** 团队框名称 / buff / debuff / 常驻团 buff 显示偏好 */
@@ -390,25 +933,9 @@ export const RaidFrames: React.FC<Props> = ({
   incomingCasts = {},
   accountId,
   combatDisplayPrefs = null,
-  raidMarks,
-  onSetRaidMark,
   initialPos = null,
   onSavePos,
 }) => {
-  const [localMarks, setLocalMarks] = useState<Record<string, string>>({});
-  const effectiveMarks = raidMarks ?? localMarks;
-  const [activeMarkMenu, setActiveMarkMenu] = useState<{
-    unitId: string;
-    unitName: string;
-    x: number;
-    y: number;
-  } | null>(null);
-
-  useEffect(() => {
-    const handleCloseMenu = () => setActiveMarkMenu(null);
-    window.addEventListener('click', handleCloseMenu);
-    return () => window.removeEventListener('click', handleCloseMenu);
-  }, []);
   // Toggle: Only show dispellable debuffs for the player's current spec
   const [filterDispellableOnly, setFilterDispellableOnly] = useState(false);
 
@@ -562,7 +1089,21 @@ export const RaidFrames: React.FC<Props> = ({
 
   // Player's dispel capability matrix
   const playerDispelCapabilities = getPlayerDispelCapabilities(playerClassId, playerSpecId);
+  const playerDispelKey = playerDispelCapabilities.join(',');
   const displayPrefs = resolveCombatDisplayPrefs(combatDisplayPrefs);
+  const displayPrefsKey = `${displayPrefs.showRaidFrameNames ? 1 : 0}${displayPrefs.showRaidFrameBuffs ? 1 : 0}${displayPrefs.showRaidFrameDebuffs ? 1 : 0}${displayPrefs.showRaidFrameStandingBuffs ? 1 : 0}`;
+  const handlersRef = useRef<RaidMemberCardHandlers>({
+    onSelectUnit,
+    onHoverUnit,
+    onQuickDispel,
+    onSetFocus,
+  });
+  handlersRef.current = {
+    onSelectUnit,
+    onHoverUnit,
+    onQuickDispel,
+    onSetFocus,
+  };
 
   // Current player unit ID for filtering player's own beneficial buffs on raid frames
   const playerUnit = units.find(u => u.isPlayer);
@@ -600,7 +1141,7 @@ export const RaidFrames: React.FC<Props> = ({
         width: `${panelSize ? panelSize.width : (isMultiSquad ? 340 : 120)}px`,
         height: isCollapsed ? 'auto' : `${panelSize ? panelSize.height : 260}px`,
       }}
-      className={`fixed z-30 p-2 bg-[#08080f]/45 border-2 border-[#1c1c2e]/80 rounded-lg flex flex-col select-none shadow-2xl backdrop-blur-md overflow-hidden ${
+      className={`fixed z-30 p-2 bg-[#08080f]/82 border-2 border-[#1c1c2e]/85 rounded-lg flex flex-col select-none shadow-2xl overflow-hidden ${
         isDragging ? 'cursor-grabbing shadow-[0_0_24px_rgba(245,158,11,0.4)]' : ''
       }`}
     >
@@ -685,479 +1226,61 @@ export const RaidFrames: React.FC<Props> = ({
             {/* Squad Members Container: Exactly fills the squad column height */}
             <div className="flex-1 min-h-0 flex flex-col space-y-1 overflow-hidden w-full">
               {squad.map((unit) => {
-              const isSelected = unit.id === selectedUnitId;
-              const isAlive = (unit.isAlive ?? unit.alive) && unit.hp > 0;
-              const hpPct = unit.maxHp > 0 ? Math.max(0, Math.min(100, (unit.hp / unit.maxHp) * 100)) : 0;
-              const missingHp = Math.max(0, unit.maxHp - unit.hp);
-              const classColor = CLASS_COLORS_CATA[unit.classId] || '#888888';
-              const isTank = unit.role === 'TANK';
-              const isBossTarget = unit.id === bossTargetId && isAlive;
-              // Only non-tanks with boss threat get framed — MT holding aggro stays unframed
-              const isOT = isBossTarget && !isTank;
-              const isBeingRevived = !isAlive && revivingUnitId === unit.id;
-
-              // Layer 2: Absorption Shield (骨盾/真言术:盾/屏障)
-              let absorbAmount = 0;
-              const boneShieldBuff = unit.buffs?.find(b => b.spellId === 'bone_shield');
-              if (boneShieldBuff) {
-                absorbAmount += (boneShieldBuff.stacks || 1) * 8000;
-              }
-              if (unit.absorb) {
-                absorbAmount = Math.max(absorbAmount, unit.absorb);
-              }
-              const absorbPct = unit.maxHp > 0 ? Math.min(100 - hpPct, (absorbAmount / unit.maxHp) * 100) : 0;
-
-              // 血线基准：当前生命值 + 吸收盾所在位置
-              const basePct = Math.min(100, hpPct + absorbPct);
-              const availablePct = Math.max(0, 100 - basePct);
-
-              // Layer 3: 多人读条预治疗 (Incoming Cast Heals)
-              const unitIncomingCasts = incomingCasts[unit.id] || [];
-              const finalIncomingCasts: IncomingHealCast[] =
-                unitIncomingCasts.length > 0
-                  ? unitIncomingCasts
-                  : incomingHeals[unit.id] && incomingHeals[unit.id] > 0
-                  ? [{ casterId: 'direct_heal', casterName: '治疗施法', spellName: '治疗术', amount: incomingHeals[unit.id] }]
-                  : [];
-              const totalCastHealVal = finalIncomingCasts.reduce((acc, c) => acc + c.amount, 0);
-              const incomingHealVal = totalCastHealVal;
-              const incomingHealPct =
-                unit.maxHp > 0 && availablePct > 0 ? Math.min(availablePct, (incomingHealVal / unit.maxHp) * 100) : 0;
-
-              // Layer 4: HoT治疗下1秒明确预期的加血量 (Next 1s HoT Prediction)
-              const nextSecHot = calculateNextSecHotHeal(unit, 1000);
-              const hotExpectedVal = nextSecHot.totalExpectedHeal;
-              const hotPct =
-                unit.maxHp > 0 && availablePct > 0 ? Math.min(availablePct, (hotExpectedVal / unit.maxHp) * 100) : 0;
-
-              const totalExpectedIncoming = totalCastHealVal + hotExpectedVal;
-
-              // UnitInRange Distance Fade Check (> 340px dims to 40% alpha)
-              let isOutOfRange = false;
-              if (playerPos && unit.position) {
-                const dx = (unit.position.x || 0) - playerPos.x;
-                const dy = (unit.position.y || 0) - playerPos.y;
-                const dist = Math.hypot(dx, dy);
-                if (dist > 340) {
-                  isOutOfRange = true;
+                const isAlive = Boolean((unit.isAlive ?? unit.alive) && unit.hp > 0);
+                const isSelected = unit.id === selectedUnitId;
+                const isBossTarget = unit.id === bossTargetId && isAlive;
+                const isBeingRevived = !isAlive && revivingUnitId === unit.id;
+                let isOutOfRange = false;
+                if (playerPos && unit.position) {
+                  const dx = (unit.position.x || 0) - playerPos.x;
+                  const dy = (unit.position.y || 0) - playerPos.y;
+                  if (dx * dx + dy * dy > 340 * 340) {
+                    isOutOfRange = true;
+                  }
                 }
-              }
+                const unitIncomingCasts = incomingCasts[unit.id] || [];
+                const incomingHealVal = incomingHeals[unit.id] || 0;
+                const incomingCastSig = computeIncomingCastSig(unitIncomingCasts, incomingHealVal);
+                const auraSig = isAlive
+                  ? computeUnitAuraSig(
+                      unit,
+                      playerId,
+                      displayPrefs.showRaidFrameBuffs,
+                      displayPrefs.showRaidFrameDebuffs,
+                      displayPrefs.showRaidFrameStandingBuffs
+                    )
+                  : '';
 
-              // Debuff / Dispel Queue
-              const allAuras = unit.buffs || [];
-              let unitDebuffs = allAuras.filter(b => b.kind === 'DEBUFF');
-
-              let activeDispelType: DispelType | null = null;
-              for (const d of unitDebuffs) {
-                const meta = DEBUFF_REGISTRY[d.spellId];
-                const dType = (meta?.dispelType || d.dispelType) as DispelType | undefined;
-                if (dType && playerDispelCapabilities.includes(dType)) {
-                  activeDispelType = dType;
-                  break;
-                }
-              }
-
-              // 默认将自己可驱散的 Debuff 排在最前保证可见
-              unitDebuffs.sort((a, b) => {
-                const metaA = DEBUFF_REGISTRY[a.spellId];
-                const metaB = DEBUFF_REGISTRY[b.spellId];
-                const typeA = (metaA?.dispelType || a.dispelType) as DispelType | undefined;
-                const typeB = (metaB?.dispelType || b.dispelType) as DispelType | undefined;
-                const dispellableA = (typeA && playerDispelCapabilities.includes(typeA)) ? 1 : 0;
-                const dispellableB = (typeB && playerDispelCapabilities.includes(typeB)) ? 1 : 0;
-                if (dispellableA !== dispellableB) {
-                  return dispellableB - dispellableA;
-                }
-                const prioA = metaA?.priority ?? 50;
-                const prioB = metaB?.priority ?? 50;
-                return prioB - prioA;
-              });
-
-              // 团队框架显示的 buff / debuff 数量不受限制；常驻团 buff 默认不占小图标
-              const visibleDebuffs = displayPrefs.showRaidFrameDebuffs ? unitDebuffs : [];
-              const regularBuffs = displayPrefs.showRaidFrameBuffs
-                ? allAuras.filter(
-                    (b) =>
-                      b.kind === 'BUFF' &&
-                      (!playerId || b.sourceUnitId === playerId) &&
-                      !isRaidFrameHiddenRaidBuff(b.spellId || ''),
-                  )
-                : [];
-              const standingBuffs = displayPrefs.showRaidFrameStandingBuffs
-                ? allAuras.filter(
-                    (b) => b.kind === 'BUFF' && isRaidFrameHiddenRaidBuff(b.spellId || ''),
-                  )
-                : [];
-              const beneficialBuffs = [...regularBuffs, ...standingBuffs];
-
-              // Dispel indicator pulsing border (黄色高亮外框)
-              const dispelBorderColor = activeDispelType
-                ? 'border-yellow-400 ring-2 ring-yellow-400/90 shadow-[0_0_12px_rgba(250,204,21,0.85)] animate-pulse'
-                : '';
-
-              // 人物标记默认是空白的，只有主动标记后才显示
-              const raidMark = effectiveMarks[unit.name] || '';
-
-              return (
-                <div
-                  key={unit.id}
-                  onClick={(e) => {
-                    if (e.shiftKey) {
-                      e.preventDefault();
-                      if (onSetFocus) onSetFocus(unit.id);
-                    } else {
-                      onSelectUnit(unit.id);
-                    }
-                  }}
-                  onMouseEnter={() => onHoverUnit && onHoverUnit(unit.id)}
-                  onMouseLeave={() => onHoverUnit && onHoverUnit(null)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const clickX = e.clientX;
-                    const clickY = e.clientY;
-                    setActiveMarkMenu({
-                      unitId: unit.id,
-                      unitName: unit.name,
-                      x: Math.min(window.innerWidth - 220, Math.max(10, clickX - 100)),
-                      y: Math.min(window.innerHeight - 130, Math.max(10, clickY - 50)),
-                    });
-                  }}
-                  className={`relative rounded flex-1 min-h-0 w-full border cursor-pointer ${
-                    isResizing ? 'transition-none' : 'transition-all'
-                  } overflow-hidden flex flex-col justify-between ${
-                    isOT
-                      ? 'border-red-600 ring-2 ring-red-500 shadow-[0_0_16px_rgba(239,68,68,0.95)] animate-pulse'
-                      : isSelected
-                      ? 'border-yellow-400 ring-2 ring-yellow-400/95 shadow-[0_0_12px_rgba(250,204,21,0.7)]'
-                      : activeDispelType
-                      ? dispelBorderColor
-                      : 'border-[#1e1e2d] hover:border-gray-400'
-                  } ${!isAlive ? 'opacity-50' : isOutOfRange ? 'opacity-40 grayscale-[30%]' : ''}`}
-                  style={{ backgroundColor: 'rgba(19, 19, 24, 0.45)' }}
-                >
-                  {/* ── Layer 1: Base Health Bar (Class-Colored) ──────────────────────── */}
-                  {isAlive && (
-                    <div
-                      className="absolute inset-y-0 left-0 pointer-events-none transition-all duration-150 z-0"
-                      style={{
-                        width: `${hpPct}%`,
-                        backgroundColor: classColor,
-                        backgroundImage: 'linear-gradient(to bottom, rgba(255,255,255,0.22), rgba(0,0,0,0.28))',
-                      }}
-                    />
-                  )}
-
-                  {/* ── Layer 2: Absorption Shield (浅色半透明填充，叠加在血条前方) ────── */}
-                  {isAlive && absorbPct > 0 && (
-                    <div
-                      className="absolute inset-y-0 pointer-events-none transition-all duration-150 z-[1] border-l border-yellow-200/80"
-                      style={{
-                        left: `${hpPct}%`,
-                        width: `${absorbPct}%`,
-                        backgroundColor: 'rgba(254, 240, 138, 0.45)',
-                        backgroundImage:
-                          'repeating-linear-gradient(45deg, transparent, transparent 4px, rgba(255,255,255,0.2) 4px, rgba(255,255,255,0.2) 8px)',
-                      }}
-                    />
-                  )}
-
-                  {/* ── Layer 3: Multiple Teammates Incoming Cast Heals (多人读条从血线出发重叠，透明度叠加) ── */}
-                  {isAlive && availablePct > 0 && finalIncomingCasts.map((cast, cIdx) => {
-                    const castPct = unit.maxHp > 0 ? Math.min(availablePct, (cast.amount / unit.maxHp) * 100) : 0;
-                    if (castPct <= 0) return null;
-                    return (
-                      <div
-                        key={`cast_${cast.casterId}_${cIdx}`}
-                        className="absolute inset-y-0 pointer-events-none transition-all duration-150 z-[2] border-r-2 border-emerald-300"
-                        style={{
-                          left: `${basePct}%`,
-                          width: `${castPct}%`,
-                          backgroundColor: 'rgba(52, 211, 153, 0.35)', // 半透明翡翠绿，重叠时多层透明度自然叠加
-                          backgroundImage: 'linear-gradient(to right, rgba(110, 231, 183, 0.30), rgba(16, 185, 129, 0.25))',
-                          boxShadow: '0 0 6px rgba(52, 211, 153, 0.4)',
-                        }}
-                      />
-                    );
-                  })}
-
-                  {/* ── Layer 4: Next 1-Second Definite HoT Heal Prediction (HoT下1秒明确预期加血量，水天青色条叠加) ── */}
-                  {isAlive && availablePct > 0 && hotPct > 0 && (
-                    <div
-                      className="absolute inset-y-0 pointer-events-none transition-all duration-150 z-[3] border-r border-cyan-300"
-                      style={{
-                        left: `${basePct}%`,
-                        width: `${hotPct}%`,
-                        backgroundColor: 'rgba(56, 189, 248, 0.38)', // 水青蓝，与读条绿条重叠混合产生清透蓝绿光
-                        backgroundImage:
-                          'repeating-linear-gradient(45deg, transparent, transparent 3px, rgba(255, 255, 255, 0.16) 3px, rgba(255, 255, 255, 0.16) 6px)',
-                        boxShadow: '0 0 4px rgba(56, 189, 248, 0.5)',
-                      }}
-                    />
-                  )}
-
-                  {/* ── Top-Left: Role Icon（OT 仅用红框提示，无 OT 文字） ────────────────── */}
-                  <div className="absolute top-0.5 left-1 z-30 flex items-center space-x-0.5 pointer-events-none">
-                    {/* 分工图标（15px，无边框高清晰度；不挂悬停文案） */}
-                    <div
-                      className="w-[15px] h-[15px] flex items-center justify-center flex-shrink-0 drop-shadow select-none"
-                    >
-                      {unit.role === 'TANK' ? (
-                        <svg viewBox="0 0 16 16" className="w-full h-full drop-shadow" fill="none" xmlns="http://www.w3.org/2000/svg">
-                          <path d="M8 1L2 3.5V7.5C2 11.5 4.5 14.5 8 15.5C11.5 14.5 14 11.5 14 7.5V3.5L8 1Z" fill="#1E3A5F" stroke="#60A5FA" strokeWidth="1.2"/>
-                          <path d="M8 3L4 4.8V7.5C4 10.3 5.7 12.5 8 13.5C10.3 12.5 12 10.3 12 7.5V4.8L8 3Z" fill="#3B82F6"/>
-                          <path d="M8 3.5V13C9.8 12.1 11.2 10.2 11.2 7.5V5.2L8 3.5Z" fill="#93C5FD"/>
-                        </svg>
-                      ) : unit.role === 'HEALER' ? (
-                        <svg viewBox="0 0 16 16" className="w-full h-full drop-shadow" fill="none" xmlns="http://www.w3.org/2000/svg">
-                          <rect width="16" height="16" rx="2" fill="#064E3B"/>
-                          <rect x="6" y="2" width="4" height="12" rx="0.5" fill="#22C55E"/>
-                          <rect x="2" y="6" width="12" height="4" rx="0.5" fill="#22C55E"/>
-                          <rect x="7" y="3" width="2" height="10" fill="#86EFAC"/>
-                          <rect x="3" y="7" width="10" height="2" fill="#86EFAC"/>
-                        </svg>
-                      ) : (
-                        <svg viewBox="0 0 16 16" className="w-full h-full drop-shadow" fill="none" xmlns="http://www.w3.org/2000/svg">
-                          <rect width="16" height="16" rx="2" fill="#450A0A"/>
-                          <path d="M3 13L11 5M11 5L13 3M11 5L10 3M11 5L13 6M1 15L2.5 13.5" stroke="#F87171" strokeWidth="1.4" strokeLinecap="round"/>
-                          <path d="M3 12L5 14" stroke="#FCA5A5" strokeWidth="1.4" strokeLinecap="round"/>
-                          <path d="M13 13L5 5M5 5L3 3M5 5L6 3M5 5L3 6M15 15L13.5 13.5" stroke="#F87171" strokeWidth="1.4" strokeLinecap="round"/>
-                          <path d="M13 12L11 14" stroke="#FCA5A5" strokeWidth="1.4" strokeLinecap="round"/>
-                        </svg>
-                      )}
-                    </div>
-                    {activeDispelType && isAlive && (
-                      <span
-                        className="text-[7.5px] bg-yellow-400 text-black px-1 rounded font-black border border-yellow-300 animate-pulse shadow flex items-center space-x-0.5 cursor-pointer hover:bg-yellow-300 pointer-events-auto"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (onQuickDispel) onQuickDispel(unit.id);
-                        }}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          if (onQuickDispel) onQuickDispel(unit.id);
-                        }}
-                      >
-                        <span>✨</span>
-                        <span>驱散</span>
-                      </span>
-                    )}
-                  </div>
-
-                  {/* ── Top-Right: Health Deficit / Percentage / Incoming Heals ─────────── */}
-                  <div className="absolute top-0.5 right-1 z-30 flex items-center space-x-0.5 font-mono text-[8px] pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,1)]">
-                    {!isAlive ? (
-                      <span className="text-red-400 font-bold text-[7.5px] bg-black/80 px-0.5 rounded border border-red-500/50">
-                        💀 阵亡
-                      </span>
-                    ) : (
-                      <>
-                        {missingHp > 0 ? (
-                          <span className="text-red-200 font-black bg-black/70 px-0.5 rounded text-[7.5px]">
-                            -{Math.round(missingHp / 1000)}k
-                          </span>
-                        ) : (
-                          <span className="text-white/80 font-black text-[7.5px]">
-                            100%
-                          </span>
-                        )}
-                        {totalExpectedIncoming > 0 && (
-                          <span
-                            className="text-emerald-300 font-extrabold bg-black/85 px-0.5 rounded text-[7px] border border-emerald-500/40"
-                          >
-                            +{totalExpectedIncoming >= 1000 ? `${(totalExpectedIncoming / 1000).toFixed(totalExpectedIncoming >= 10000 ? 0 : 1)}k` : `${Math.round(totalExpectedIncoming)}`}
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </div>
-
-                  {/* ── Center: Raid Mark + Character Name (Bold White with Dark Stroke) ─── */}
-                  <div className="absolute inset-0 z-20 flex items-center justify-center px-1 pointer-events-none">
-                    <div className="flex items-center space-x-0.5 max-w-full">
-                      {/* Authentic Raid Target Mark: blank by default, shown only when actively marked */}
-                      {raidMark ? (
-                        <span className="text-[10px] select-none filter drop-shadow z-30 flex-shrink-0">
-                          {raidMark}
-                        </span>
-                      ) : null}
-                      {displayPrefs.showRaidFrameNames ? (
-                        <>
-                          <span
-                            className="truncate text-[10.5px] font-extrabold tracking-wide text-white drop-shadow-[0_1px_2px_rgba(0,0,0,1)]"
-                            style={{
-                              textShadow:
-                                '0 0 3px #000, 0 1px 2px #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000',
-                            }}
-                          >
-                            {unit.name}
-                          </span>
-                          {unit.isPlayer && (
-                            <span className="text-[6.5px] bg-amber-400 text-black px-0.5 rounded font-black shadow flex-shrink-0">
-                              我
-                            </span>
-                          )}
-                        </>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  {/* ── Center Lower: Resurrect Progress (Notice: Teammate Cast Texts are REMOVED) ──── */}
-                  {isBeingRevived && (
-                    <div className="absolute inset-x-1 bottom-2.5 z-30 pointer-events-none flex justify-center">
-                      <div className="bg-black/90 px-1 py-0.2 rounded border border-amber-400 text-[7px] font-bold text-amber-300 animate-pulse shadow">
-                        ✨ 复活中 {Math.round(reviveProgress * 100)}%
-                      </div>
-                    </div>
-                  )}
-
-                  {/* ── [Bottom-Left] Harmful Debuffs (无数量限制，尺寸缩小30%至14px，无边框，顺时针阴影越来越大向着结束) ─── */}
-                  <div className="absolute bottom-0.5 left-1 z-30 flex items-center space-x-0.5 flex-wrap max-w-[85%]">
-                    {isAlive &&
-                      visibleDebuffs.map((b) => {
-                        const meta = DEBUFF_REGISTRY[b.spellId] || {
-                          label: b.name.substring(0, 1),
-                          color: '#EF4444',
-                          border: 'border-red-600',
-                          priority: 50,
-                        };
-                        const duration = b.durationMs || 10000;
-                        const remaining = Math.max(0, b.remainingMs);
-                        const elapsedRatio = Math.max(0, Math.min(1, (duration - remaining) / duration));
-                        const shadowDeg = Math.round(elapsedRatio * 360);
-
-                        const debuffDispelType = (meta.dispelType || b.dispelType) as DispelType | undefined;
-                        const canSelfDispel = Boolean(
-                          debuffDispelType && playerDispelCapabilities.includes(debuffDispelType)
-                        );
-
-                        const iconSvg = SPELL_ICONS[b.spellId];
-
-                        return (
-                          <div
-                            key={b.id}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (onQuickDispel) onQuickDispel(unit.id);
-                            }}
-                            onContextMenu={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              if (onQuickDispel) onQuickDispel(unit.id);
-                            }}
-                            className={`w-[14px] h-[14px] rounded relative overflow-hidden flex items-center justify-center bg-black/90 flex-shrink-0 shadow cursor-pointer hover:scale-110 transition ${
-                              canSelfDispel
-                                ? 'ring-[1.5px] ring-white shadow-[0_0_6px_rgba(255,255,255,0.95)]'
-                                : ''
-                            }`}
-                          >
-                            {iconSvg ? (
-                              <div
-                                className="w-full h-full pointer-events-none"
-                                dangerouslySetInnerHTML={{ __html: iconSvg }}
-                              />
-                            ) : (
-                              <span
-                                className="text-[7.5px] font-black z-10 select-none drop-shadow pointer-events-none"
-                                style={{ color: canSelfDispel ? '#FFFFFF' : meta.color }}
-                              >
-                                {meta.label}
-                              </span>
-                            )}
-                            {/* Sector Shadow Overlay: 顺时针阴影越来越大，代表向着结束 */}
-                            <div
-                              className="absolute inset-0 pointer-events-none z-20 rounded"
-                              style={{
-                                background: `conic-gradient(rgba(0, 0, 0, 0.78) 0deg, rgba(0, 0, 0, 0.78) ${shadowDeg}deg, transparent ${shadowDeg}deg, transparent 360deg)`,
-                              }}
-                            />
-                            {b.stacks > 1 && (
-                              <span className="absolute bottom-0 right-0 bg-red-950/95 text-red-200 text-[9px] font-black font-mono px-0.5 rounded-tl leading-none z-30 pointer-events-none drop-shadow border-t border-l border-red-500/50 shadow-sm">
-                                {b.stacks}
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })}
-                  </div>
-
-                  {/* ── [Bottom-Right] Beneficial HoTs / Buffs (无数量限制，尺寸缩小30%至14px，无边框，顺时针阴影越来越大向着结束) ─── */}
-                  <div className="absolute bottom-0.5 right-1 z-30 flex items-center space-x-0.5 flex-wrap justify-end max-w-[85%]">
-                    {isAlive &&
-                      beneficialBuffs.map((b) => {
-                        const conf = BUFF_ICONS_CONFIG[b.spellId] || {
-                          label: b.name.substring(0, 1),
-                          color: '#38BDF8',
-                          border: 'border-cyan-500/80',
-                        };
-                        const duration = b.durationMs || 15000;
-                        const remaining = Math.max(0, b.remainingMs);
-                        const elapsedRatio = Math.max(0, Math.min(1, (duration - remaining) / duration));
-                        const shadowDeg = Math.round(elapsedRatio * 360);
-                        const isHotTickingSoon = nextSecHot.details.some(d => d.spellId === b.spellId);
-                        const iconSvg = SPELL_ICONS[b.spellId];
-
-                        return (
-                          <div
-                            key={b.id}
-                            className={`w-[14px] h-[14px] rounded relative overflow-hidden flex items-center justify-center bg-black/90 flex-shrink-0 shadow transition-all ${
-                              isHotTickingSoon ? 'ring-1 ring-cyan-400 shadow-[0_0_8px_rgba(56,189,248,0.85)]' : ''
-                            }`}
-                          >
-                            {iconSvg ? (
-                              <div
-                                className="w-full h-full pointer-events-none"
-                                dangerouslySetInnerHTML={{ __html: iconSvg }}
-                              />
-                            ) : (
-                              <span
-                                className="text-[7.5px] font-black z-10 select-none drop-shadow pointer-events-none"
-                                style={{ color: conf.color }}
-                              >
-                                {conf.label}
-                              </span>
-                            )}
-                            {/* Sector Shadow Overlay: 顺时针阴影越来越大，代表向着结束 */}
-                            <div
-                              className="absolute inset-0 pointer-events-none z-20 rounded"
-                              style={{
-                                background: `conic-gradient(rgba(0, 0, 0, 0.78) 0deg, rgba(0, 0, 0, 0.78) ${shadowDeg}deg, transparent ${shadowDeg}deg, transparent 360deg)`,
-                              }}
-                            />
-                            {b.stacks > 1 && (
-                              <span className="absolute bottom-0 right-0 bg-black/95 text-amber-300 text-[9px] font-black font-mono px-0.5 rounded-tl leading-none z-30 pointer-events-none drop-shadow border-t border-l border-amber-400/50 shadow-sm">
-                                {b.stacks}
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })}
-                  </div>
-
-                  {/* ── Mana & Energy Bar Strip (Height 2px, authentic WoW power line) ─────────── */}
-                  {unit.maxMp && unit.maxMp > 0 && isAlive ? (
-                    <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#071324] overflow-hidden z-20 pointer-events-none">
-                      <div
-                        className="h-full bg-blue-500 transition-all duration-150"
-                        style={{
-                          width: `${Math.min(100, Math.max(0, ((unit.mp || 0) / unit.maxMp) * 100))}%`,
-                        }}
-                      />
-                    </div>
-                  ) : unit.classId === 'ROGUE' && isAlive ? (
-                    <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#241c07] overflow-hidden z-20 pointer-events-none">
-                      <div
-                        className="h-full bg-[#FFF569] transition-all duration-150"
-                        style={{
-                          width: `${Math.min(100, Math.max(0, ((unit.energy ?? 100) / 100) * 100))}%`,
-                        }}
-                      />
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
+                return (
+                  <RaidMemberCard
+                    key={unit.id}
+                    unit={unit}
+                    hp={Math.round(unit.hp)}
+                    maxHp={Math.round(unit.maxHp)}
+                    mp={Math.round(unit.mp || 0)}
+                    maxMp={Math.round(unit.maxMp || 0)}
+                    energy={Math.round(unit.energy ?? 100)}
+                    absorb={Math.round(unit.absorb || 0)}
+                    isAlive={isAlive}
+                    isSelected={isSelected}
+                    isBossTarget={isBossTarget}
+                    isBeingRevived={isBeingRevived}
+                    reviveProgress={isBeingRevived ? reviveProgress : 0}
+                    isOutOfRange={isOutOfRange}
+                    isResizing={isResizing}
+                    incomingHealVal={incomingHealVal}
+                    unitIncomingCasts={unitIncomingCasts}
+                    incomingCastSig={incomingCastSig}
+                    auraSig={auraSig}
+                    playerId={playerId}
+                    playerDispelCapabilities={playerDispelCapabilities}
+                    playerDispelKey={playerDispelKey}
+                    displayPrefs={displayPrefs}
+                    displayPrefsKey={displayPrefsKey}
+                    handlersRef={handlersRef}
+                  />
+                );
+              })}
             </div>
           </div>
         ))}
@@ -1179,61 +1302,6 @@ export const RaidFrames: React.FC<Props> = ({
           <circle cx="5" cy="1" r="0.75" />
         </svg>
       </div>
-      )}
-
-      {/* ── Context Menu: Raid Target Mark Picker (右键团队插件主动标记菜单) ── */}
-      {activeMarkMenu && (
-        <div
-          className="fixed z-50 bg-[#14141e] border border-amber-500/80 rounded-lg shadow-2xl p-2 flex flex-col space-y-1.5 backdrop-blur-md animate-scale-in select-none"
-          style={{ left: activeMarkMenu.x, top: activeMarkMenu.y }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex items-center justify-between text-[11px] text-gray-200 font-bold border-b border-gray-700/60 pb-1 px-1">
-            <span>🎯 标记: {activeMarkMenu.unitName}</span>
-            <button
-              type="button"
-              className="text-gray-400 hover:text-white text-xs px-1"
-              onClick={() => setActiveMarkMenu(null)}
-            >
-              ✕
-            </button>
-          </div>
-          <div className="grid grid-cols-4 gap-1 py-0.5">
-            {RAID_TARGET_MARKS.map((mark) => (
-              <button
-                key={mark}
-                type="button"
-                className="w-8 h-8 flex items-center justify-center text-base rounded bg-[#20202e] hover:bg-amber-600/40 hover:border-amber-400 border border-transparent transition shadow"
-                onClick={() => {
-                  if (onSetRaidMark) {
-                    onSetRaidMark(activeMarkMenu.unitName, mark);
-                  }
-                  setLocalMarks(prev => ({ ...prev, [activeMarkMenu.unitName]: mark }));
-                  setActiveMarkMenu(null);
-                }}
-              >
-                {mark}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="w-full py-1 text-[11px] font-bold text-red-400 hover:text-red-300 hover:bg-red-950/40 rounded border border-red-900/60 transition"
-            onClick={() => {
-              if (onSetRaidMark) {
-                onSetRaidMark(activeMarkMenu.unitName, null);
-              }
-              setLocalMarks(prev => {
-                const next = { ...prev };
-                delete next[activeMarkMenu.unitName];
-                return next;
-              });
-              setActiveMarkMenu(null);
-            }}
-          >
-            🚫 清除标记
-          </button>
-        </div>
       )}
     </div>
   );

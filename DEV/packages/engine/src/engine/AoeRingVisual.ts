@@ -3,7 +3,7 @@
  * Instant pulses: hold 100ms then 10ms fade. Persistent zones follow remainingMs then fade.
  * Fill alpha scales with radius only (≤5yd 透明度40% … ≥30yd 96%); tone/color does not change alpha.
  */
-import type { Unit } from '../types.js';
+import type { GroundRingVisualTheme, Unit } from '../types.js';
 import { yardsToPx } from '../classes/ClassRegistry.js';
 import type { CombatEngine } from './CombatEngine.js';
 import { resolveUnitKind } from './UnitSpawn.js';
@@ -85,6 +85,9 @@ export function isHealFillGroundEffect(eff: {
   remainingMs?: number;
 }): boolean {
   if ((eff.remainingMs ?? 1) <= 0) return false;
+  if (eff.kind === 'UTILITY_ZONE' || eff.kind === 'DAMAGE_ZONE' || eff.kind === 'CONE_WARNING') {
+    return false;
+  }
   if (eff.kind === 'HEAL_ZONE') return true;
   const sid = (eff.spellId || '').toLowerCase();
   if (
@@ -162,7 +165,7 @@ export function pickNearestGroundEffect<T extends { x: number; y: number }>(
 
 /**
  * Fill tone by effect category only（与施法者敌我无关）:
- * HEAL 绿 / FRIENDLY 黄增益 / ENEMY 红伤害.
+ * HEAL 绿（对玩家治愈类）/ FRIENDLY 黄（地形功能类、增益图腾、Boss 非直接伤害机制）/ ENEMY 红（伤害类）.
  * `isEnemyActor` is ignored for fill — use it only for outline side.
  */
 export function resolveAoeTone(opts: {
@@ -173,6 +176,9 @@ export function resolveAoeTone(opts: {
   spellId?: string;
 }): AoeVisualTone {
   void opts.isEnemyActor;
+  if (opts.groundKind === 'UTILITY_ZONE') {
+    return 'FRIENDLY';
+  }
   const sid = (opts.spellId || '').toLowerCase();
   // 绿：回血地形（治疗之雨 / 治疗之潮 / 圣光井 / 百花等）
   if (
@@ -190,8 +196,39 @@ export function resolveAoeTone(opts: {
   if (opts.groundKind === 'DAMAGE_ZONE' || opts.groundKind === 'CONE_WARNING') {
     return 'ENEMY';
   }
-  // 黄：友方增益图腾等（灵魂链接 / 法力之潮 / 风怒 / 真言术障…）
+  // 黄：地形功能类 / 友方增益图腾 / Boss 非直接伤害特效（灵魂链接 / 法力之潮 / 风怒 / 真言术障 / 碎石柱 / 共鸣水晶…）
   return 'FRIENDLY';
+}
+
+/**
+ * 地面光圈视觉色系解析（仅用于客户端渲染，严禁用于玩家/Boss/AI/小怪结算）：
+ * - 允许特例覆盖（显式 visualTheme，或治疗之雨 → 蓝色系 frost）
+ * - 对玩家治愈类地形 → 绿色 (nature)
+ * - 地形功能类或 Boss 非直接伤害特效 → 黄色 (holy)
+ * - 伤害类地形 → 红色 (fire)
+ */
+export function resolveAoeRingVisualTheme(opts: {
+  groundKind?: string;
+  spellId?: string;
+  tone?: AoeVisualTone;
+  visualTheme?: GroundRingVisualTheme;
+  isHeal?: boolean;
+}): GroundRingVisualTheme {
+  if (opts.visualTheme) return opts.visualTheme;
+  const sid = (opts.spellId || '').toLowerCase();
+  if (sid.includes('healing_rain') || sid.includes('治疗之雨')) {
+    return 'frost';
+  }
+  const tone =
+    opts.tone ??
+    resolveAoeTone({
+      groundKind: opts.groundKind,
+      spellId: opts.spellId,
+      isHeal: opts.isHeal,
+    });
+  if (tone === 'HEAL') return 'nature';
+  if (tone === 'FRIENDLY') return 'holy';
+  return 'fire';
 }
 
 export function rgba(tone: AoeVisualTone, alpha: number): string {

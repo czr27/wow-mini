@@ -27,7 +27,7 @@ const shellClass =
 export const TravelRecovery: React.FC<Props> = ({
   targetBossName,
   remainingMs,
-  totalMs = 7000,
+  totalMs = 14000,
   deadUnits = [],
   isReviving = false,
   reviveProgress = 0,

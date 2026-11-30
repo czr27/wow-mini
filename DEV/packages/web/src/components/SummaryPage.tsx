@@ -135,6 +135,7 @@ export const SummaryPage: React.FC<Props> = ({
                     src={rewardUrl}
                     alt={dungeonName}
                     className="w-7 h-7 rounded border border-emerald-400/60 object-cover bg-[#090B14]"
+                    style={{ imageRendering: 'pixelated' }}
                   />
                 ) : (
                   <span className="text-lg">📜</span>

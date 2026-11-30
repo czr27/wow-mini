@@ -93,7 +93,25 @@ export function trashSpawnsToMobs(
   maxHp: number;
   isEncounter: boolean;
 }> {
-  return spawns.map((s) => {
+  const nonEncounterIndices = new Set<number>();
+  let nonEncSeen = 0;
+  spawns.forEach((s, idx) => {
+    if (s.isEncounter === false) {
+      if (nonEncSeen % 2 === 1) {
+        nonEncounterIndices.add(idx);
+      }
+      nonEncSeen++;
+    }
+  });
+
+  const filtered = spawns.filter((_, idx) => !nonEncounterIndices.has(idx));
+  const packCounts = new Map<number, number>();
+  for (const s of filtered) {
+    packCounts.set(s.packIndex, (packCounts.get(s.packIndex) ?? 0) + 1);
+  }
+  const packSeen = new Map<number, number>();
+
+  return filtered.map((s, idx) => {
     const dist = totalLen * s.pathT;
     const onPath = getPoint(dist);
     const useWorld =
@@ -101,14 +119,35 @@ export function trashSpawnsToMobs(
       typeof s.worldY === 'number' &&
       Number.isFinite(s.worldX) &&
       Number.isFinite(s.worldY);
+    const baseX = useWorld ? s.worldX! : onPath.x + s.offsetX;
+    const baseY = useWorld ? s.worldY! : onPath.y + s.offsetY;
+
+    const pIdx = packSeen.get(s.packIndex) ?? 0;
+    packSeen.set(s.packIndex, pIdx + 1);
+    const pTotal = packCounts.get(s.packIndex) ?? 1;
+    const spreadAngle =
+      pTotal > 1
+        ? (pIdx / pTotal) * Math.PI * 2 + ((s.packIndex * 1.15 + idx * 0.45) % (Math.PI * 2))
+        : (idx * 2.1) % (Math.PI * 2);
+    const isEnc = s.isEncounter !== false;
+    const spreadRadius = isEnc
+      ? pTotal > 1
+        ? 7 + ((pIdx * 3 + idx * 2) % 5)
+        : 4
+      : pTotal > 1
+        ? 3.5 + ((pIdx * 2 + idx) % 3)
+        : 2;
+    const spreadX = Math.cos(spreadAngle) * spreadRadius;
+    const spreadY = Math.sin(spreadAngle) * spreadRadius * 0.82;
+
     return {
       id: s.id,
       name: s.name,
       mobModel: s.mobModel,
       packIndex: s.packIndex,
       distAlongMaze: dist,
-      x: useWorld ? s.worldX! : onPath.x + s.offsetX,
-      y: useWorld ? s.worldY! : onPath.y + s.offsetY,
+      x: baseX + spreadX,
+      y: baseY + spreadY,
       maxHp: s.maxHp,
       isEncounter: s.isEncounter !== false,
     };

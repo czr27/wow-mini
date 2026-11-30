@@ -143,6 +143,8 @@ export class EffectsManager {
 
   private evaluateGroundEffectTick(eff: GroundEffect): void {
     if (!this.engine) return;
+    // 地形功能类 / Boss 非直接伤害特效：不走默认回血或扣血结算，由对应机制/AI 按光圈语义处理
+    if (eff.kind === 'UTILITY_ZONE') return;
     const value = eff.tickValue ?? (eff.kind === 'HEAL_ZONE' ? 4500 : 3800);
     if (eff.kind === 'DAMAGE_ZONE' && value <= 0) return;
     const spellId = (eff.spellId || '').toLowerCase();

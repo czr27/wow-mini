@@ -23,9 +23,14 @@ import {
   resolveFidgetIdleThresholdMs,
   clampToMazePath,
   getMazeDrawOrigin,
+  collectMazeCorridorCandles,
+  collectMazeDecorations,
   MAZE_HUD_SAFE_INSETS,
   MAZE_TRAVERSE_SPEED_SCALE,
+  type MazeCandlePlacement,
+  type MazeDecorPlacement,
   resolveAoeAlphaByRadiusPx,
+  resolveAoeRingVisualTheme,
   isTotemUnit,
   resolveUnitFacingRad,
   FIDGET_MAX_PX,
@@ -47,6 +52,11 @@ import {
   readGuestMazeSync,
 } from '../combat/mazeSyncBridge.js';
 import { resolveLocalFloatingTextMode } from './floatingTextFilter.js';
+import {
+  collectLivingThreatTargetIds,
+  isLivingFriendlyForOverlap,
+  resolveBossRoomOverlapDimmedIds,
+} from './bossRoomOverlapOpacity.js';
 import {
   computePathGeometry,
   selectExitClosestHumanLeader,
@@ -71,6 +81,27 @@ import {
 } from './canvasViewMath.js';
 
 import { CLASS_COLORS } from '../components/AuthAndCharacterModal.js';
+import {
+  renderPixelVfx,
+  type PixelLinkVariant,
+  type PixelVfxTheme,
+} from './pixelPaperDoll/pixelVfx.js';
+import {
+  resolveCombatActionPixelVfx,
+  resolveMazePlayerVfx,
+  resolveMazeTrashVfx,
+  resolveUnitCcVfx,
+  isEnemyActorStrict,
+  resolveCombatVfxDepth,
+  resolveVfxEntityScaleFactor,
+  resolveAoeParticlePixelScale,
+  HEAVY_HIT_DURATION_MS,
+  isHeavyHitDamage,
+  resolveCharacterActionState,
+  resolveUnitVfxAnchors,
+  resolveVfxScreenEndpoints,
+  type ResolvedCombatPixelVfxKind,
+} from '../combat/vfxBindingResolver.js';
 import {
   type AoeRingState,
   syncPersistentRingsFromGround,
@@ -102,8 +133,16 @@ import {
   resolveBossLinkBeams,
   drawBossLinkBeams,
 } from '../combat/bossLinkFx.js';
-import { drawUnitSelectionRing } from '../combat/unitSelectionRing.js';
-import { drawFiveManBossModel, drawFiveManBossFallback } from './fiveManBossModels.js';
+import { drawUnitGroundAnchor, drawUnitSelectionRing } from '../combat/unitSelectionRing.js';
+import { setActiveSpriteDrawCapture } from './pixelPaperDoll/pixelCore.js';
+import {
+  pickUnitBySpriteAlpha,
+  resolveAddFootCenterOffsetY,
+  resolveBossFootCenterOffsetY,
+  resolveClassFootCenterOffsetY,
+  type RenderedUnitHitRecord,
+} from './unitSpriteHitTest.js';
+import { drawFiveManBossFallback } from './fiveManBossModels.js';
 import {
   NEON_INK,
   drawClassEightDirBody,
@@ -119,6 +158,68 @@ import {
   withBossEightDirFacing,
   type BossEightDirOpts,
 } from './eightDirModels.js';
+import {
+  renderWowClassPixel64,
+  warmUpClassPixelSprites,
+} from './pixelPaperDoll/classModels.js';
+import type { PixelAction } from './pixelPaperDoll/pixelCore.js';
+import {
+  renderSfkBossPixel,
+  renderSfkAddPixel,
+  renderSfkPropPixel,
+  type SfkBossId,
+  type SfkAddId,
+  type SfkPropId,
+} from './pixelPaperDoll/shadowfangModels.js';
+import {
+  renderDmBossPixel,
+  renderDmAddPixel,
+  renderDmPropPixel,
+  type DmBossId,
+  type DmAddId,
+  type DmPropId,
+} from './pixelPaperDoll/deadminesModels.js';
+import {
+  renderZgBossPixel,
+  renderZgAddPixel,
+  renderZgPropPixel,
+  type ZgBossId,
+  type ZgAddId,
+  type ZgPropId,
+} from './pixelPaperDoll/zulgurubModels.js';
+import {
+  renderSmBossPixel,
+  renderSmAddPixel,
+  renderSmPropPixel,
+  type SmBossId,
+  type SmAddId,
+  type SmPropId,
+} from './pixelPaperDoll/scarletModels.js';
+import {
+  renderDsBossPixel,
+  renderDsAddPixel,
+  renderDsPropPixel,
+  type DsBossId,
+  type DsAddId,
+  type DsPropId,
+  type YorsahjBloodColor,
+} from './pixelPaperDoll/dragonSoulModels.js';
+import {
+  renderShBossPixel,
+  renderShAddPixel,
+  renderShPropPixel,
+  type ShBossId,
+  type ShAddId,
+  type ShPropId,
+} from './pixelPaperDoll/stratholmeModels.js';
+import {
+  renderCommonPetPixel,
+  renderCommonPropPixel,
+  resolveCommonPetId,
+  resolveCommonPropFromGroundSpell,
+  resolveMazeWallCandleProp,
+  type CommonPropId,
+} from './pixelPaperDoll/commonModels.js';
 
 interface Props {
   units: Unit[];
@@ -167,23 +268,132 @@ interface Props {
   enemyUnits?: Unit[];
 }
 
+export type ScaleScene = 'maze' | 'battle';
+
+/**
+ * 各场景基础模型缩放（以重构前实际生效数值为初值）：
+ * - maze: 迷宫阶段（TRAVEL_RECOVERY；boss 同步用于进门前大尺寸 1.14）
+ * - battle: 战斗阶段（COMBAT）
+ */
+export const SCENE_BASE_SCALES = {
+  maze: {
+    character: 0.70,   // 原: 0.7(GLOBAL_MAZE_SCALE) * 0.5 * 2.0(GLOBAL_CHARACTER_SCALE)
+    monster: 0.90,     // 约 68px 高（略大于迷宫玩家 58.8px，显著小于进门前 Boss 124.5px）
+    boss: 1.14,        // 原: 0.76 * 1.5(GLOBAL_BOSS_SCALE)
+  },
+  battle: {
+    character: 0.384,  // 原: 0.8 * 0.5 * 0.6 * 0.8 * 2.0(GLOBAL_CHARACTER_SCALE)
+    monster: 0.60,     // 约 42px 高（介于玩家 32.3px 与 Boss 68.5px 之间）
+    boss: 0.627,       // 原: 0.76 * 0.5 * 1.1 * 1.5(GLOBAL_BOSS_SCALE)
+  },
+} as const;
+
+/**
+ * 按怪物生态体型精调相对缩放（用于召唤小怪与迷宫小怪）：
+ * - 飞龙/石像鬼等大型翼兽：1.35x
+ * - 憎恶/木虱/融合怪/狂战士/龙人/奥根等重型怪：1.22x
+ * - 人类/人形/常规触须：1.00x
+ * - 小狗/黑狼/猎豹/软泥/蒸汽/源质箭等小型单位：0.78x
+ */
+export function resolveMonsterBodyScale(idOrModel: string, name?: string): number {
+  const key = `${idOrModel || ''} ${name || ''}`.toLowerCase();
+  if (/lava_drake|skyfire_drake|gargoyle_sentry|暮光龙|熔岩幼龙|幼龙|石像鬼/.test(key)) {
+    return 1.35;
+  }
+  if (/scourge_abom|oaf|hideous_amalgamation|troll_berserker|twilight_drakonid|ohgan|憎恶|木虱|融合怪|狂战士|龙人|奥根/.test(key)) {
+    return 1.22;
+  }
+  if (/hunting_hound|dark_wolf|panther|molten_slag|vapor|yorsahj_blood|blood_|elementium_arrow|elementium_bolt|猎犬|黑狼|神殿豹|熔渣|蒸汽|血红|酸绿|暗黄|钴蓝|暗紫|深黑|源质箭/.test(key)) {
+    return 0.78;
+  }
+  return 1.0;
+}
+
+/** GM / 房间实时缩放倍率（默认 1.0，叠加在 SCENE_BASE_SCALES 之上） */
+export let GLOBAL_CHARACTER_SCALE = 1.0;
+export let GLOBAL_BOSS_SCALE = 1.0;
+export let GLOBAL_MONSTER_SCALE = 1.0;
+export let GLOBAL_MAZE_SCALE = 1.0;
+export let ROOM_BOSS_SCALE = 1.0;
+export let ROOM_MONSTER_SCALE = 1.0;
+export let ROOM_CHARACTER_SCALE = 1.0;
+
+export function getSceneBossScale(scene: ScaleScene): number {
+  const mazeMult = scene === 'maze' ? GLOBAL_MAZE_SCALE : 1.0;
+  return SCENE_BASE_SCALES[scene].boss * mazeMult * GLOBAL_BOSS_SCALE * ROOM_BOSS_SCALE;
+}
+
+export function getSceneMonsterScale(scene: ScaleScene): number {
+  const mazeMult = scene === 'maze' ? GLOBAL_MAZE_SCALE : 1.0;
+  return SCENE_BASE_SCALES[scene].monster * mazeMult * GLOBAL_MONSTER_SCALE * ROOM_MONSTER_SCALE;
+}
+
+export function getSceneCharacterScale(scene: ScaleScene, is20Man = false): number {
+  const raidScale = is20Man ? 0.7 : 1.0;
+  const mazeMult = scene === 'maze' ? GLOBAL_MAZE_SCALE : 1.0;
+  return SCENE_BASE_SCALES[scene].character * raidScale * mazeMult * GLOBAL_CHARACTER_SCALE * ROOM_CHARACTER_SCALE;
+}
+
+export function getMonsterScale(scene: ScaleScene = 'battle'): number {
+  return getSceneMonsterScale(scene);
+}
+
+export function setGlobalBossScale(next: number) {
+  GLOBAL_BOSS_SCALE = next;
+}
+
+export function setGlobalCharacterScale(next: number) {
+  GLOBAL_CHARACTER_SCALE = next;
+}
+
+export function setGlobalMonsterScale(next: number) {
+  GLOBAL_MONSTER_SCALE = next;
+}
+
+export function setGlobalMazeScale(next: number) {
+  GLOBAL_MAZE_SCALE = next;
+}
+
+export function setRoomGmScales(next: {
+  bossScale?: number;
+  monsterScale?: number;
+  characterScale?: number;
+}) {
+  if (typeof next.bossScale === 'number' && Number.isFinite(next.bossScale)) {
+    ROOM_BOSS_SCALE = next.bossScale;
+  }
+  if (typeof next.monsterScale === 'number' && Number.isFinite(next.monsterScale)) {
+    ROOM_MONSTER_SCALE = next.monsterScale;
+  }
+  if (typeof next.characterScale === 'number' && Number.isFinite(next.characterScale)) {
+    ROOM_CHARACTER_SCALE = next.characterScale;
+  }
+}
+
 export type MobModelType =
   | 'WORGEN_PATROL'
   | 'DARK_WOLF'
-  | 'SHADOW_CHANNELER'
-  | 'SHADOW_SHIELDGUARD'
   | 'TWILIGHT_DRAKONID'
   | 'LAVA_DRAKE'
-  | 'TWILIGHT_VOIDWEAVER'
-  | 'DRAGON_ANNIHILATOR'
   | 'DEFIAS_MINER'
   | 'GOBLIN_TECH'
   | 'SCARLET_FOOTMAN'
   | 'SCARLET_ACOLYTE'
+  | 'SCARLET_CENTURION'
+  | 'SCARLET_TRACKER'
+  | 'hunting_hound'
+  | 'scarlet_trainee'
   | 'SCOURGE_ABOM'
   | 'GARGOYLE_SENTRY'
+  | 'ACOLYTE_ZIGGURAT'
+  | 'undead_add'
+  | 'skeleton'
   | 'TROLL_BERSERKER'
-  | 'VENOM_WARLOCK';
+  | 'VENOM_WARLOCK'
+  | 'bloodvenom'
+  | 'panther'
+  | 'zanzili_zombie'
+  | 'spirit';
 
 export interface TrashMob {
   id: string;
@@ -869,6 +1079,165 @@ function drawMadnessOfDeathwing(ctx: CanvasRenderingContext2D, tickCount: number
   drawEightDirLayers(pose, { back: drawBack, core: drawCore });
 }
 
+/** 12fps 精灵动画时间轴（由 RAF 循环每 1000/12 ms 推进 100ms），供模块级辅助绘制函数读取 */
+const spriteAnimTimeMsRef = { current: 0 };
+
+export interface CombatCanvasDebugTelemetry {
+  fps: number;
+  frameMs: number;
+  maxFrameMs: number;
+  renderMs: number;
+  gapOutsideRenderMs: number;
+  rafWaitMs: number;
+  tickAndSyncMs: number;
+  spriteBuildMs: number;
+  spriteDrawMs: number;
+  vfxAndRingsMs: number;
+  ringsAndGroundMs: number;
+  linksAndBuffMs: number;
+  beamsOnlyMs: number;
+  buffTextOnlyMs: number;
+  hpBarsOnlyMs: number;
+  pixelVfxOnlyMs: number;
+  ccImprisonOnlyMs: number;
+  aiAndMoveMs: number;
+  spritesAndCamMs: number;
+  outsideTaskMaxMs?: number;
+  outsideOver16MsCount?: number;
+  outsideTaskBreakdown?: Record<string, number>;
+  crystalHalfRingDrawCount?: number;
+  crystalDebugInfo?: string;
+  crystalLinkTrace?: string;
+  crystalLinkDebugDetail?: string;
+  bossRoomFightMs?: number;
+  lastSrvTotalTravelMs?: number | null;
+  lastSrvTravelRemainingMs?: number | null;
+  lastSrvRunPhase?: string | null;
+  lastSrvSeq?: number | null;
+  lastSrvUpdatedAtMs?: number | null;
+  sctMs: number;
+  unitsCount: number;
+  livingAddsCount: number;
+  groundEffectsCount: number;
+  pixelVfxCount: number;
+  floatingTextsCount: number;
+  distant2FpsCount: number;
+  viewZoom: number;
+  viewMode: string;
+  runPhase: string;
+  mazeMobNames: string[];
+  updatedAtMs: number;
+}
+
+const combatCanvasDebugTelemetry: CombatCanvasDebugTelemetry = {
+  fps: 60,
+  frameMs: 16.7,
+  maxFrameMs: 16.7,
+  renderMs: 0,
+  gapOutsideRenderMs: 0,
+  rafWaitMs: 0,
+  tickAndSyncMs: 0,
+  spriteBuildMs: 0,
+  spriteDrawMs: 0,
+  vfxAndRingsMs: 0,
+  ringsAndGroundMs: 0,
+  linksAndBuffMs: 0,
+  beamsOnlyMs: 0,
+  buffTextOnlyMs: 0,
+  hpBarsOnlyMs: 0,
+  pixelVfxOnlyMs: 0,
+  ccImprisonOnlyMs: 0,
+  aiAndMoveMs: 0,
+  spritesAndCamMs: 0,
+  sctMs: 0,
+  crystalHalfRingDrawCount: 0,
+  crystalDebugInfo: 'ge=0/ring=0/skip=0',
+  crystalLinkTrace: 'dist=-/srvDispel=0/hasBuff=0',
+  lastSrvTotalTravelMs: null,
+  lastSrvTravelRemainingMs: null,
+  lastSrvRunPhase: null,
+  lastSrvSeq: null,
+  lastSrvUpdatedAtMs: null,
+  crystalLinkDebugDetail: 'cry=0|srvD=-1|srvL=0|lnk=0|fMs=0',
+  bossRoomFightMs: 0,
+  unitsCount: 0,
+  livingAddsCount: 0,
+  groundEffectsCount: 0,
+  pixelVfxCount: 0,
+  floatingTextsCount: 0,
+  distant2FpsCount: 0,
+  viewZoom: 1,
+  viewMode: 'TOPDOWN',
+  runPhase: 'LOBBY',
+  mazeMobNames: [],
+  updatedAtMs: 0,
+};
+
+let frameSpriteBuildAccMs = 0;
+let frameSpriteDrawAccMs = 0;
+const FRAME_SPRITE_BUILD_SOFT_BUDGET_MS = 8;
+
+export function recordSpriteCacheTiming(buildMs: number, drawMs: number): void {
+  frameSpriteBuildAccMs += buildMs;
+  frameSpriteDrawAccMs += drawMs;
+}
+
+export function isSpriteBuildOverBudget(): boolean {
+  return frameSpriteBuildAccMs >= FRAME_SPRITE_BUILD_SOFT_BUDGET_MS;
+}
+
+export function getCombatCanvasDebugTelemetry(): CombatCanvasDebugTelemetry {
+  return { ...combatCanvasDebugTelemetry };
+}
+
+export function recordCrystalLinkTrace(patch: {
+  distPx?: number | null;
+  srvDispelCountDelta?: number;
+  hasLinkBuff?: boolean | null;
+  debugDetail?: string;
+}): void {
+  const cur = combatCanvasDebugTelemetry.crystalLinkTrace || 'dist=-/srvDispel=0/hasBuff=0';
+  const parts = cur.split('/');
+  let distStr = parts[0] || 'dist=-';
+  let dispelNum = Number((parts[1] || 'srvDispel=0').replace('srvDispel=', '')) || 0;
+  let buffStr = parts[2] || 'hasBuff=0';
+  if (patch.distPx !== undefined) {
+    distStr = patch.distPx === null ? 'dist=-' : `dist=${Math.round(patch.distPx)}px`;
+  }
+  if (typeof patch.srvDispelCountDelta === 'number') {
+    dispelNum += patch.srvDispelCountDelta;
+  }
+  if (patch.hasLinkBuff !== undefined) {
+    buffStr = patch.hasLinkBuff === null ? 'hasBuff=-' : `hasBuff=${patch.hasLinkBuff ? 1 : 0}`;
+  }
+  if (patch.debugDetail) {
+    combatCanvasDebugTelemetry.crystalLinkDebugDetail = patch.debugDetail;
+  }
+  combatCanvasDebugTelemetry.crystalLinkTrace = `${distStr}/srvDispel=${dispelNum}/${buffStr}`;
+}
+
+export function recordServerTravelTelemetry(info: {
+  totalTravelMs?: number;
+  travelRemainingMs?: number;
+  runPhase?: string;
+  seq?: number;
+  updatedAtMs?: number;
+}): void {
+  if (typeof info.totalTravelMs === 'number') {
+    combatCanvasDebugTelemetry.lastSrvTotalTravelMs = info.totalTravelMs;
+  }
+  if (typeof info.travelRemainingMs === 'number') {
+    combatCanvasDebugTelemetry.lastSrvTravelRemainingMs = info.travelRemainingMs;
+  }
+  if (info.runPhase) {
+    combatCanvasDebugTelemetry.lastSrvRunPhase = info.runPhase;
+  }
+  if (typeof info.seq === 'number') {
+    combatCanvasDebugTelemetry.lastSrvSeq = info.seq;
+  }
+  combatCanvasDebugTelemetry.lastSrvUpdatedAtMs = info.updatedAtMs ?? Date.now();
+}
+
 function drawBossModel(
   ctx: CanvasRenderingContext2D,
   bossUnit: Unit,
@@ -876,9 +1245,9 @@ function drawBossModel(
   isSelected: boolean,
   tickCount: number,
   isMoving = false,
-  opts?: { showName?: boolean; facingRad?: number; scale?: number }
+  opts?: { showName?: boolean; facingRad?: number; scale?: number; isHit?: boolean; isCasting?: boolean }
 ) {
-  const scale = opts?.scale ?? 0.76;
+  const scale = opts?.scale ?? getSceneBossScale('battle');
   const showName = opts?.showName !== false;
   const facingRad =
     opts?.facingRad ??
@@ -886,95 +1255,244 @@ function drawBossModel(
       ? (bossUnit as { facingRad?: number }).facingRad!
       : Math.PI / 2);
   ctx.save();
-  // Running footstep bob animation when pursuing target
+  // Running footstep bob animation when pursuing target (only body bobs; ground shadow & selection ring stay planted at feet)
   const runBob = isMoving ? Math.abs(Math.sin(tickCount * 0.35)) * 4 : 0;
-  ctx.translate(pos.x, pos.y - runBob);
+  ctx.translate(pos.x, pos.y);
   if (scale !== 1) ctx.scale(scale, scale);
 
-  // Shadow + selection ring at feet (scaled to boss volume — not a full-body circle)
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-  ctx.beginPath();
+  // Shadow + selection ring planted strictly at boss foot middle (pos = (0, 0))
+  const bossFootY = resolveBossFootCenterOffsetY(1.05);
   const shadowScale = isMoving ? 1 - runBob * 0.05 : 1;
-  ctx.ellipse(0, 36, 48 * shadowScale, 18 * shadowScale, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (isSelected) {
-    drawUnitSelectionRing(ctx, {
-      y: 36,
-      rx: 52 * shadowScale,
-      ry: 20 * shadowScale,
-      isEnemy: true,
-      isBoss: true,
-      tickCount,
-    });
-  }
+  drawUnitGroundAnchor(ctx, {
+    shadowRx: 48 * shadowScale,
+    shadowRy: 18 * shadowScale,
+    shadowAlpha: 0.55,
+    ringRx: 52 * shadowScale,
+    ringRy: 20 * shadowScale,
+    isSelected,
+    isEnemy: true,
+    isBoss: true,
+    tickCount,
+  });
 
   // Subtle dust puffs when boss is running
   if (isMoving && tickCount % 8 < 4) {
     ctx.fillStyle = 'rgba(180, 160, 140, 0.3)';
     ctx.beginPath();
-    ctx.arc(-18, 34, 5, 0, Math.PI * 2);
-    ctx.arc(18, 35, 4, 0, Math.PI * 2);
+    ctx.arc(-18, -2, 5, 0, Math.PI * 2);
+    ctx.arc(18, -1, 4, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  const bId = (bossUnit.id || '').toLowerCase();
-  const bossOpts: BossEightDirOpts = {
-    hideHands: true,
-    hideMouth: true,
-    shoeColor: NEON_INK,
-    backShadeAlpha: 0.08,
-  };
+  ctx.translate(0, -bossFootY - runBob);
 
-  // 连续朝向：肩宽/深度/五官；铭牌与施法条不受姿态变换影响
-  withBossEightDirFacing(ctx, facingRad, () => {
-    if (bId === 'ashbury') {
-      drawBaronAshbury(ctx, bossUnit, tickCount);
-    } else if (bId === 'silverlaine') {
-      drawBaronSilverlaine(ctx, bossUnit, tickCount);
-    } else if (bId === 'springvale') {
-      drawCommanderSpringvale(ctx, bossUnit, tickCount);
-    } else if (bId === 'walden') {
-      drawLordWalden(ctx, bossUnit, tickCount);
-    } else if (bId === 'godfrey') {
-      drawLordGodfrey(ctx, bossUnit, tickCount);
-    } else if (bId === 'morchok') {
-      drawMorchok(ctx, tickCount);
-    } else if (bId === 'zonozz') {
-      drawZonozz(ctx, tickCount);
-    } else if (bId === 'yorsahj') {
-      drawYorsahj(ctx, tickCount);
-    } else if (bId === 'hagara') {
-      drawHagara(ctx, tickCount);
-    } else if (bId === 'ultraxion') {
-      drawUltraxion(ctx, tickCount);
-    } else if (bId === 'blackhorn') {
-      drawWarmasterBlackhorn(ctx, tickCount);
-    } else if (bId === 'spine') {
-      drawSpineOfDeathwing(ctx, tickCount);
-    } else if (bId === 'madness') {
-      drawMadnessOfDeathwing(ctx, tickCount);
-    } else if (drawFiveManBossModel(ctx, bossUnit, tickCount)) {
-      // 死矿 / 血色 / 斯坦 / ZG：按攻略定位绘制专属外形
-    } else {
-      // 未知 Boss：五人剪影回落（勿误用死亡之翼）
-      drawFiveManBossFallback(ctx, tickCount);
+  const bId = (bossUnit.id || '').toLowerCase();
+  const sfkBossIds: SfkBossId[] = ['ashbury', 'silverlaine', 'springvale', 'walden', 'godfrey'];
+  const matchedSfkBoss = sfkBossIds.find((id) => bId === id || bId.includes(id));
+  const dmBossIds: DmBossId[] = ['glubtok', 'helix', 'foe_reaper', 'ripsnarl', 'cookie', 'vanessa'];
+  const matchedDmBoss = dmBossIds.find(
+    (id) => bId === id || bId.includes(id) || (id === 'foe_reaper' && (bId.includes('foereaper') || bId.includes('reaper5000')))
+  );
+  const zgBossIds: ZgBossId[] = ['venoxis', 'mandokir', 'kilnara', 'zanzil', 'jindo'];
+  const matchedZgBoss = zgBossIds.find((id) => bId === id || bId.includes(id));
+  const smBossIds: SmBossId[] = ['vishas', 'thalnoren', 'loksey', 'doan', 'herod', 'mograine', 'whitemane'];
+  const matchedSmBoss = smBossIds.find((id) => bId === id || bId.includes(id));
+  const matchedDsBoss: DsBossId | undefined =
+    bId.includes('kohcrom')
+      ? 'kohcrom'
+      : (
+          [
+            'morchok',
+            'zonozz',
+            'yorsahj',
+            'hagara',
+            'ultraxion',
+            'blackhorn',
+            'spine',
+            'madness',
+          ] as Exclude<DsBossId, 'kohcrom'>[]
+        ).find((id) => bId === id || bId.includes(id));
+  const shBossIds: ShBossId[] = ['willey', 'balnazzar', 'ramstein', 'rivendare'];
+  const matchedShBoss = shBossIds.find((id) => bId === id || bId.includes(id));
+
+  if (matchedSfkBoss || matchedDmBoss || matchedZgBoss || matchedSmBoss || matchedDsBoss || matchedShBoss) {
+    const bossAny = bossUnit as Unit & {
+      hitFlashUntil?: number;
+      isCasting?: boolean;
+      castState?: unknown;
+      castingSpellName?: string | null;
+      castUntil?: number;
+    };
+    const nowMs = Date.now();
+    const isHit = Boolean(opts?.isHit) || (bossAny.hitFlashUntil ?? 0) > nowMs;
+    const isCasting = Boolean(
+      opts?.isCasting ||
+        bossAny.isCasting ||
+        bossAny.castState ||
+        bossAny.castingSpellName ||
+        ((bossAny.castUntil ?? 0) > nowMs)
+    );
+    const bossAction: PixelAction = resolveCharacterActionState({
+      isHit,
+      isMoving,
+      isCasting,
+    });
+    if (matchedSfkBoss) {
+      renderSfkBossPixel(ctx, 0, 0, {
+        bossId: matchedSfkBoss,
+        rad: facingRad,
+        action: bossAction,
+        timeMs: spriteAnimTimeMsRef.current,
+        layers: {
+          shadow: false,
+          ring: false,
+          cloak: true,
+          body: true,
+          head: true,
+          weapon: true,
+        },
+        scale: 1.05,
+      });
+    } else if (matchedDmBoss) {
+      renderDmBossPixel(ctx, 0, 0, {
+        bossId: matchedDmBoss,
+        rad: facingRad,
+        action: bossAction,
+        timeMs: spriteAnimTimeMsRef.current,
+        layers: {
+          shadow: false,
+          ring: false,
+          cloak: true,
+          body: true,
+          head: true,
+          weapon: true,
+        },
+        scale: 1.05,
+      });
+    } else if (matchedZgBoss) {
+      renderZgBossPixel(ctx, 0, 0, {
+        bossId: matchedZgBoss,
+        rad: facingRad,
+        action: bossAction,
+        timeMs: spriteAnimTimeMsRef.current,
+        layers: {
+          shadow: false,
+          ring: false,
+          cloak: true,
+          body: true,
+          head: true,
+          weapon: true,
+        },
+        scale: 1.05,
+      });
+    } else if (matchedSmBoss) {
+      renderSmBossPixel(ctx, 0, 0, {
+        bossId: matchedSmBoss,
+        rad: facingRad,
+        action: bossAction,
+        timeMs: spriteAnimTimeMsRef.current,
+        layers: {
+          shadow: false,
+          ring: false,
+          cloak: true,
+          body: true,
+          head: true,
+          weapon: true,
+        },
+        scale: 1.05,
+      });
+    } else if (matchedDsBoss) {
+      renderDsBossPixel(ctx, 0, 0, {
+        bossId: matchedDsBoss,
+        rad: facingRad,
+        action: bossAction,
+        timeMs: spriteAnimTimeMsRef.current,
+        layers: {
+          shadow: false,
+          ring: false,
+          cloak: true,
+          body: true,
+          head: true,
+          weapon: true,
+        },
+        scale: 1.05,
+      });
+    } else if (matchedShBoss) {
+      renderShBossPixel(ctx, 0, 0, {
+        bossId: matchedShBoss,
+        rad: facingRad,
+        action: bossAction,
+        timeMs: spriteAnimTimeMsRef.current,
+        layers: {
+          shadow: false,
+          ring: false,
+          cloak: true,
+          body: true,
+          head: true,
+          weapon: true,
+        },
+        scale: 1.05,
+      });
     }
-  }, bossOpts);
+  } else {
+    const bossOpts: BossEightDirOpts = {
+      hideHands: true,
+      hideMouth: true,
+      shoeColor: NEON_INK,
+      backShadeAlpha: 0.08,
+    };
+
+    // 连续朝向：肩宽/深度/五官；铭牌与施法条不受姿态变换影响
+    withBossEightDirFacing(ctx, facingRad, () => {
+      if (bId === 'ashbury') {
+        drawBaronAshbury(ctx, bossUnit, tickCount);
+      } else if (bId === 'silverlaine') {
+        drawBaronSilverlaine(ctx, bossUnit, tickCount);
+      } else if (bId === 'springvale') {
+        drawCommanderSpringvale(ctx, bossUnit, tickCount);
+      } else if (bId === 'walden') {
+        drawLordWalden(ctx, bossUnit, tickCount);
+      } else if (bId === 'godfrey') {
+        drawLordGodfrey(ctx, bossUnit, tickCount);
+      } else if (bId === 'morchok') {
+        drawMorchok(ctx, tickCount);
+      } else if (bId === 'zonozz') {
+        drawZonozz(ctx, tickCount);
+      } else if (bId === 'yorsahj') {
+        drawYorsahj(ctx, tickCount);
+      } else if (bId === 'hagara') {
+        drawHagara(ctx, tickCount);
+      } else if (bId === 'ultraxion') {
+        drawUltraxion(ctx, tickCount);
+      } else if (bId === 'blackhorn') {
+        drawWarmasterBlackhorn(ctx, tickCount);
+      } else if (bId === 'spine') {
+        drawSpineOfDeathwing(ctx, tickCount);
+      } else if (bId === 'madness') {
+        drawMadnessOfDeathwing(ctx, tickCount);
+      } else {
+        // 未知 Boss：五人剪影回落（勿误用死亡之翼）
+        drawFiveManBossFallback(ctx, tickCount);
+      }
+    }, bossOpts);
+  }
 
   ctx.restore();
 
-  // Overhead UI in unscaled upright space (aligned with drawBossHpBar at y = -84..-72,
-  // so cast bar / skill hints / chasing text at y = -66..-54 never overlap the HP bar or boss head)
+  // Overhead UI in unscaled upright space (aligned with drawBossHpBar above boss head,
+  // scaled cleanly so skill prompts & cast bar stay crisp and non-overlapping at any bossScale)
+  const bossPromptScale = 0.65 * Math.max(0.85, Math.min(1.35, scale / 0.627));
+  const bossSpriteTopY = -52 * scale;
   ctx.save();
   ctx.translate(pos.x, pos.y);
+  ctx.scale(bossPromptScale, bossPromptScale);
 
   // Name-only overhead (when HP also on, name is drawn inside drawBossHpBar)
   if (showName) {
-    const barH = 12;
-    const fontPx = Math.max(7, Math.round(barH * 0.85));
+    const barH = 13;
+    const fontPx = Math.max(8, Math.round(barH * 0.8));
     const label = `💀 ${bossUnit.name}`;
-    const y = -84;
+    const y = (bossSpriteTopY - 14) / bossPromptScale - barH;
     ctx.fillStyle = '#FFE08A';
     ctx.font = `bold ${fontPx}px sans-serif`;
     ctx.textAlign = 'center';
@@ -995,10 +1513,10 @@ function drawBossModel(
   // Cast bar: skill name centered on the bar (classic nameplate). Non-cast
   // overhead announces (e.g. 践踏) still float below HP bar when not casting.
   if (isCasting && castingSpellName) {
-    const barW = 86;
+    const barW = 92;
     const barH = 12;
-    const barY = -66;
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+    const barY = (bossSpriteTopY - 3) / bossPromptScale - barH;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.82)';
     ctx.fillRect(-barW / 2 - 1, barY - 1, barW + 2, barH + 2);
     ctx.fillStyle = '#EAB308';
     ctx.fillRect(-barW / 2, barY, barW * Math.min(1, Math.max(0, castProgress)), barH);
@@ -1006,24 +1524,24 @@ function drawBossModel(
     ctx.lineWidth = 1;
     ctx.strokeRect(-barW / 2, barY, barW, barH);
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 9px sans-serif';
+    ctx.font = 'bold 9.5px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)';
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.92)';
     ctx.strokeText(castingSpellName, 0, barY + barH / 2);
     ctx.fillText(castingSpellName, 0, barY + barH / 2);
     ctx.textBaseline = 'alphabetic';
   } else if (overheadSkillName) {
     ctx.fillStyle = '#FDE68A';
-    ctx.font = 'bold 9px sans-serif';
+    ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(overheadSkillName, 0, -58);
+    ctx.fillText(overheadSkillName, 0, (bossSpriteTopY - 3) / bossPromptScale - 3);
   } else if (isMoving) {
     ctx.fillStyle = '#F87171';
-    ctx.font = 'bold 9px sans-serif';
+    ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('🏃 追击目标中...', 0, -58);
+    ctx.fillText('🏃 追击目标中...', 0, (bossSpriteTopY - 3) / bossPromptScale - 3);
   }
 
   ctx.restore();
@@ -1073,10 +1591,21 @@ function drawClassCharacter(
   isSelected: boolean,
   tickCount: number,
   idx: number,
-  opts?: { scale?: number; showName?: boolean; facingRad?: number }
+  opts?: {
+    scale?: number;
+    showName?: boolean;
+    facingRad?: number;
+    pixelScale?: number;
+    animTimeMs?: number;
+    isMoving?: boolean;
+    isHit?: boolean;
+    isCasting?: boolean;
+  }
 ) {
-  const scale = opts?.scale ?? 0.76;
+  const scale = opts?.scale ?? getSceneCharacterScale('battle');
   const showName = opts?.showName ?? true;
+  const pixelScale = opts?.pixelScale ?? 1;
+  const effectiveAnimTimeMs = opts?.animTimeMs ?? spriteAnimTimeMsRef.current;
   const facingRad =
     opts?.facingRad ??
     (typeof (u as { facingRad?: number }).facingRad === 'number'
@@ -1088,8 +1617,8 @@ function drawClassCharacter(
   if (scale !== 1) ctx.scale(scale, scale);
 
   if (!isAlive) {
-    // Same weathered marker as maze trash tombstones
-    drawTombstoneIcon(ctx, showName ? u.name : '');
+    // Same weathered pixel marker as maze trash tombstones
+    drawTombstoneIcon(ctx, showName ? u.name : '', TOMBSTONE_DRAW_SCALE, 'ally');
     ctx.restore();
     return;
   }
@@ -1104,88 +1633,131 @@ function drawClassCharacter(
 
   // Footprint scale: pets smaller, player slightly larger, normal companions mid
   const footScale = u.isPet ? 0.72 : isPlayer ? 1.15 : 1.0;
-  const footY = u.isPet ? 12 : 14;
-  const footRx = (u.isPet ? 11 : 16) * footScale;
-  const footRy = (u.isPet ? 5 : 7) * footScale;
+  // 阴影与选中光环圆心严格对齐脚部中点（对象世界坐标 pos）
+  const footY = resolveClassFootCenterOffsetY({ isPet: u.isPet, isPlayer, pixelScale });
+  const ringRadiusScale = 1.25;
+  const footRx = (u.isPet ? 11 : 16) * footScale * ringRadiusScale;
+  const footRy = (u.isPet ? 5 : 7) * footScale * ringRadiusScale;
 
-  // 1. Shadow underneath
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
-  ctx.beginPath();
-  ctx.ellipse(0, footY, footRx * 0.88, footRy * 0.85, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // 1. Foot-center shadow + selection ring
+  drawUnitGroundAnchor(ctx, {
+    shadowRx: footRx * 0.88,
+    shadowRy: footRy * 0.85,
+    shadowAlpha: 0.4,
+    ringRx: footRx,
+    ringRy: footRy,
+    isSelected,
+    isSelf: isPlayer,
+    classId: u.classId,
+    role: u.role,
+    facingRad,
+    tickCount,
+  });
 
-  // Selection ring at feet only (not a full-body circle)
-  if (isSelected) {
-    drawUnitSelectionRing(ctx, {
-      y: footY,
-      rx: footRx,
-      ry: footRy,
-      isSelf: isPlayer,
-      classId: u.classId,
-      role: u.role,
-      facingRad,
-      tickCount,
-    });
-  }
+  ctx.translate(0, -footY);
 
   if (u.isPet) {
-    const isWater = u.name.includes('水') || u.name.includes('Water');
-    if (isWater) {
-      // Swirling Cyan Water Elemental
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.85)';
-      ctx.beginPath();
-      ctx.arc(0 + sway, -6, 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#E0F2FE';
-      ctx.fillRect(-3 + sway, -9, 2, 2);
-      ctx.fillRect(2 + sway, -9, 2, 2);
-    } else {
-      // Unholy Ghoul
-      ctx.fillStyle = '#3f6212';
-      ctx.fillRect(-7 + sway, -8, 14, 14);
-      ctx.fillStyle = '#84cc16';
-      ctx.fillRect(-4 + sway, -14, 8, 7);
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(-2 + sway, -12, 1.5, 1.5);
-      ctx.fillRect(1 + sway, -12, 1.5, 1.5);
-    }
-    if (showName) {
-      ctx.font = 'bold 9px sans-serif';
-      ctx.fillStyle = '#bae6fd';
-      ctx.textAlign = 'center';
-      ctx.fillText(u.name, 0, 14);
-    }
+    const petAny = u as Unit & {
+      hitFlashUntil?: number;
+      castState?: unknown;
+      castingSpellName?: string | null;
+      castUntil?: number;
+      isMoving?: boolean;
+    };
+    const nowMs = Date.now();
+    const petIsHit = Boolean(opts?.isHit) || (petAny.hitFlashUntil ?? 0) > nowMs;
+    const petIsMoving = Boolean(opts?.isMoving ?? petAny.isMoving);
+    const petIsCast = Boolean(
+      opts?.isCasting ||
+        petAny.castState ||
+        petAny.castingSpellName ||
+        ((petAny.castUntil ?? 0) > nowMs)
+    );
+    const petAction: PixelAction = resolveCharacterActionState({
+      isHit: petIsHit,
+      isMoving: petIsMoving,
+      isCasting: petIsCast,
+    });
+    renderCommonPetPixel(ctx, 0, 0, {
+      petId: resolveCommonPetId(u.name, u.summonSpellId),
+      rad: facingRad,
+      action: petAction,
+      timeMs: effectiveAnimTimeMs,
+      layers: {
+        shadow: false,
+        ring: false,
+        cloak: true,
+        body: true,
+        head: true,
+        weapon: true,
+      },
+      scale: 0.78 * pixelScale,
+    });
     ctx.restore();
     return;
   }
 
   // 2. Class body (continuous facing; dim ambient neon FX for unrelated teammates)
-  drawClassEightDirBody(ctx, u, sway, facingRad, {
-    fxIntensity: isPlayer || isSelected ? 1 : 0.25,
-    tickCount,
-  });
-
-  // Name-only overhead (when HP also on, name is drawn inside drawUnitHpBar)
-  if (showName) {
-    const barH = 10;
-    const fontPx = Math.max(7, Math.round(barH * 0.85));
-    const label = isPlayer ? `★ ${u.name}` : u.name;
-    const y = u.isPet ? -22 : -34;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = `bold ${fontPx}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineWidth = Math.max(2, fontPx * 0.22);
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
-    ctx.strokeText(label, 0, y + barH / 2);
-    ctx.fillText(label, 0, y + barH / 2);
-    ctx.textBaseline = 'alphabetic';
+  if (
+    u.classId === 'DRUID' ||
+    u.classId === 'WARRIOR' ||
+    u.classId === 'PALADIN' ||
+    u.classId === 'DK' ||
+    u.classId === 'HUNTER' ||
+    u.classId === 'ROGUE' ||
+    u.classId === 'SHAMAN' ||
+    u.classId === 'PRIEST' ||
+    u.classId === 'MAGE' ||
+    u.classId === 'WARLOCK'
+  ) {
+    const unitAny = u as Unit & {
+      hitFlashUntil?: number;
+      castState?: unknown;
+      castingSpellName?: string | null;
+      castUntil?: number;
+    };
+    const nowMs = Date.now();
+    const isHit = Boolean(opts?.isHit) || (unitAny.hitFlashUntil ?? 0) > nowMs;
+    const isUnitMoving = Boolean(
+      opts?.isMoving ?? (u as { isMoving?: boolean }).isMoving
+    );
+    const isCasting = Boolean(
+      opts?.isCasting ||
+        unitAny.castState ||
+        unitAny.castingSpellName ||
+        ((unitAny.castUntil ?? 0) > nowMs)
+    );
+    const classAction: PixelAction = resolveCharacterActionState({
+      isHit,
+      isMoving: isUnitMoving,
+      isCasting,
+    });
+    renderWowClassPixel64(ctx, 0, 0, {
+      classId: u.classId,
+      rad: facingRad,
+      action: classAction,
+      timeMs: effectiveAnimTimeMs,
+      layers: {
+        shadow: false,
+        ring: false,
+        cloak: true,
+        body: true,
+        head: true,
+        weapon: true,
+      },
+      scale: (isPlayer ? 1.05 : 0.96) * pixelScale,
+    });
+  } else {
+    drawClassEightDirBody(ctx, u, sway, facingRad, {
+      fxIntensity: isPlayer || isSelected ? 1 : 0.25,
+      tickCount,
+    });
   }
 
   ctx.restore();
 }
 
-/** Fit label into bar width; font height tracks barH. */
+/** Fit label into bar width using `...` ellipsis when overflowing. */
 function fitNameplateLabel(
   ctx: CanvasRenderingContext2D,
   raw: string,
@@ -1195,10 +1767,10 @@ function fitNameplateLabel(
   ctx.font = `bold ${fontPx}px sans-serif`;
   if (ctx.measureText(raw).width <= maxWidth) return raw;
   let s = raw;
-  while (s.length > 1 && ctx.measureText(s + '…').width > maxWidth) {
+  while (s.length > 1 && ctx.measureText(s + '...').width > maxWidth) {
     s = s.slice(0, -1);
   }
-  return s.length < raw.length ? s + '…' : s;
+  return s.length < raw.length ? s + '...' : s;
 }
 
 function drawNameInsideBar(
@@ -1207,35 +1779,82 @@ function drawNameInsideBar(
   barW: number,
   barH: number,
   y: number,
-  color = '#FFFFFF'
+  color = '#FFFFFF',
+  _allowOverflowIfTruncated = false,
+  nameScale = 1
 ) {
-  const fontPx = Math.max(6, Math.round(barH * 0.85 * 0.9)); // 血条内名字小 10%
-  const text = fitNameplateLabel(ctx, label, barW - 4, fontPx);
+  const fontPx = Math.max(3.6, Math.min(barH - 1.0, barH * 0.78 * nameScale));
+  const availW = Math.max(1, barW - 3);
+  ctx.font = `bold ${fontPx}px sans-serif`;
+  const text = ctx.measureText(label).width <= availW ? label : fitNameplateLabel(ctx, label, availW, fontPx);
   ctx.fillStyle = color;
   ctx.font = `bold ${fontPx}px sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.lineWidth = Math.max(2, fontPx * 0.22);
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+  ctx.lineWidth = Math.max(1.2, fontPx * 0.24);
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.88)';
   ctx.strokeText(text, 0, y + barH / 2);
   ctx.fillText(text, 0, y + barH / 2);
   ctx.textBaseline = 'alphabetic';
 }
 
-/** Name-only plate above head (same anchor as HP bar). */
-function drawOverheadNameOnly(
+function resolveUnitPlateLayout(
+  u: Unit,
+  charScale: number,
+  pixelScale = 1,
+  hasName = false,
+  compact = false
+): { barW: number; barH: number; y: number } {
+  const bodyMult = u.isPet ? 0.78 : u.isPlayer ? 1.05 : 0.96;
+  const footShiftY = resolveClassFootCenterOffsetY({ isPet: u.isPet, isPlayer: u.isPlayer, pixelScale });
+  const spriteTopY = ((u.isPet ? -28 : -34) * bodyMult * pixelScale - footShiftY) * charScale;
+  const minW = compact ? 10 : 22;
+  const minWName = compact ? 14 : 28;
+  const minH = compact ? 1.8 : 2.8;
+  const minHName = compact ? 3.0 : 5.6;
+  const barW = u.isPet
+    ? hasName
+      ? Math.max(compact ? 12 : 22, 62 * charScale)
+      : Math.max(compact ? 9 : 16, 44 * charScale)
+    : hasName
+      ? Math.max(minWName, 86 * charScale)
+      : Math.max(minW, 68 * charScale);
+  const barH = u.isPet
+    ? hasName
+      ? Math.max(compact ? 2.6 : 4.6, 9.5 * charScale)
+      : Math.max(compact ? 1.6 : 2.4, 4.5 * charScale)
+    : hasName
+      ? Math.max(minHName, 12.2 * charScale)
+      : Math.max(minH, 6.2 * charScale);
+  const gap = Math.max(compact ? 1.2 : 2.2, 5.0 * charScale);
+  const y = spriteTopY - gap - barH;
+  return { barW, barH, y };
+}
+
+/** Name-only overhead anchored identically to drawUnitHpBar. */
+function drawUnitOverheadName(
   ctx: CanvasRenderingContext2D,
+  u: Unit,
   pos: { x: number; y: number },
-  label: string,
-  opts?: { scale?: number; color?: string; barW?: number; barH?: number; y?: number }
+  opts?: { charScale?: number; pixelScale?: number; color?: string; compact?: boolean }
 ) {
-  const scale = opts?.scale ?? 1;
-  const barW = (opts?.barW ?? 48) * scale;
-  const barH = (opts?.barH ?? 10) * scale;
-  const y = (opts?.y ?? -34) * scale;
+  if (!((u.isAlive ?? u.alive) && u.hp > 0)) return;
+  const charScale = opts?.charScale ?? getSceneCharacterScale('battle');
+  const pixelScale = opts?.pixelScale ?? 1;
+  const { barH, y } = resolveUnitPlateLayout(u, charScale, pixelScale, true, opts?.compact);
+  const fontPx = Math.max(opts?.compact ? 2.6 : 3.8, barH * 0.78);
+  const label = u.isPlayer ? `★ ${u.name}` : u.name;
   ctx.save();
   ctx.translate(pos.x, pos.y);
-  drawNameInsideBar(ctx, label, barW, barH, y, opts?.color ?? '#FFFFFF');
+  ctx.fillStyle = opts?.color ?? (u.isPet ? '#BAE6FD' : '#FFFFFF');
+  ctx.font = `bold ${fontPx}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = Math.max(opts?.compact ? 0.8 : 1.2, fontPx * 0.24);
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.88)';
+  ctx.strokeText(label, 0, y + barH / 2);
+  ctx.fillText(label, 0, y + barH / 2);
+  ctx.textBaseline = 'alphabetic';
   ctx.restore();
 }
 
@@ -1244,30 +1863,29 @@ function drawUnitHpBar(
   ctx: CanvasRenderingContext2D,
   u: Unit,
   pos: { x: number; y: number },
-  opts?: { scale?: number; name?: string | null }
+  opts?: { charScale?: number; pixelScale?: number; name?: string | null; compact?: boolean }
 ) {
   if (!((u.isAlive ?? u.alive) && u.hp > 0)) return;
-  const scale = opts?.scale ?? 1;
+  const charScale = opts?.charScale ?? getSceneCharacterScale('battle');
+  const pixelScale = opts?.pixelScale ?? 1;
   const classColor = CLASS_COLORS[u.classId as any] || '#888';
   const hpPct = Math.max(0, Math.min(1, u.hp / Math.max(1, u.maxHp)));
   const hasName = !!(opts?.name && opts.name.trim());
-  const barW = (u.isPet ? (hasName ? 36 : 24) : hasName ? 52 : 32) * scale;
-  const barH = (u.isPet ? (hasName ? 8 : 3) : hasName ? 10 : 4) * scale;
-  const y = (u.isPet ? -22 : -34) * scale;
+  const { barW, barH, y } = resolveUnitPlateLayout(u, charScale, pixelScale, hasName, opts?.compact);
   ctx.save();
   ctx.translate(pos.x, pos.y);
   ctx.fillStyle = 'rgba(0, 0, 0, 0.75)';
-  ctx.fillRect(-barW / 2 - 1, y - 1, barW + 2, barH + 2);
+  ctx.fillRect(-barW / 2 - 0.8, y - 0.8, barW + 1.6, barH + 1.6);
   ctx.fillStyle = '#1a1a1a';
   ctx.fillRect(-barW / 2, y, barW, barH);
   ctx.fillStyle = classColor;
   ctx.fillRect(-barW / 2, y, barW * hpPct, barH);
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 0.75;
   ctx.strokeRect(-barW / 2, y, barW, barH);
   if (hasName) {
     const label = u.isPlayer ? `★ ${opts!.name}` : opts!.name!;
-    drawNameInsideBar(ctx, label, barW, barH, y);
+    drawNameInsideBar(ctx, label, barW, barH, y, '#FFFFFF', !!u.isPlayer, 0.96);
   }
   ctx.restore();
 }
@@ -1277,16 +1895,20 @@ function drawBossHpBar(
   ctx: CanvasRenderingContext2D,
   boss: Unit,
   pos: { x: number; y: number },
-  opts?: { name?: string | null }
+  opts?: { name?: string | null; modelScale?: number }
 ) {
   if (!((boss.isAlive ?? boss.alive) && boss.hp > 0)) return;
+  const modelScale = opts?.modelScale ?? getSceneBossScale('battle');
+  const hpScale = 0.65 * Math.max(0.85, Math.min(1.35, modelScale / 0.627));
+  const bossSpriteTopY = (-52 - resolveBossFootCenterOffsetY(1.05)) * modelScale;
   const hpPct = Math.max(0, Math.min(1, boss.hp / Math.max(1, boss.maxHp)));
   const hasName = !!(opts?.name && opts.name.trim());
   const barW = hasName ? 110 : 88;
-  const barH = hasName ? 12 : 7;
-  const y = -84;
+  const barH = hasName ? 13 : 7;
+  const y = (bossSpriteTopY - 14) / hpScale - barH;
   ctx.save();
   ctx.translate(pos.x, pos.y);
+  ctx.scale(hpScale, hpScale);
   ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
   ctx.fillRect(-barW / 2 - 1.5, y - 1.5, barW + 3, barH + 3);
   ctx.fillStyle = '#2a0000';
@@ -1311,36 +1933,338 @@ function drawEnemyAddModel(
   pos: { x: number; y: number },
   isSelected: boolean,
   tickCount: number,
-  opts?: { showName?: boolean }
+  opts?: { showName?: boolean; scale?: number }
 ) {
+  const bodyScale = resolveMonsterBodyScale(add.summonSpellId || add.id || '', add.name);
+  const monsterScale = (opts?.scale ?? getSceneMonsterScale('battle')) * bodyScale;
+  const addSpriteScale = 0.92 * monsterScale;
+  const addSpriteOffsetY = -28 * addSpriteScale;
   ctx.save();
   ctx.translate(pos.x, pos.y);
+  if (monsterScale !== 1) ctx.scale(monsterScale, monsterScale);
 
-  // Ground shadow
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-  ctx.beginPath();
-  ctx.ellipse(0, 2, 13, 6, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (isSelected) {
-    ctx.strokeStyle = '#EF4444';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(0, 2, 17, 9, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  }
+  // Ground shadow & selection ring centered strictly at add foot middle (pos)
+  drawUnitGroundAnchor(ctx, {
+    shadowRx: 15,
+    shadowRy: 6.5,
+    shadowAlpha: 0.45,
+    ringRx: 18,
+    ringRy: 8.5,
+    isSelected,
+    isEnemy: true,
+    tickCount,
+  });
 
   const sid = add.summonSpellId || '';
   const uid = add.id || '';
   const uname = add.name || '';
   const sway = Math.sin(tickCount * 0.14 + pos.x * 0.05) * 2.5;
+  const sfkAddId: SfkAddId | null =
+    sid.includes('summon_worgen') || uid.includes('summon_worgen') || uname.includes('狼人之灵')
+      ? 'summon_worgen'
+      : sid.includes('wailing_guardsman') || uid.includes('wailing_guardsman') || uname.includes('哀嚎卫兵')
+        ? 'wailing_guardsman'
+        : sid.includes('tormented_officer') || uid.includes('tormented_officer') || uname.includes('痛苦军官')
+          ? 'tormented_officer'
+          : sid.includes('bloodthirsty_ghoul') || uid.includes('bloodthirsty_ghoul') || uname.includes('嗜血食尸鬼')
+            ? 'bloodthirsty_ghoul'
+            : null;
 
-  // 约萨希血滴：按颜色绘制对应软泥怪（红/绿/黄/蓝/紫/黑）
-  const bloodColorMatch =
+  if (sfkAddId) {
+    ctx.restore();
+    const targetRef = add.position || { x: pos.x + 1, y: pos.y };
+    const addRad =
+      typeof (add as { facingRad?: number }).facingRad === 'number'
+        ? viewRelativeFacingRad((add as { facingRad?: number }).facingRad!, {
+            mode: 'TOPDOWN',
+            yawRad: 0,
+            pivotX: pos.x,
+            pivotY: pos.y,
+            screenX: pos.x,
+            screenY: pos.y,
+            zoom: 1,
+          })
+        : Math.atan2(targetRef.y - pos.y, targetRef.x - pos.x);
+    renderSfkAddPixel(ctx, pos.x, pos.y + addSpriteOffsetY, {
+      addId: sfkAddId,
+      rad: addRad,
+      timeMs: spriteAnimTimeMsRef.current,
+      scale: addSpriteScale,
+    });
+    if (opts?.showName) {
+      ctx.save();
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(0,0,0,0.75)';
+      ctx.fillText(add.name, pos.x + 1, pos.y - 41);
+      ctx.fillStyle = '#FCA5A5';
+      ctx.fillText(add.name, pos.x, pos.y - 42);
+      ctx.restore();
+    }
+    return;
+  }
+
+  const dmAddId: DmAddId | null =
+    sid.includes('oaf') || uid.includes('oaf') || uname.includes('笨拙木虱')
+      ? 'oaf'
+      : sid.includes('molten_slag') || uid.includes('molten_slag') || uname.includes('熔渣')
+        ? 'molten_slag'
+        : sid.includes('vapor') || uid.includes('vapor') || uname.includes('蒸汽')
+          ? 'vapor'
+          : sid.includes('nightmare_worgen') || uid.includes('nightmare_worgen') || uname.includes('狂怒狼人')
+            ? 'nightmare_worgen'
+            : null;
+
+  if (dmAddId) {
+    ctx.restore();
+    const targetRef = add.position || { x: pos.x + 1, y: pos.y };
+    const addRad =
+      typeof (add as { facingRad?: number }).facingRad === 'number'
+        ? viewRelativeFacingRad((add as { facingRad?: number }).facingRad!, {
+            mode: 'TOPDOWN',
+            yawRad: 0,
+            pivotX: pos.x,
+            pivotY: pos.y,
+            screenX: pos.x,
+            screenY: pos.y,
+            zoom: 1,
+          })
+        : Math.atan2(targetRef.y - pos.y, targetRef.x - pos.x);
+    renderDmAddPixel(ctx, pos.x, pos.y + addSpriteOffsetY, {
+      addId: dmAddId,
+      rad: addRad,
+      timeMs: spriteAnimTimeMsRef.current,
+      scale: addSpriteScale,
+    });
+    if (opts?.showName) {
+      ctx.save();
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(0,0,0,0.75)';
+      ctx.fillText(add.name, pos.x + 1, pos.y - 41);
+      ctx.fillStyle = '#FCA5A5';
+      ctx.fillText(add.name, pos.x, pos.y - 42);
+      ctx.restore();
+    }
+    return;
+  }
+
+  if (
+    sid.includes('rifleman') ||
+    uid.includes('rifleman') ||
+    uname.includes('火枪手')
+  ) {
+    ctx.restore();
+    const targetRef = add.position || { x: pos.x + 1, y: pos.y };
+    const addRad =
+      typeof (add as { facingRad?: number }).facingRad === 'number'
+        ? viewRelativeFacingRad((add as { facingRad?: number }).facingRad!, {
+            mode: 'TOPDOWN',
+            yawRad: 0,
+            pivotX: pos.x,
+            pivotY: pos.y,
+            screenX: pos.x,
+            screenY: pos.y,
+            zoom: 1,
+          })
+        : Math.atan2(targetRef.y - pos.y, targetRef.x - pos.x);
+    renderSmAddPixel(ctx, pos.x, pos.y + addSpriteOffsetY, {
+      addId: 'SCARLET_FOOTMAN',
+      rad: addRad,
+      timeMs: spriteAnimTimeMsRef.current,
+      scale: addSpriteScale,
+    });
+    if (opts?.showName) {
+      ctx.save();
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(0,0,0,0.75)';
+      ctx.fillText(add.name, pos.x + 1, pos.y - 41);
+      ctx.fillStyle = '#FCA5A5';
+      ctx.fillText(add.name, pos.x, pos.y - 42);
+      ctx.restore();
+    }
+    return;
+  }
+
+  const shAddId: ShAddId | null =
+    sid.includes('undead_add') || uid.includes('undead_add') || uname.includes('屠宰场亡灵') || uname.includes('亡灵')
+      ? 'undead_add'
+      : sid.includes('skeleton') || uid.includes('skeleton') || uname.includes('骷髅')
+        ? 'skeleton'
+        : null;
+
+  if (shAddId) {
+    ctx.restore();
+    const targetRef = add.position || { x: pos.x + 1, y: pos.y };
+    const addRad =
+      typeof (add as { facingRad?: number }).facingRad === 'number'
+        ? viewRelativeFacingRad((add as { facingRad?: number }).facingRad!, {
+            mode: 'TOPDOWN',
+            yawRad: 0,
+            pivotX: pos.x,
+            pivotY: pos.y,
+            screenX: pos.x,
+            screenY: pos.y,
+            zoom: 1,
+          })
+        : Math.atan2(targetRef.y - pos.y, targetRef.x - pos.x);
+    renderShAddPixel(ctx, pos.x, pos.y + addSpriteOffsetY, {
+      addId: shAddId,
+      rad: addRad,
+      timeMs: spriteAnimTimeMsRef.current,
+      scale: addSpriteScale,
+    });
+    if (opts?.showName) {
+      ctx.save();
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(0,0,0,0.75)';
+      ctx.fillText(add.name, pos.x + 1, pos.y - 41);
+      ctx.fillStyle = '#FCA5A5';
+      ctx.fillText(add.name, pos.x, pos.y - 42);
+      ctx.restore();
+    }
+    return;
+  }
+
+  const zgAddId: ZgAddId | null =
+    sid.includes('ohgan') || uid.includes('ohgan') || uname.includes('奥根')
+      ? 'ohgan'
+      : sid.includes('bloodvenom') || uid.includes('bloodvenom') || uname.includes('血毒触须')
+        ? 'bloodvenom'
+        : sid.includes('panther') || uid.includes('panther') || uname.includes('神殿豹')
+          ? 'panther'
+          : sid.includes('zanzili') || uid.includes('zanzili') || uname.includes('僵尸')
+            ? 'zanzili_zombie'
+            : sid.includes('spirit') || uid.includes('spirit') || uname.includes('之魂') || uname.includes('灵魂')
+              ? 'spirit'
+              : sid.includes('berserker') || uid.includes('berserker') || uname.includes('狂战士')
+                ? 'TROLL_BERSERKER'
+                : null;
+
+  if (zgAddId) {
+    ctx.restore();
+    const targetRef = add.position || { x: pos.x + 1, y: pos.y };
+    const addRad =
+      typeof (add as { facingRad?: number }).facingRad === 'number'
+        ? viewRelativeFacingRad((add as { facingRad?: number }).facingRad!, {
+            mode: 'TOPDOWN',
+            yawRad: 0,
+            pivotX: pos.x,
+            pivotY: pos.y,
+            screenX: pos.x,
+            screenY: pos.y,
+            zoom: 1,
+          })
+        : Math.atan2(targetRef.y - pos.y, targetRef.x - pos.x);
+    renderZgAddPixel(ctx, pos.x, pos.y + addSpriteOffsetY, {
+      addId: zgAddId,
+      rad: addRad,
+      timeMs: spriteAnimTimeMsRef.current,
+      scale: addSpriteScale,
+    });
+    if (opts?.showName) {
+      ctx.save();
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(0,0,0,0.75)';
+      ctx.fillText(add.name, pos.x + 1, pos.y - 41);
+      ctx.fillStyle = '#FCA5A5';
+      ctx.fillText(add.name, pos.x, pos.y - 42);
+      ctx.restore();
+    }
+    return;
+  }
+
+  if (sid.includes('whitemane') || uid.includes('whitemane') || uname.includes('怀特迈恩')) {
+    ctx.restore();
+    const targetRef = add.position || { x: pos.x + 1, y: pos.y };
+    const addRad =
+      typeof (add as { facingRad?: number }).facingRad === 'number'
+        ? viewRelativeFacingRad((add as { facingRad?: number }).facingRad!, {
+            mode: 'TOPDOWN',
+            yawRad: 0,
+            pivotX: pos.x,
+            pivotY: pos.y,
+            screenX: pos.x,
+            screenY: pos.y,
+            zoom: 1,
+          })
+        : Math.atan2(targetRef.y - pos.y, targetRef.x - pos.x);
+    renderSmBossPixel(ctx, pos.x, pos.y - 12, {
+      bossId: 'whitemane',
+      rad: addRad,
+      action: 'idle',
+      timeMs: spriteAnimTimeMsRef.current,
+      scale: 0.72 * monsterScale,
+    });
+    if (opts?.showName) {
+      ctx.save();
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(0,0,0,0.75)';
+      ctx.fillText(add.name, pos.x + 1, pos.y - 41);
+      ctx.fillStyle = '#FCA5A5';
+      ctx.fillText(add.name, pos.x, pos.y - 42);
+      ctx.restore();
+    }
+    return;
+  }
+
+  const smAddId: SmAddId | null =
+    sid.includes('hunting_hound') || uid.includes('hunting_hound') || uname.includes('猎犬')
+      ? 'hunting_hound'
+      : sid.includes('scarlet_trainee') || uid.includes('scarlet_trainee') || uname.includes('见习') || uname.includes('学徒')
+        ? 'scarlet_trainee'
+        : sid.includes('SCARLET_FOOTMAN') || uname.includes('步兵')
+          ? 'SCARLET_FOOTMAN'
+          : sid.includes('SCARLET_ACOLYTE') || uname.includes('侍僧')
+            ? 'SCARLET_ACOLYTE'
+            : sid.includes('SCARLET_CENTURION') || uname.includes('百夫长')
+              ? 'SCARLET_CENTURION'
+              : sid.includes('SCARLET_TRACKER') || uname.includes('追踪者')
+                ? 'SCARLET_TRACKER'
+                : null;
+
+  if (smAddId) {
+    ctx.restore();
+    const targetRef = add.position || { x: pos.x + 1, y: pos.y };
+    const addRad =
+      typeof (add as { facingRad?: number }).facingRad === 'number'
+        ? viewRelativeFacingRad((add as { facingRad?: number }).facingRad!, {
+            mode: 'TOPDOWN',
+            yawRad: 0,
+            pivotX: pos.x,
+            pivotY: pos.y,
+            screenX: pos.x,
+            screenY: pos.y,
+            zoom: 1,
+          })
+        : Math.atan2(targetRef.y - pos.y, targetRef.x - pos.x);
+    renderSmAddPixel(ctx, pos.x, pos.y + addSpriteOffsetY, {
+      addId: smAddId,
+      rad: addRad,
+      timeMs: spriteAnimTimeMsRef.current,
+      scale: addSpriteScale,
+    });
+    if (opts?.showName) {
+      ctx.save();
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(0,0,0,0.75)';
+      ctx.fillText(add.name, pos.x + 1, pos.y - 41);
+      ctx.fillStyle = '#FCA5A5';
+      ctx.fillText(add.name, pos.x, pos.y - 42);
+      ctx.restore();
+    }
+    return;
+  }
+  const bloodColorMatch: YorsahjBloodColor | null =
     sid.startsWith('yorsahj_blood_')
-      ? sid.slice('yorsahj_blood_'.length)
+      ? (sid.slice('yorsahj_blood_'.length) as YorsahjBloodColor)
       : uid.startsWith('blood_')
-        ? uid.split('_')[1]
+        ? (uid.split('_')[1] as YorsahjBloodColor)
         : uname.includes('血红')
           ? 'red'
           : uname.includes('酸绿')
@@ -1356,53 +2280,181 @@ function drawEnemyAddModel(
                     : null;
 
   if (bloodColorMatch) {
-    const BLOOD_PALETTE: Record<string, { fill: string; stroke: string; glow: string }> = {
-      red: { fill: '#EF4444', stroke: '#FECACA', glow: '#FCA5A5' },
-      green: { fill: '#22C55E', stroke: '#BBF7D0', glow: '#86EFAC' },
-      yellow: { fill: '#EAB308', stroke: '#FEF08A', glow: '#FDE047' },
-      blue: { fill: '#3B82F6', stroke: '#BFDBFE', glow: '#93C5FD' },
-      purple: { fill: '#A855F7', stroke: '#E9D5FF', glow: '#D8B4FE' },
-      black: { fill: '#18181B', stroke: '#94A3B8', glow: '#475569' },
-    };
-    const pal = BLOOD_PALETTE[bloodColorMatch] || BLOOD_PALETTE.red;
-    const squish = Math.sin(tickCount * 0.18 + pos.x * 0.05) * 1.5;
-    // Slime body
-    ctx.fillStyle = pal.fill;
-    ctx.beginPath();
-    ctx.moveTo(-12 - squish * 0.5, 2);
-    ctx.quadraticCurveTo(-11, -15 + squish, 0, -17 + squish);
-    ctx.quadraticCurveTo(11, -15 + squish, 12 + squish * 0.5, 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = pal.stroke;
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-    // Highlight / bubble
-    ctx.fillStyle = pal.glow;
-    ctx.beginPath();
-    ctx.arc(-3, -9 + squish * 0.5, 2.8, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.restore();
+    const targetRef = add.position || { x: pos.x + 1, y: pos.y };
+    const addRad =
+      typeof (add as { facingRad?: number }).facingRad === 'number'
+        ? viewRelativeFacingRad((add as { facingRad?: number }).facingRad!, {
+            mode: 'TOPDOWN',
+            yawRad: 0,
+            pivotX: pos.x,
+            pivotY: pos.y,
+            screenX: pos.x,
+            screenY: pos.y,
+            zoom: 1,
+          })
+        : Math.atan2(targetRef.y - pos.y, targetRef.x - pos.x);
+    renderDsAddPixel(ctx, pos.x, pos.y + addSpriteOffsetY, {
+      addId: 'yorsahj_blood',
+      rad: addRad,
+      timeMs: spriteAnimTimeMsRef.current,
+      scale: addSpriteScale,
+      bloodColor: bloodColorMatch,
+    });
+    if (opts?.showName) {
+      ctx.save();
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(0,0,0,0.75)';
+      ctx.fillText(add.name, pos.x + 1, pos.y - 41);
+      ctx.fillStyle = '#FCA5A5';
+      ctx.fillText(add.name, pos.x, pos.y - 42);
+      ctx.restore();
+    }
+    return;
+  }
+
+  const dsExtraAddId: DsAddId | null =
+    sid.includes('ice_tomb') || uid.includes('ice_tomb') || uname.includes('冰霜之墓')
+      ? 'ice_tomb'
+      : sid.includes('conduit_crystal') || uid.includes('conduit_crystal') || uname.includes('传导水晶')
+        ? 'conduit_crystal'
+        : sid.includes('skyfire_drake') || uid.includes('drake') || uname.includes('暮光龙')
+          ? 'LAVA_DRAKE'
+          : sid.includes('skyfire_assault') || uid.includes('assault') || uname.includes('龙喉强袭')
+            ? 'TWILIGHT_DRAKONID'
+            : sid.includes('corruption_tentacle') ||
+                uid.includes('corruption_tentacle') ||
+                sid.includes('spine_corruption') ||
+                sid.includes('void_tentacle') ||
+                uid.includes('void_tentacle') ||
+                uname.includes('腐蚀') ||
+                uname.includes('虚空触须')
+              ? 'corruption_tentacle'
+              : sid.includes('hideous_amalgamation') ||
+                  uid.includes('hideous_amalgamation') ||
+                  uid.includes('amalgamation') ||
+                  uname.includes('融合怪')
+                ? 'hideous_amalgamation'
+                : sid.includes('elementium_tentacle') ||
+                    uid.includes('elementium_tentacle') ||
+                    sid.includes('madness_limb') ||
+                    uname.includes('四肢触角') ||
+                    uname.includes('肢体')
+                  ? 'elementium_tentacle'
+                  : sid.includes('elementium_arrow') ||
+                      uid.includes('elementium_arrow') ||
+                      sid.includes('elementium_bolt') ||
+                      uid.includes('elementium_bolt') ||
+                      uname.includes('源质箭')
+                    ? 'elementium_arrow'
+                    : null;
+
+  if (dsExtraAddId) {
+    ctx.restore();
+    const targetRef = add.position || { x: pos.x + 1, y: pos.y };
+    const addRad =
+      typeof (add as { facingRad?: number }).facingRad === 'number'
+        ? viewRelativeFacingRad((add as { facingRad?: number }).facingRad!, {
+            mode: 'TOPDOWN',
+            yawRad: 0,
+            pivotX: pos.x,
+            pivotY: pos.y,
+            screenX: pos.x,
+            screenY: pos.y,
+            zoom: 1,
+          })
+        : Math.atan2(targetRef.y - pos.y, targetRef.x - pos.x);
+    renderDsAddPixel(ctx, pos.x, pos.y + addSpriteOffsetY, {
+      addId: dsExtraAddId,
+      rad: addRad,
+      timeMs: spriteAnimTimeMsRef.current,
+      scale: addSpriteScale,
+    });
+    if (opts?.showName) {
+      ctx.save();
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(0,0,0,0.75)';
+      ctx.fillText(add.name, pos.x + 1, pos.y - 41);
+      ctx.fillStyle = '#FCA5A5';
+      ctx.fillText(add.name, pos.x, pos.y - 42);
+      ctx.restore();
+    }
+    return;
   } else if (
     sid.includes('bloodvenom') ||
+    uname.includes('血毒触须') ||
     sid.includes('tentacle') ||
     sid.includes('limb') ||
     sid.includes('corruption')
   ) {
-    // 触须类：紫红扭曲触须 + 毒光核心
-    ctx.fillStyle = sid.includes('bloodvenom') ? '#6B21A8' : '#7F1D1D';
+    if (sid.includes('bloodvenom') || uname.includes('血毒触须')) {
+      ctx.restore();
+      const targetRef = add.position || { x: pos.x + 1, y: pos.y };
+      const addRad =
+        typeof (add as { facingRad?: number }).facingRad === 'number'
+          ? viewRelativeFacingRad((add as { facingRad?: number }).facingRad!, {
+              mode: 'TOPDOWN',
+              yawRad: 0,
+              pivotX: pos.x,
+              pivotY: pos.y,
+              screenX: pos.x,
+              screenY: pos.y,
+              zoom: 1,
+            })
+          : Math.atan2(targetRef.y - pos.y, targetRef.x - pos.x);
+      renderZgAddPixel(ctx, pos.x, pos.y + addSpriteOffsetY, {
+        addId: 'bloodvenom',
+        rad: addRad,
+        timeMs: spriteAnimTimeMsRef.current,
+        scale: addSpriteScale,
+      });
+      if (opts?.showName) {
+        ctx.save();
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(0,0,0,0.75)';
+        ctx.fillText(add.name, pos.x + 1, pos.y - 41);
+        ctx.fillStyle = '#FCA5A5';
+        ctx.fillText(add.name, pos.x, pos.y - 42);
+        ctx.restore();
+      }
+      return;
+    }
+    // 其他触须类：紫红扭曲触须 + 毒光核心
+    ctx.fillStyle = '#7F1D1D';
     ctx.beginPath();
     ctx.moveTo(-7, 0);
     ctx.quadraticCurveTo(-5 + sway, -14, sway * 1.4, -24);
     ctx.quadraticCurveTo(6 + sway, -14, 7, 0);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = sid.includes('bloodvenom') ? '#A3E635' : '#F87171';
+    ctx.strokeStyle = '#F87171';
     ctx.lineWidth = 1.2;
     ctx.stroke();
-    ctx.fillStyle = sid.includes('bloodvenom') ? '#BEF264' : '#FCA5A5';
+    ctx.fillStyle = '#FCA5A5';
     ctx.beginPath();
     ctx.arc(sway * 0.8, -14, 2.5, 0, Math.PI * 2);
     ctx.fill();
+  } else if (
+    sid.includes('brittle_barrier') ||
+    uid.includes('barrier') ||
+    uname.includes('脆弱屏障')
+  ) {
+    ctx.restore();
+    renderZgPropPixel(ctx, pos.x, pos.y - 8, 'zg_brittle_barrier', spriteAnimTimeMsRef.current, 0.92 * monsterScale);
+    if (opts?.showName) {
+      ctx.save();
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(0,0,0,0.75)';
+      ctx.fillText(add.name, pos.x + 1, pos.y - 41);
+      ctx.fillStyle = '#FCA5A5';
+      ctx.fillText(add.name, pos.x, pos.y - 42);
+      ctx.restore();
+    }
+    return;
   } else if (sid.includes('barrier') || sid.includes('crystal') || sid.includes('ice_tomb')) {
     // 水晶/屏障类
     ctx.fillStyle = sid.includes('ice') ? '#38BDF8' : '#A855F7';
@@ -1443,29 +2495,99 @@ function drawEnemyAddModel(
   ctx.restore();
 }
 
-/** Compact red HP plate for summoned adds; optional name inside. */
-function drawEnemyAddHpBar(
+function resolveAddPlateLayout(
+  add: Unit,
+  battleMonsterScale: number,
+  hasName = false
+): { barW: number; barH: number; y: number } {
+  const bodyScale = resolveMonsterBodyScale(add.summonSpellId || add.id || '', add.name);
+  const effectiveScale = battleMonsterScale * bodyScale;
+  const spriteTopY = -12 - 32.2 * effectiveScale;
+  const sizeMult = Math.max(0.78, Math.min(1.16, 0.78 + (bodyScale - 0.78) * 0.6));
+  const barW = (hasName ? 44 : 32) * sizeMult;
+  const barH = (hasName ? 6.6 : 3.6) * sizeMult;
+  const y = spriteTopY - 3 - barH;
+  return { barW, barH, y };
+}
+
+/** Name-only overhead anchored identically to drawEnemyAddHpBar. */
+function drawEnemyAddOverheadName(
   ctx: CanvasRenderingContext2D,
   add: Unit,
   pos: { x: number; y: number },
-  opts?: { name?: string | null }
+  opts?: { battleMonsterScale?: number }
 ) {
   if (!((add.isAlive ?? add.alive) && add.hp > 0)) return;
-  const hpPct = Math.max(0, Math.min(1, add.hp / Math.max(1, add.maxHp)));
-  const hasName = !!(opts?.name && opts.name.trim());
-  const barW = hasName ? 68 : 48;
-  const barH = hasName ? 10 : 5;
-  const y = -36;
+  const battleMonsterScale = opts?.battleMonsterScale ?? getSceneMonsterScale('battle');
+  const { barH, y } = resolveAddPlateLayout(add, battleMonsterScale, true);
+  const fontPx = Math.max(4.5, barH * 0.8);
+  ctx.save();
+  ctx.translate(pos.x, pos.y);
+  ctx.font = `bold ${fontPx}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = Math.max(1.4, fontPx * 0.24);
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+  ctx.strokeText(add.name, 0, y + barH / 2);
+  ctx.fillStyle = '#FCA5A5';
+  ctx.fillText(add.name, 0, y + barH / 2);
+  ctx.textBaseline = 'alphabetic';
+  ctx.restore();
+}
+
+/** Compact red HP plate for hit maze trash mobs — matches Boss Room drawEnemyAddHpBar proportions. */
+function drawMazeTrashHpBar(
+  ctx: CanvasRenderingContext2D,
+  mob: TrashMob,
+  pos: { x: number; y: number },
+  mazeMonsterScale: number
+) {
+  if (mob.isDead || mob.isTombstone || mob.hp <= 0 || mob.hp >= mob.maxHp) return;
+  const bodyScale = resolveMonsterBodyScale(String(mob.mobModel || ''), mob.name);
+  const effectiveScale = mazeMonsterScale * bodyScale;
+  const plateScale = mazeMonsterScale / 0.6;
+  const sizeMult = Math.max(0.78, Math.min(1.16, 0.78 + (bodyScale - 0.78) * 0.6));
+  const barW = 32 * sizeMult * plateScale;
+  const barH = 3.6 * sizeMult * plateScale;
+  const spriteTopY = -8 - 32.2 * effectiveScale;
+  const y = spriteTopY - 3 * plateScale - barH;
+  const hpPct = Math.max(0, Math.min(1, mob.visualHp / Math.max(1, mob.maxHp)));
   ctx.save();
   ctx.translate(pos.x, pos.y);
   ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
-  ctx.fillRect(-barW / 2 - 1, y - 1, barW + 2, barH + 2);
+  ctx.fillRect(-barW / 2 - 0.5, y - 0.5, barW + 1, barH + 1);
   ctx.fillStyle = '#2a0000';
   ctx.fillRect(-barW / 2, y, barW, barH);
   ctx.fillStyle = '#EF4444';
   ctx.fillRect(-barW / 2, y, barW * hpPct, barH);
   ctx.strokeStyle = '#7F1D1D';
-  ctx.lineWidth = 1;
+  ctx.lineWidth = Math.max(0.4, 0.8 * plateScale);
+  ctx.strokeRect(-barW / 2, y, barW, barH);
+  ctx.restore();
+}
+
+/** Compact red HP plate for summoned adds; optional name inside. */
+function drawEnemyAddHpBar(
+  ctx: CanvasRenderingContext2D,
+  add: Unit,
+  pos: { x: number; y: number },
+  opts?: { name?: string | null; battleMonsterScale?: number }
+) {
+  if (!((add.isAlive ?? add.alive) && add.hp > 0)) return;
+  const battleMonsterScale = opts?.battleMonsterScale ?? getSceneMonsterScale('battle');
+  const hpPct = Math.max(0, Math.min(1, add.hp / Math.max(1, add.maxHp)));
+  const hasName = !!(opts?.name && opts.name.trim());
+  const { barW, barH, y } = resolveAddPlateLayout(add, battleMonsterScale, hasName);
+  ctx.save();
+  ctx.translate(pos.x, pos.y);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+  ctx.fillRect(-barW / 2 - 0.8, y - 0.8, barW + 1.6, barH + 1.6);
+  ctx.fillStyle = '#2a0000';
+  ctx.fillRect(-barW / 2, y, barW, barH);
+  ctx.fillStyle = '#EF4444';
+  ctx.fillRect(-barW / 2, y, barW * hpPct, barH);
+  ctx.strokeStyle = '#7F1D1D';
+  ctx.lineWidth = 0.8;
   ctx.strokeRect(-barW / 2, y, barW, barH);
   if (hasName) {
     drawNameInsideBar(ctx, opts!.name!, barW, barH, y, '#FECACA');
@@ -1601,7 +2723,7 @@ function createDungeonTrashMobs(
       makeTrashMob({
         id: 'ds_mob_3',
         name: '暮光腐化织法者',
-        mobModel: 'TWILIGHT_VOIDWEAVER',
+        mobModel: 'TWILIGHT_DRAKONID',
         packIndex: 2,
         distAlongMaze: p2Dist,
         x: pt2.x - 12,
@@ -1611,7 +2733,7 @@ function createDungeonTrashMobs(
       makeTrashMob({
         id: 'ds_mob_4',
         name: '巨龙之魂毁灭者',
-        mobModel: 'DRAGON_ANNIHILATOR',
+        mobModel: 'LAVA_DRAKE',
         packIndex: 2,
         distAlongMaze: p2Dist + 18,
         x: pt2.x + 20,
@@ -1647,7 +2769,7 @@ function createDungeonTrashMobs(
       id: 'sfk_mob_3',
       name: '影牙暗影导魔师',
       packIndex: 2,
-      mobModel: 'SHADOW_CHANNELER',
+      mobModel: 'WORGEN_PATROL',
       distAlongMaze: p2Dist,
       x: pt2.x - 12,
       y: pt2.y - 10,
@@ -1656,7 +2778,7 @@ function createDungeonTrashMobs(
     makeTrashMob({
       id: 'sfk_mob_4',
       name: '影牙重装盾卫',
-      mobModel: 'SHADOW_SHIELDGUARD',
+      mobModel: 'DARK_WOLF',
       packIndex: 2,
       distAlongMaze: p2Dist + 16,
       x: pt2.x + 18,
@@ -1675,52 +2797,32 @@ function killTrashMobAsTombstone(mob: TrashMob) {
   mob.y = mob.baseY;
 }
 
-/** Shared tombstone icon (maze trash + combat deaths). Base 0.3, +30%→0.39, +20%→0.468. */
+/** Shared pixel tombstone icon (maze trash + combat deaths). Base 0.3, +30%→0.39, +20%→0.468. */
 const TOMBSTONE_DRAW_SCALE = 0.468;
 
 function drawTombstoneIcon(
   ctx: CanvasRenderingContext2D,
   name: string,
-  scale: number = TOMBSTONE_DRAW_SCALE
+  scale: number = TOMBSTONE_DRAW_SCALE,
+  kind: 'ally' | 'mob' = 'ally'
 ) {
   ctx.save();
   ctx.scale(scale, scale);
 
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
-  ctx.beginPath();
-  ctx.ellipse(0, 12, 14, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
+  const propId: CommonPropId = kind === 'mob' ? 'tombstone_mob' : 'tombstone_ally';
+  renderCommonPropPixel(ctx, 0, 14, propId, spriteAnimTimeMsRef.current, 1.32, 'bottom-center');
 
-  ctx.fillStyle = '#4b5563';
-  ctx.beginPath();
-  ctx.moveTo(-10, 8);
-  ctx.lineTo(-10, -10);
-  ctx.quadraticCurveTo(-10, -22, 0, -22);
-  ctx.quadraticCurveTo(10, -22, 10, -10);
-  ctx.lineTo(10, 8);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.strokeStyle = '#1f2937';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
-  ctx.fillStyle = '#6b7280';
-  ctx.fillRect(-7, -6, 14, 10);
-
-  ctx.fillStyle = '#9ca3af';
-  ctx.font = 'bold 10px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('✝', 0, 2);
-
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = 'bold 8px sans-serif';
-  ctx.fillText(name.length > 6 ? `${name.slice(0, 5)}…` : name, 0, 22);
+  if (name) {
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 8px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(name.length > 6 ? `${name.slice(0, 5)}…` : name, 0, 24);
+  }
   ctx.restore();
 }
 
 function drawTrashTombstone(ctx: CanvasRenderingContext2D, mob: TrashMob, showName = true) {
-  drawTombstoneIcon(ctx, showName ? mob.name : '');
+  drawTombstoneIcon(ctx, showName ? mob.name : '', TOMBSTONE_DRAW_SCALE, 'mob');
 }
 
 function drawTrashMob(
@@ -1728,9 +2830,9 @@ function drawTrashMob(
   mob: TrashMob,
   tickCount: number,
   is20Man: boolean,
-  opts?: { scale?: number; showName?: boolean; isSelected?: boolean }
+  opts?: { scale?: number; showName?: boolean; isSelected?: boolean; characterScale?: number }
 ) {
-  const scale = opts?.scale ?? 1;
+  const scale = opts?.characterScale ?? opts?.scale ?? getSceneMonsterScale('maze');
   const showName = opts?.showName ?? true;
   if (mob.isDead && !mob.isTombstone && mob.dissipateAlpha <= 0) return;
   ctx.save();
@@ -1744,24 +2846,148 @@ function drawTrashMob(
     return;
   }
 
-  // 1. Ground Shadow
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-  ctx.beginPath();
-  ctx.ellipse(0, 14, 18, 7, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (opts?.isSelected) {
-    drawUnitSelectionRing(ctx, {
-      y: 14,
-      rx: 20,
-      ry: 8,
-      isEnemy: true,
-      tickCount,
-    });
-  }
+  // 1. Ground Shadow & Selection Ring centered strictly at trash mob foot middle (mob.x, mob.y)
+  const mobFootScale = scale * resolveMonsterBodyScale(String(mob.mobModel || ''), mob.name);
+  drawUnitGroundAnchor(ctx, {
+    shadowRx: 18,
+    shadowRy: 7,
+    shadowAlpha: 0.45,
+    ringRx: 20,
+    ringRy: 8,
+    isSelected: opts?.isSelected,
+    isEnemy: true,
+    tickCount,
+  });
 
   // 2. Pixel Model by mobModel
-  switch (mob.mobModel) {
+  if (
+    mob.mobModel === 'WORGEN_PATROL' ||
+    mob.mobModel === 'DARK_WOLF' ||
+    (mob.mobModel as string) === 'SCARLET_FOOTMAN' ||
+    (mob.mobModel as string) === 'SCARLET_ACOLYTE' ||
+    (mob.mobModel as string) === 'SCARLET_CENTURION' ||
+    (mob.mobModel as string) === 'SCARLET_TRACKER' ||
+    (mob.mobModel as string) === 'hunting_hound' ||
+    (mob.mobModel as string) === 'scarlet_trainee' ||
+    (mob.mobModel as string) === 'DEFIAS_MINER' ||
+    (mob.mobModel as string) === 'GOBLIN_TECH' ||
+    (mob.mobModel as string) === 'TROLL_BERSERKER' ||
+    (mob.mobModel as string) === 'VENOM_WARLOCK' ||
+    (mob.mobModel as string) === 'ohgan' ||
+    (mob.mobModel as string) === 'bloodvenom' ||
+    (mob.mobModel as string) === 'panther' ||
+    (mob.mobModel as string) === 'zanzili_zombie' ||
+    (mob.mobModel as string) === 'spirit' ||
+    (mob.mobModel as string) === 'SCOURGE_ABOM' ||
+    (mob.mobModel as string) === 'GARGOYLE_SENTRY' ||
+    (mob.mobModel as string) === 'ACOLYTE_ZIGGURAT' ||
+    (mob.mobModel as string) === 'undead_add' ||
+    (mob.mobModel as string) === 'skeleton' ||
+    (mob.mobModel as string) === 'TWILIGHT_DRAKONID' ||
+    (mob.mobModel as string) === 'LAVA_DRAKE'
+  ) {
+    ctx.restore();
+    const mobRad =
+      typeof (mob as { facingRad?: number }).facingRad === 'number'
+        ? (mob as { facingRad?: number }).facingRad!
+        : Math.PI / 2;
+    const mobPixelScale = (opts?.characterScale ?? opts?.scale ?? getSceneMonsterScale('maze')) * resolveMonsterBodyScale(String(mob.mobModel || ''), mob.name);
+    const mobSpriteOffsetY = -28 * mobPixelScale;
+    if (mob.mobModel === 'WORGEN_PATROL' || mob.mobModel === 'DARK_WOLF') {
+      renderSfkAddPixel(ctx, mob.x, mob.y + mobSpriteOffsetY, {
+        addId: mob.mobModel,
+        rad: mobRad,
+        timeMs: spriteAnimTimeMsRef.current,
+        scale: mobPixelScale,
+      });
+    } else if (
+      (mob.mobModel as string) === 'SCARLET_FOOTMAN' ||
+      (mob.mobModel as string) === 'SCARLET_ACOLYTE' ||
+      (mob.mobModel as string) === 'SCARLET_CENTURION' ||
+      (mob.mobModel as string) === 'SCARLET_TRACKER' ||
+      (mob.mobModel as string) === 'hunting_hound' ||
+      (mob.mobModel as string) === 'scarlet_trainee'
+    ) {
+      renderSmAddPixel(ctx, mob.x, mob.y + mobSpriteOffsetY, {
+        addId: mob.mobModel as SmAddId,
+        rad: mobRad,
+        timeMs: spriteAnimTimeMsRef.current,
+        scale: mobPixelScale,
+      });
+    } else if (
+      (mob.mobModel as string) === 'DEFIAS_MINER' ||
+      (mob.mobModel as string) === 'GOBLIN_TECH'
+    ) {
+      renderDmAddPixel(ctx, mob.x, mob.y + mobSpriteOffsetY, {
+        addId: mob.mobModel as DmAddId,
+        rad: mobRad,
+        timeMs: spriteAnimTimeMsRef.current,
+        scale: mobPixelScale,
+      });
+    } else if (
+      (mob.mobModel as string) === 'TROLL_BERSERKER' ||
+      (mob.mobModel as string) === 'VENOM_WARLOCK' ||
+      (mob.mobModel as string) === 'ohgan' ||
+      (mob.mobModel as string) === 'bloodvenom' ||
+      (mob.mobModel as string) === 'panther' ||
+      (mob.mobModel as string) === 'zanzili_zombie' ||
+      (mob.mobModel as string) === 'spirit' ||
+      (mob.id || '').startsWith('zulgurub_') ||
+      /毒蜂|巨魔猎头者|神殿守卫|狂战士|剧毒术士|血毒|奥根|神殿豹|僵尸|古拉巴什/i.test(
+        mob.name || ''
+      )
+    ) {
+      const mStr = String(mob.mobModel || '').toLowerCase();
+      const mName = mob.name || '';
+      const resolvedZgAdd: ZgAddId =
+        mStr.includes('ohgan') || mName.includes('奥根')
+          ? 'ohgan'
+          : mStr.includes('venom') ||
+              mStr.includes('bloodvenom') ||
+              mName.includes('剧毒') ||
+              mName.includes('血毒') ||
+              mName.includes('毒蜂')
+            ? 'bloodvenom'
+            : mStr.includes('panther') || mName.includes('豹')
+              ? 'panther'
+              : mStr.includes('zombie') || mName.includes('僵尸')
+                ? 'zanzili_zombie'
+                : mStr.includes('spirit') || mName.includes('之魂') || mName.includes('灵魂')
+                  ? 'spirit'
+                  : 'TROLL_BERSERKER';
+      renderZgAddPixel(ctx, mob.x, mob.y + mobSpriteOffsetY, {
+        addId: resolvedZgAdd,
+        rad: mobRad,
+        timeMs: spriteAnimTimeMsRef.current,
+        scale: mobPixelScale,
+      });
+    } else if (
+      (mob.mobModel as string) === 'SCOURGE_ABOM' ||
+      (mob.mobModel as string) === 'GARGOYLE_SENTRY' ||
+      (mob.mobModel as string) === 'ACOLYTE_ZIGGURAT' ||
+      (mob.mobModel as string) === 'undead_add' ||
+      (mob.mobModel as string) === 'skeleton'
+    ) {
+      renderShAddPixel(ctx, mob.x, mob.y + mobSpriteOffsetY, {
+        addId: mob.mobModel as ShAddId,
+        rad: mobRad,
+        timeMs: spriteAnimTimeMsRef.current,
+        scale: mobPixelScale,
+      });
+    } else {
+      renderDsAddPixel(ctx, mob.x, mob.y + mobSpriteOffsetY, {
+        addId: mob.mobModel as DsAddId,
+        rad: mobRad,
+        timeMs: spriteAnimTimeMsRef.current,
+        scale: mobPixelScale,
+      });
+    }
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, mob.isTombstone ? 1 : mob.dissipateAlpha));
+    ctx.translate(mob.x, mob.y);
+    if (scale !== 1) ctx.scale(scale, scale);
+  } else {
+  switch (mob.mobModel as string) {
     case 'WORGEN_PATROL': {
       ctx.fillStyle = '#261b1b';
       ctx.fillRect(-10, -14, 20, 24);
@@ -1816,48 +3042,6 @@ function drawTrashMob(
       ctx.fillRect(12, -6, 8, 4);
       break;
     }
-    case 'SHADOW_CHANNELER': {
-      ctx.fillStyle = '#3b0764';
-      ctx.fillRect(-9, -12, 18, 24);
-      ctx.fillStyle = '#6b21a8';
-      ctx.fillRect(-7, -10, 14, 20);
-      ctx.fillStyle = '#1e1b4b';
-      ctx.beginPath();
-      ctx.arc(0, -16, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#c084fc';
-      ctx.fillRect(-4, -17, 2.5, 2);
-      ctx.fillRect(2, -17, 2.5, 2);
-      ctx.fillStyle = '#78350f';
-      ctx.fillRect(8, -26, 3, 34);
-      const orbPulse = Math.sin(tickCount * 0.2) * 2;
-      ctx.fillStyle = '#a855f7';
-      ctx.beginPath();
-      ctx.arc(9.5, -28, 5 + orbPulse, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    }
-    case 'SHADOW_SHIELDGUARD': {
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(-11, -14, 22, 26);
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(-9, -12, 18, 12);
-      ctx.fillStyle = '#475569';
-      ctx.beginPath();
-      ctx.arc(0, -18, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ef4444';
-      ctx.fillRect(-4, -18, 8, 2);
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(-16, -10, 8, 24);
-      ctx.fillStyle = '#94a3b8';
-      ctx.fillRect(-15, -4, 6, 12);
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(9, -16, 3, 26);
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillRect(7, -20, 7, 7);
-      break;
-    }
     case 'TWILIGHT_DRAKONID': {
       ctx.fillStyle = '#4c0519';
       ctx.fillRect(-12, -16, 24, 28);
@@ -1906,47 +3090,6 @@ function drawTrashMob(
       ctx.fill();
       ctx.fillStyle = '#f97316';
       ctx.fillRect(-3, -12, 6, 3);
-      break;
-    }
-    case 'TWILIGHT_VOIDWEAVER': {
-      ctx.fillStyle = '#1e1b4b';
-      ctx.fillRect(-10, -14, 20, 26);
-      ctx.fillStyle = '#311042';
-      ctx.fillRect(-8, -11, 16, 16);
-      ctx.fillStyle = '#701a75';
-      for (let t = 0; t < 3; t++) {
-        const sw = Math.sin(tickCount * 0.2 + t) * 3;
-        ctx.fillRect(-8 + t * 6 + sw, 10, 3, 8);
-      }
-      const crystalY = -28 + Math.sin(tickCount * 0.15) * 3;
-      ctx.fillStyle = '#c026d3';
-      ctx.beginPath();
-      ctx.moveTo(0, crystalY - 7);
-      ctx.lineTo(6, crystalY);
-      ctx.lineTo(0, crystalY + 7);
-      ctx.lineTo(-6, crystalY);
-      ctx.closePath();
-      ctx.fill();
-      break;
-    }
-    case 'DRAGON_ANNIHILATOR': {
-      ctx.fillStyle = '#262626';
-      ctx.fillRect(-13, -16, 26, 28);
-      ctx.fillStyle = '#7f1d1d';
-      ctx.fillRect(-10, -13, 20, 14);
-      ctx.fillStyle = '#b91c1c';
-      ctx.fillRect(-18, -16, 6, 12);
-      ctx.fillRect(12, -16, 6, 12);
-      ctx.fillStyle = '#171717';
-      ctx.beginPath();
-      ctx.arc(0, -20, 9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#f97316';
-      ctx.fillRect(-5, -20, 10, 2.5);
-      ctx.fillStyle = '#404040';
-      ctx.fillRect(11, -30, 4, 42);
-      ctx.fillStyle = '#b91c1c';
-      ctx.fillRect(8, -34, 12, 10);
       break;
     }
     case 'DEFIAS_MINER': {
@@ -2091,46 +3234,19 @@ function drawTrashMob(
       ctx.fill();
       break;
     }
+    default:
+      break;
+  }
   }
 
-  // 3. Overhead Health Bar with Smooth Visual Chipping
+  // 3. 迷宫密室小怪血条由上层 withUprightAt 按 Boss 房同比例统一绘制（此处仅平滑更新 visualHp）
   mob.visualHp += (mob.hp - mob.visualHp) * 0.18;
-  const hpPct = Math.max(0, mob.hp / mob.maxHp);
-  const visualPct = Math.max(0, mob.visualHp / mob.maxHp);
-  const barWidth = 46;
-
-  // Background Bar
-  ctx.fillStyle = '#0a0a14';
-  ctx.fillRect(-barWidth / 2, -36, barWidth, 5);
-
-  // Yellow Damage Lag Chip
-  if (visualPct > hpPct) {
-    ctx.fillStyle = '#f59e0b';
-    ctx.fillRect(-barWidth / 2, -36, barWidth * visualPct, 5);
-  }
-
-  // Red Active HP
-  ctx.fillStyle = '#ef4444';
-  ctx.fillRect(-barWidth / 2, -36, barWidth * hpPct, 5);
-
-  // Border
-  ctx.strokeStyle = '#000';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(-barWidth / 2, -36, barWidth, 5);
-
-  // Overhead Name & Level
   if (showName) {
     ctx.fillStyle = is20Man ? '#e879f9' : '#f87171';
     ctx.font = 'bold 9px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(mob.name, 0, -41);
+    ctx.fillText(mob.name, 0, -32);
   }
-
-  // Overhead HP Numbers
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '8px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(`${Math.ceil(mob.hp)}`, 0, -30);
 
   ctx.restore();
 }
@@ -2371,11 +3487,120 @@ function drawMazeCavernVignetteScreen(
 const PLAYER_COMBAT_MOVE_SPEED = 3.0;
 const PLAYER_MAZE_MOVE_SPEED = PLAYER_COMBAT_MOVE_SPEED * MAZE_TRAVERSE_SPEED_SCALE;
 
-/** Canvas view zoom: default 1, clamped to ±50%. */
-const CANVAS_VIEW_ZOOM_DEFAULT = 1;
-const CANVAS_VIEW_ZOOM_MIN = CANVAS_VIEW_ZOOM_DEFAULT * 0.5;
-const CANVAS_VIEW_ZOOM_MAX = CANVAS_VIEW_ZOOM_DEFAULT * 1.5;
-const CANVAS_VIEW_ZOOM_STEP = 0.08;
+/**
+ * 视角默认倍率与 ±50% 浮动上限：
+ * - Boss 战视角：默认 1.8x（711×608 世界视野，兼顾 Boss/坦克/远程/柱体与像素细节），范围 [0.9, 2.7]
+ * - 迷宫视角：默认相对倍率 1.0x（叠加 getMazeBaseZoom 2.25/2.75/1.32），范围 [0.5, 1.5]
+ */
+export interface CameraZoomBounds {
+  readonly defaultZoom: number;
+  readonly minZoom: number;
+  readonly maxZoom: number;
+  readonly step: number;
+}
+
+export const BOSS_ZOOM_BOUNDS: CameraZoomBounds = {
+  defaultZoom: 1.8,
+  minZoom: 1.8 * 0.5, // 0.9 (-50%)
+  maxZoom: 1.8 * 1.5, // 2.7 (+50%)
+  step: 0.09,
+};
+
+export const MAZE_ZOOM_BOUNDS: CameraZoomBounds = {
+  defaultZoom: 1.0,
+  minZoom: 1.0 * 0.5, // 0.5 (-50%)
+  maxZoom: 1.0 * 1.5, // 1.5 (+50%)
+  step: 0.05,
+};
+
+/** 迷宫视角基准倍率（放大迷宫走廊空间，同时按比例补偿小怪/玩家尺寸使屏幕视觉大小不变） */
+const MAZE_BASELINE_ZOOM = 0.8;
+const MAZE_ISO_BASE_ZOOM_5MAN = 2.25;
+const MAZE_ISO_BASE_ZOOM_20MAN = 2.75;
+const MAZE_TOPDOWN_BASE_ZOOM = 1.32;
+
+function getMazeBaseZoom(mode: 'ISO' | 'TOPDOWN', is20ManMode: boolean): number {
+  return mode === 'ISO'
+    ? is20ManMode
+      ? MAZE_ISO_BASE_ZOOM_20MAN
+      : MAZE_ISO_BASE_ZOOM_5MAN
+    : MAZE_TOPDOWN_BASE_ZOOM;
+}
+
+const MAZE_CAMERA_STORAGE_KEY = 'cata_maze_camera_v2';
+const BOSS_CAMERA_STORAGE_KEY = 'cata_boss_camera_v5';
+
+interface SavedCameraState {
+  zoom: number;
+  /** 主动缩放的归一化百分比位置（0 ~ 1，映射到 [bounds.minZoom, bounds.maxZoom]） */
+  zoomRatio?: number;
+  yawRad: number;
+  pitchDeg: number;
+}
+
+function zoomToRatio(zoom: number, bounds: CameraZoomBounds): number {
+  const span = bounds.maxZoom - bounds.minZoom;
+  if (span <= 0) return 0.5;
+  return Math.min(1, Math.max(0, (zoom - bounds.minZoom) / span));
+}
+
+function ratioToZoom(ratio: number, bounds: CameraZoomBounds): number {
+  const clamped = Math.min(1, Math.max(0, ratio));
+  return bounds.minZoom + (bounds.maxZoom - bounds.minZoom) * clamped;
+}
+
+function loadSavedCamera(
+  storageKey: string,
+  bounds: CameraZoomBounds,
+  fallback: SavedCameraState
+): SavedCameraState {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(storageKey) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SavedCameraState>;
+      const hasValidRatio =
+        typeof parsed.zoomRatio === 'number' && Number.isFinite(parsed.zoomRatio);
+      const hasValidZoom =
+        typeof parsed.zoom === 'number' && Number.isFinite(parsed.zoom);
+      if (
+        (hasValidRatio || hasValidZoom) &&
+        typeof parsed.yawRad === 'number' &&
+        Number.isFinite(parsed.yawRad) &&
+        typeof parsed.pitchDeg === 'number' &&
+        Number.isFinite(parsed.pitchDeg)
+      ) {
+        const resolvedZoom = hasValidRatio
+          ? ratioToZoom(parsed.zoomRatio!, bounds)
+          : Math.min(bounds.maxZoom, Math.max(bounds.minZoom, parsed.zoom!));
+        return {
+          zoom: resolvedZoom,
+          zoomRatio: zoomToRatio(resolvedZoom, bounds),
+          yawRad: parsed.yawRad,
+          pitchDeg: Math.min(90, Math.max(20, parsed.pitchDeg)),
+        };
+      }
+    }
+  } catch {}
+  return { ...fallback, zoomRatio: fallback.zoomRatio ?? zoomToRatio(fallback.zoom, bounds) };
+}
+
+function persistCameraState(
+  storageKey: string,
+  bounds: CameraZoomBounds,
+  state: SavedCameraState
+): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(
+        storageKey,
+        JSON.stringify({
+          ...state,
+          zoomRatio: state.zoomRatio ?? zoomToRatio(state.zoom, bounds),
+        })
+      );
+    }
+  } catch {}
+}
 
 // ── Main CombatCanvas Component ───────────────────────────────────────────
 
@@ -2424,10 +3649,52 @@ export const CombatCanvas: React.FC<Props> = ({
   const runPhaseRef = useRef(runPhase);
   runPhaseRef.current = runPhase;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const viewZoomRef = useRef(CANVAS_VIEW_ZOOM_DEFAULT);
-  /** ISO-only local yaw (radians) + pitch deg from horizontal. Never synced. */
-  const viewYawRadRef = useRef(0);
-  const viewPitchDegRef = useRef(ISO_PITCH_DEG_DEFAULT);
+
+  const initialBossCam = loadSavedCamera(BOSS_CAMERA_STORAGE_KEY, BOSS_ZOOM_BOUNDS, {
+    zoom: BOSS_ZOOM_BOUNDS.defaultZoom,
+    zoomRatio: zoomToRatio(BOSS_ZOOM_BOUNDS.defaultZoom, BOSS_ZOOM_BOUNDS),
+    yawRad: 0,
+    pitchDeg: ISO_PITCH_DEG_DEFAULT,
+  });
+  const initialMazeCam = loadSavedCamera(MAZE_CAMERA_STORAGE_KEY, MAZE_ZOOM_BOUNDS, {
+    zoom: MAZE_ZOOM_BOUNDS.defaultZoom,
+    zoomRatio: zoomToRatio(MAZE_ZOOM_BOUNDS.defaultZoom, MAZE_ZOOM_BOUNDS),
+    yawRad: 0,
+    pitchDeg: ISO_PITCH_DEG_DEFAULT,
+  });
+
+  const bossZoomRef = useRef(initialBossCam.zoom);
+  const bossZoomRatioRef = useRef(
+    initialBossCam.zoomRatio ?? zoomToRatio(initialBossCam.zoom, BOSS_ZOOM_BOUNDS)
+  );
+  const bossYawRadRef = useRef(initialBossCam.yawRad);
+  const bossPitchDegRef = useRef(initialBossCam.pitchDeg);
+
+  const mazeZoomRef = useRef(initialMazeCam.zoom);
+  const mazeYawRadRef = useRef(initialMazeCam.yawRad);
+  const mazePitchDegRef = useRef(initialMazeCam.pitchDeg);
+
+  const saveActiveCamera = () => {
+    if (runPhaseRef.current === 'TRAVEL_RECOVERY') {
+      persistCameraState(MAZE_CAMERA_STORAGE_KEY, MAZE_ZOOM_BOUNDS, {
+        zoom: mazeZoomRef.current,
+        zoomRatio: zoomToRatio(mazeZoomRef.current, MAZE_ZOOM_BOUNDS),
+        yawRad: mazeYawRadRef.current,
+        pitchDeg: mazePitchDegRef.current,
+      });
+    } else {
+      persistCameraState(BOSS_CAMERA_STORAGE_KEY, BOSS_ZOOM_BOUNDS, {
+        zoom: bossZoomRef.current,
+        zoomRatio: bossZoomRatioRef.current,
+        yawRad: bossYawRadRef.current,
+        pitchDeg: bossPitchDegRef.current,
+      });
+    }
+  };
+
+  const viewZoomRef = bossZoomRef;
+  const viewYawRadRef = bossYawRadRef;
+  const viewPitchDegRef = bossPitchDegRef;
   const orbitDragRef = useRef<{
     active: boolean;
     startClientX: number;
@@ -2437,15 +3704,58 @@ export const CombatCanvas: React.FC<Props> = ({
     movedPx: number;
   } | null>(null);
 
+  const getPlayerFinalScale = (overrideIs20Man?: boolean): number => {
+    const is20M = overrideIs20Man ?? dungeonTier === '20man';
+    return getSceneCharacterScale('battle', is20M);
+  };
+  const playerFinalScaleRef = useRef<number>(getPlayerFinalScale());
+  playerFinalScaleRef.current = getPlayerFinalScale();
+
   // Dynamic Positions (Centered in the 60% battle rectangle)
   const playerPosRef = useRef<{ x: number; y: number }>({ x: 230, y: 180 });
   const mouseCanvasPosRef = useRef<{ x: number; y: number } | null>(null);
+  const renderedUnitHitRecordsRef = useRef<RenderedUnitHitRecord[]>([]);
+
+  const captureUnitSpriteHit = (unitId: string, depth: number, drawFn: () => void) => {
+    setActiveSpriteDrawCapture((info) => {
+      const m = info.ctx.getTransform();
+      const x1 = m.a * info.dx + m.c * info.dy + m.e;
+      const y1 = m.b * info.dx + m.d * info.dy + m.f;
+      const x2 = m.a * (info.dx + info.dw) + m.c * (info.dy + info.dh) + m.e;
+      const y2 = m.b * (info.dx + info.dw) + m.d * (info.dy + info.dh) + m.f;
+      const screenX = Math.min(x1, x2);
+      const screenY = Math.min(y1, y2);
+      const screenW = Math.abs(x2 - x1);
+      const screenH = Math.abs(y2 - y1);
+      if (screenW > 0 && screenH > 0) {
+        renderedUnitHitRecordsRef.current.push({
+          unitId,
+          depth,
+          screenX,
+          screenY,
+          screenW,
+          screenH,
+          sprite: info.sprite,
+          spriteW: info.spriteW,
+          spriteH: info.spriteH,
+        });
+      }
+    });
+    try {
+      drawFn();
+    } finally {
+      setActiveSpriteDrawCapture(null);
+    }
+  };
 
   // Drop orbit when leaving ISO pref, or while maze locks top-down
   useEffect(() => {
     if (displayPrefs.canvasViewMode !== 'ISO') {
-      viewYawRadRef.current = 0;
-      viewPitchDegRef.current = ISO_PITCH_DEG_DEFAULT;
+      bossYawRadRef.current = 0;
+      bossPitchDegRef.current = ISO_PITCH_DEG_DEFAULT;
+      mazeYawRadRef.current = 0;
+      mazePitchDegRef.current = ISO_PITCH_DEG_DEFAULT;
+      saveActiveCamera();
       orbitDragRef.current = null;
       isMouseChordMovingRef.current = false;
       isRmbHeldRef.current = false;
@@ -2467,16 +3777,26 @@ export const CombatCanvas: React.FC<Props> = ({
     displayPrefsRef.current.canvasViewMode === 'ISO';
 
   const getViewCamera = (width: number, height: number): ViewCamera => {
+    const isMaze = runPhaseRef.current === 'TRAVEL_RECOVERY';
     const mode = isIsoViewAllowed() ? 'ISO' : 'TOPDOWN';
     let screenX = width / 2;
     let screenY = height / 2;
-    let zoom = viewZoomRef.current;
-    if (runPhaseRef.current === 'TRAVEL_RECOVERY') {
+    if (!isMaze) {
+      bossZoomRef.current = ratioToZoom(bossZoomRatioRef.current, BOSS_ZOOM_BOUNDS);
+    }
+    const is20ManCam = dungeonTierRef.current === '20man';
+    let zoom = isMaze ? mazeZoomRef.current : bossZoomRef.current;
+    let mazeCenterX = width / 2;
+    let mazeCenterY = height / 2;
+    if (isMaze) {
+      zoom = zoom * getMazeBaseZoom(mode, is20ManCam);
       const layout = mazeLayoutRef.current;
       if (layout) {
         const { originX, originY, mazeW, mazeH } = getMazeDrawOrigin(layout, width, height);
-        screenX = originX + mazeW / 2;
-        screenY = originY + mazeH / 2;
+        mazeCenterX = originX + mazeW / 2;
+        mazeCenterY = originY + mazeH / 2;
+        screenX = mazeCenterX;
+        screenY = mazeCenterY;
       } else {
         screenX = width / 2;
         screenY = (MAZE_HUD_SAFE_INSETS.top + (height - MAZE_HUD_SAFE_INSETS.bottom)) / 2;
@@ -2493,15 +3813,20 @@ export const CombatCanvas: React.FC<Props> = ({
         zoom,
       };
     }
-    const pivot = playerPosRef.current;
+    const rawPivot = playerPosRef.current;
+    // 迷宫跟随视角下适度向迷宫中心微偏并上抬焦点，减少边缘大块黑空与两侧 HUD 遮挡
+    const pivotX = isMaze ? rawPivot.x * 0.72 + mazeCenterX * 0.28 : rawPivot.x;
+    const pivotY = isMaze ? rawPivot.y * 0.72 + mazeCenterY * 0.28 : rawPivot.y;
+    const camScreenX = isMaze ? width * (is20ManCam ? 0.54 : 0.5) : width / 2;
+    const camScreenY = isMaze ? height * 0.44 : height / 2;
     return {
       mode: 'ISO',
-      yawRad: viewYawRadRef.current,
-      pivotX: pivot.x,
-      pivotY: pivot.y,
-      screenX: width / 2,
-      screenY: height / 2,
-      pitchSin: pitchDegToSin(viewPitchDegRef.current),
+      yawRad: isMaze ? mazeYawRadRef.current : bossYawRadRef.current,
+      pivotX,
+      pivotY,
+      screenX: camScreenX,
+      screenY: camScreenY,
+      pitchSin: pitchDegToSin(isMaze ? mazePitchDegRef.current : bossPitchDegRef.current),
       zoom,
     };
   };
@@ -2616,15 +3941,18 @@ export const CombatCanvas: React.FC<Props> = ({
     seed: number;
     width: number;
     height: number;
+    themeId: string;
     canvas: HTMLCanvasElement;
   } | null>(null);
-  /** Cached wall candle positions per maze seed & canvas dimensions */
+  /** Cached corridor wall candle & decoration placements per maze seed & dungeon */
   const mazeCandleSitesCacheRef = useRef<{
     seed: number;
     width: number;
     height: number;
     is20Man: boolean;
-    sites: Array<{ x: number; y: number }>;
+    dungeonId: string;
+    candles: MazeCandlePlacement[];
+    decors: MazeDecorPlacement[];
   } | null>(null);
 
   // Live props for the RAF loop — travelRemainingMs was previously closed over stale
@@ -2634,6 +3962,7 @@ export const CombatCanvas: React.FC<Props> = ({
   const totalTravelMsRef = useRef(totalTravelMs);
   const isNetworkGuestRef = useRef(isNetworkGuest);
   const enemyUnitsRef = useRef<Unit[]>(enemyUnits || []);
+  const unitsByIdRef = useRef<Map<string, Unit>>(new Map());
   const dungeonTierRef = useRef(dungeonTier);
   const runPhaseLiveRef = useRef(runPhase);
   travelRemainingMsRef.current = travelRemainingMs;
@@ -2691,8 +4020,11 @@ export const CombatCanvas: React.FC<Props> = ({
     onNetworkMoveReport,
   };
 
-  /** Sub-tick interpolation state for travelRemainingMs so maze march is 60fps smooth */
   const lastRemSnapshotRef = useRef<{ rem: number; atPerfMs: number }>({ rem: -1, atPerfMs: 0 });
+  const perfHudRef = useRef<HTMLDivElement | null>(null);
+  const showPerfHud =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('perf') === '1';
 
   /** Accumulators for maze trash DPS (stable cadence, not re-rolled every frame). */
   const mazeDpsAccMsRef = useRef(0);
@@ -2745,6 +4077,20 @@ export const CombatCanvas: React.FC<Props> = ({
   const encounterSCTRef = useRef<EncounterSCTItem[]>([]);
   /** Elapsed-ms when each pack was fully tombstoned — keeps early-clear march smooth. */
   const packClearedAtElapsedRef = useRef<Record<number, number | null>>({ 1: null, 2: null, 3: null });
+  /** 每个角色（含各 AI / 敌方）最近一次技能或攻击的目标单位 ID 或坐标 */
+  const lastActionTargetByActorRef = useRef<
+    Record<string, { targetId?: string; x?: number; y?: number }>
+  >({});
+  /** 角色上一帧血量与重击受击(0.5s)/施法释放状态到期时间 */
+  const prevHpByUnitIdRef = useRef<Map<string, number>>(new Map());
+  const unitHitUntilRef = useRef<Map<string, number>>(new Map());
+  const unitCastUntilRef = useRef<Map<string, number>>(new Map());
+  /** 玩家记录最后一次其他角色（含 AI / Boss / 队友）的技能或攻击目标 */
+  const playerLastOtherActionTargetRef = useRef<{
+    targetId?: string;
+    x?: number;
+    y?: number;
+  } | null>(null);
 
   // Room / local AoE ring pulses (host emit + guest COMBAT_STATE.recentActions)
   useEffect(() => {
@@ -2755,27 +4101,59 @@ export const CombatCanvas: React.FC<Props> = ({
       pendingAoeActionsRef.current.push(...actions);
 
       const storeState = useGameStore.getState();
-      const liveUnits = storeState.units;
-      const selfUnitId = storeState.playerUnitId;
+      const propUnits = livePropsRef.current.units;
+      const liveUnits = propUnits && propUnits.length > 0 ? propUnits : storeState.units;
+      const activeBossUnit = livePropsRef.current.bossUnit ?? bossUnit;
+      const selfUnitId = storeState.playerUnitId ?? liveUnits.find((u) => u.isPlayer)?.id ?? null;
       const selfUnit = selfUnitId ? liveUnits.find((u) => u.id === selfUnitId) : undefined;
-      const listenerPos = selfUnit?.position ?? null;
-      const bossPos = bossPosRef?.current ?? null;
+      const listenerPos = selfUnit?.position ?? playerPosRef.current ?? null;
+      const bossPos = bossPosRef?.current ?? (activeBossUnit?.position ? { x: activeBossUnit.position.x, y: activeBossUnit.position.y } : null);
 
       for (const act of actions) {
         const actorId: string = act.actorId ?? '';
         const isSelf = !!selfUnitId && actorId === selfUnitId;
+        if (actorId) {
+          const actionNowMs = Date.now();
+          if (act.kind === 'CAST_START') {
+            unitCastUntilRef.current.set(actorId, actionNowMs + 1800);
+          } else {
+            unitCastUntilRef.current.set(actorId, actionNowMs + 380);
+          }
+          const actionTarget: { targetId?: string; x?: number; y?: number } = {};
+          if (typeof act.targetId === 'string' && act.targetId && act.targetId !== actorId) {
+            actionTarget.targetId = act.targetId;
+          }
+          if (typeof act.x === 'number' && typeof act.y === 'number') {
+            actionTarget.x = act.x;
+            actionTarget.y = act.y;
+          }
+          if (actionTarget.targetId || (actionTarget.x != null && actionTarget.y != null)) {
+            lastActionTargetByActorRef.current[actorId] = actionTarget;
+            if (!isSelf) {
+              playerLastOtherActionTargetRef.current = { ...actionTarget };
+            }
+          }
+        }
+        const findCombatUnit = (id?: string | null): Unit | undefined => {
+          if (!id) return undefined;
+          const ally = liveUnits.find((u) => u.id === id);
+          if (ally) return ally;
+          if (activeBossUnit && activeBossUnit.id === id) return activeBossUnit;
+          return (enemyUnitsRef.current || []).find((e) => e.id === id);
+        };
+        const actorUnit = findCombatUnit(actorId);
+        const targetUnit = findCombatUnit(act.targetId);
         const isSelfHealTarget =
           !!selfUnitId && act.targetId === selfUnitId && act.visualTone === 'HEAL';
-        const isBoss = actorId === 'boss' || actorId.startsWith('boss') || act.visualTone === 'ENEMY';
+        const isBoss = isEnemyActorStrict(actorUnit, actorId);
         const role: SfxActorRole = isSelf || isSelfHealTarget ? 'self' : isBoss ? 'boss' : 'other';
 
         let actorPos = act.x != null && act.y != null ? { x: act.x, y: act.y } : null;
         if (!actorPos) {
-          if (isBoss && bossPos) {
-            actorPos = bossPos;
-          } else {
-            const u = liveUnits.find((unit) => unit.id === actorId);
-            if (u?.position) actorPos = u.position;
+          if (actorId === 'boss' || actorId.startsWith('boss') || actorUnit?.unitKind === 'BOSS') {
+            actorPos = bossPos ?? actorUnit?.position ?? null;
+          } else if (actorUnit?.position) {
+            actorPos = actorUnit.position;
           }
         }
 
@@ -2788,8 +4166,284 @@ export const CombatCanvas: React.FC<Props> = ({
           kind = 'heal';
         }
 
-        // Play raid buff stinger for party/raid-wide buff spells (爪子/奥术光辉/韧/王者/嗜血等)
+        const resolveEntityPosById = (
+          entityId?: string | null,
+          fallbackPos?: { x: number; y: number } | null
+        ): { x: number; y: number } | null => {
+          if (!entityId) return fallbackPos ?? null;
+          if (
+            entityId === 'boss' ||
+            entityId.startsWith('boss') ||
+            (activeBossUnit && entityId === activeBossUnit.id)
+          ) {
+            return bossPos
+              ? { ...bossPos }
+              : activeBossUnit?.position
+                ? { x: activeBossUnit.position.x, y: activeBossUnit.position.y }
+                : fallbackPos ?? null;
+          }
+          const u = liveUnits.find((unit) => unit.id === entityId);
+          if (u) {
+            if (u.isPlayer) return { ...playerPosRef.current };
+            return companionPositionsRef.current[u.id]
+              ? { ...companionPositionsRef.current[u.id] }
+              : u.position
+                ? { x: u.position.x, y: u.position.y }
+                : fallbackPos ?? null;
+          }
+          const add = (enemyUnitsRef.current || []).find((e) => e.id === entityId);
+          if (add) {
+            return companionPositionsRef.current[add.id]
+              ? { ...companionPositionsRef.current[add.id] }
+              : add.position
+                ? { x: add.position.x, y: add.position.y }
+                : fallbackPos ?? null;
+          }
+          return fallbackPos ?? null;
+        };
+
+        const resolveActorFromPos = (
+          id: string,
+          actPos?: { x: number; y: number } | null,
+          bossActor?: boolean
+        ): { x: number; y: number } | null => {
+          const fromId = resolveEntityPosById(id, null);
+          if (fromId) return fromId;
+          if (bossActor && bossPos) return { ...bossPos };
+          if (actPos) return { x: actPos.x, y: actPos.y };
+          return null;
+        };
+
+        const resolveTargetToPos = (
+          actObj: { targetId?: string; x?: number; y?: number },
+          fromPos: { x: number; y: number } | null,
+          bossActor?: boolean
+        ): { x: number; y: number } | null => {
+          if (actObj.x != null && actObj.y != null) {
+            return { x: actObj.x, y: actObj.y };
+          }
+          if (actObj.targetId) {
+            const byTarget = resolveEntityPosById(actObj.targetId, null);
+            if (byTarget) return byTarget;
+          }
+          if (bossActor && bossPos) return { ...bossPos };
+          return fromPos;
+        };
+
+        const spawnDirectionalPixelVfx = (opts: {
+          prefix: string;
+          kind: ResolvedCombatPixelVfxKind;
+          theme: PixelVfxTheme;
+          actorId: string;
+          targetId?: string;
+          targetX?: number;
+          targetY?: number;
+          fallbackActorPos?: { x: number; y: number } | null;
+          isBossActor?: boolean;
+          useActorAsTarget?: boolean;
+          overrideToPos?: { x: number; y: number };
+          durationMs: number;
+          delayMs?: number;
+          loop?: boolean;
+          scale: number;
+          groundRadiusPx?: number;
+          dedupeRadius?: number;
+          maxRangePx?: number;
+          linkVariant?: PixelLinkVariant;
+        }) => {
+          const fromPos = resolveActorFromPos(opts.actorId, opts.fallbackActorPos, opts.isBossActor);
+          if (!fromPos) return;
+          const toPos = opts.useActorAsTarget
+            ? fromPos
+            : opts.overrideToPos ??
+              resolveTargetToPos(
+                { targetId: opts.targetId, x: opts.targetX, y: opts.targetY },
+                fromPos,
+                opts.isBossActor
+              );
+          if (!toPos) return;
+          if (
+            typeof opts.maxRangePx === 'number' &&
+            Math.hypot(toPos.x - fromPos.x, toPos.y - fromPos.y) > opts.maxRangePx
+          ) {
+            return;
+          }
+          const vfxList = healPixelVfxRef.current;
+          if (typeof opts.dedupeRadius === 'number' && opts.dedupeRadius > 0) {
+            const exists = vfxList.some(
+              (v) => v.kind === opts.kind && Math.hypot(v.toX - toPos.x, v.toY - toPos.y) < opts.dedupeRadius!
+            );
+            if (exists) return;
+          }
+          const trackToUnitId = opts.useActorAsTarget
+            ? opts.actorId
+            : opts.overrideToPos || (opts.targetX != null && opts.targetY != null)
+              ? undefined
+              : opts.targetId;
+          const isTerrainOrigin = !opts.actorId || act.kind === 'GROUND_PLACE';
+          const hitJitterX = (Math.random() - 0.5) * 0.3;
+          const hitJitterY = (Math.random() - 0.5) * 0.3;
+          vfxList.push({
+            id: `${opts.prefix}_${Date.now()}_${Math.random()}`,
+            kind: opts.kind,
+            theme: opts.theme,
+            fromX: fromPos.x,
+            fromY: fromPos.y,
+            toX: toPos.x,
+            toY: toPos.y,
+            fromUnitId: isTerrainOrigin ? undefined : opts.actorId || undefined,
+            toUnitId: trackToUnitId,
+            fromIsTerrain: isTerrainOrigin,
+            hitJitterX,
+            hitJitterY,
+            linkVariant: opts.linkVariant,
+            startedAtMs: performance.now() + Math.max(0, opts.delayMs ?? 0),
+            durationMs: opts.durationMs,
+            loop: Boolean(opts.loop),
+            scale: opts.scale,
+            groundRadiusPx: opts.groundRadiusPx,
+          });
+          if (vfxList.length > 40) {
+            vfxList.splice(0, vfxList.length - 40);
+          }
+        };
+
+        // Play raid buff stinger & unified pixel VFX resolved by boss/add/player weapon, melee/ranged & school
         const spText = `${act.spellId ?? ''} ${act.spellName ?? ''}`.toLowerCase();
+        const isTrueBossUnit =
+          actorId === 'boss' ||
+          actorId.startsWith('boss') ||
+          actorUnit?.unitKind === 'BOSS' ||
+          actorUnit?.classId === 'BOSS';
+        const battleBossScale = getSceneBossScale('battle');
+        const battleMonsterScale = getSceneMonsterScale('battle');
+        const actorBodyScale = actorUnit
+          ? resolveMonsterBodyScale(actorUnit.summonSpellId || actorUnit.id || '', actorUnit.name)
+          : 1;
+        const dynamicBossOrAddScale = resolveVfxEntityScaleFactor({
+          unit: actorUnit,
+          actorId,
+          playerScale: playerFinalScaleRef.current,
+          bossScale: battleBossScale,
+          monsterScale: battleMonsterScale,
+          monsterBodyScale: actorBodyScale,
+        });
+        const targetBodyScale = targetUnit
+          ? resolveMonsterBodyScale(targetUnit.summonSpellId || targetUnit.id || '', targetUnit.name)
+          : 1;
+        const dynamicTargetScale = resolveVfxEntityScaleFactor({
+          unit: targetUnit,
+          actorId: act.targetId || '',
+          playerScale: playerFinalScaleRef.current,
+          bossScale: battleBossScale,
+          monsterScale: battleMonsterScale,
+          monsterBodyScale: targetBodyScale,
+        });
+        const resolvedVfx = resolveCombatActionPixelVfx({
+          action: act,
+          actorUnit,
+          targetUnit,
+          playerScale: playerFinalScaleRef.current,
+          bossScale: dynamicBossOrAddScale,
+          targetScale: dynamicTargetScale,
+        });
+        if (resolvedVfx) {
+          const chainIds: string[] = Array.isArray(act.chainTargetIds)
+            ? act.chainTargetIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+            : [];
+          if (resolvedVfx.kind === 'chain_bounce' && chainIds.length > 0) {
+            const isChainHeal =
+              resolvedVfx.linkVariant === 'chain_heal' ||
+              /chain_heal|治疗链/i.test(spText) ||
+              act.visualTone === 'HEAL';
+            const hopDelayStepMs = isChainHeal ? 95 : 70;
+            const hopDurationMs = isChainHeal ? 380 : 300;
+            const hops: Array<{ fromId: string; toId: string }> = [];
+            if (actorId && chainIds[0] && actorId !== chainIds[0]) {
+              hops.push({ fromId: actorId, toId: chainIds[0] });
+            }
+            for (let hi = 0; hi < chainIds.length - 1; hi++) {
+              if (chainIds[hi] !== chainIds[hi + 1]) {
+                hops.push({ fromId: chainIds[hi], toId: chainIds[hi + 1] });
+              }
+            }
+            if (hops.length === 0) {
+              // 仅命中施法者自身（周围 10 码无其他伤员）时播单体治疗水花
+              spawnDirectionalPixelVfx({
+                prefix: 'vfx_ch_self',
+                kind: isChainHeal ? 'heal_single' : 'ranged_single',
+                theme: resolvedVfx.theme,
+                actorId,
+                targetId: chainIds[0],
+                fallbackActorPos: actorPos,
+                isBossActor: isTrueBossUnit,
+                durationMs: 380,
+                scale: playerFinalScaleRef.current * 1.4,
+              });
+            } else {
+              hops.forEach((hop, hopIdx) => {
+                const hopDelay = hopIdx * hopDelayStepMs;
+                spawnDirectionalPixelVfx({
+                  prefix: `vfx_ch_${hopIdx}`,
+                  kind: 'chain_bounce',
+                  theme: resolvedVfx.theme,
+                  linkVariant: resolvedVfx.linkVariant ?? (isChainHeal ? 'chain_heal' : 'chain_lightning'),
+                  actorId: hop.fromId,
+                  targetId: hop.toId,
+                  fallbackActorPos: hopIdx === 0 ? actorPos : null,
+                  isBossActor: isTrueBossUnit && hopIdx === 0,
+                  durationMs: hopDurationMs,
+                  delayMs: hopDelay,
+                  scale: resolvedVfx.scaleMult,
+                });
+                if (isChainHeal) {
+                  spawnDirectionalPixelVfx({
+                    prefix: `vfx_ch_hit_${hopIdx}`,
+                    kind: 'heal_single',
+                    theme: 'nature',
+                    actorId: hop.fromId,
+                    targetId: hop.toId,
+                    durationMs: 320,
+                    delayMs: hopDelay + 110,
+                    scale: playerFinalScaleRef.current * 1.2,
+                  });
+                }
+              });
+            }
+          } else {
+            const fallbackEnemyConeTarget =
+              resolvedVfx.kind === 'boss_cone' && !act.targetId && act.x == null && act.y == null
+                ? resolveTargetToPos(
+                    { targetId: liveUnits.find((u) => (u.isAlive ?? u.alive) && u.role === 'TANK')?.id },
+                    actorPos,
+                    isTrueBossUnit
+                  )
+                : null;
+            spawnDirectionalPixelVfx({
+              prefix: 'vfx',
+              kind: resolvedVfx.kind,
+              theme: resolvedVfx.theme,
+              linkVariant: resolvedVfx.linkVariant,
+              actorId,
+              targetId: act.targetId,
+              targetX: act.x,
+              targetY: act.y,
+              fallbackActorPos: actorPos,
+              isBossActor: isTrueBossUnit,
+              useActorAsTarget: resolvedVfx.useActorAsTarget,
+              overrideToPos:
+                resolvedVfx.kind === 'void_mists_veil'
+                  ? { x: ARENA_ROOM_CX, y: ARENA_ROOM_CY }
+                  : fallbackEnemyConeTarget ?? undefined,
+              durationMs: resolvedVfx.durationMs,
+              loop: resolvedVfx.loop,
+              scale: resolvedVfx.scaleMult,
+              groundRadiusPx: resolvedVfx.groundRadiusPx,
+              dedupeRadius: resolvedVfx.dedupeRadius,
+              maxRangePx: resolvedVfx.maxRangePx,
+            });
+          }
+        }
         if (
           act.visualTone === 'FRIENDLY' &&
           /mark_of_the_wild|arcane_brilliance|power_word_fortitude|blessing_of_kings|blessing_of_might|bloodlust|heroism|time_warp|野性印记|奥术光辉|真言术：韧|王者|嗜血|英勇/.test(
@@ -2850,7 +4504,284 @@ export const CombatCanvas: React.FC<Props> = ({
     return () => window.removeEventListener('cata_unit_knockback', onKnockback as EventListener);
   }, []);
 
-  // Play heal chime when local player receives healing (direct heals, HoTs, AoE heals)
+  // Active pixel heal, melee, ranged, boss/CC & link/chain/ward VFX instances with progress and theme
+  const healPixelVfxRef = useRef<
+    Array<{
+      id: string;
+      kind:
+        | 'heal_single'
+        | 'heal_aoe'
+        | 'melee_sword_single'
+        | 'melee_sword_aoe'
+        | 'melee_spear_single'
+        | 'melee_spear_aoe'
+        | 'ranged_single'
+        | 'ranged_aoe'
+        | 'boss_cone'
+        | 'boss_ground'
+        | 'cc_imprison'
+        | 'link_tether'
+        | 'chain_bounce'
+        | 'ward_shield'
+        | 'sm_resurrection_pillar'
+        | 'boss_beam_resurrect'
+        | 'void_mists_veil'
+        | 'sh_death_pact_beam'
+        | 'full_screen_mist'
+        | 'charge_afterimage';
+      theme: PixelVfxTheme;
+      fromX: number;
+      fromY: number;
+      toX: number;
+      toY: number;
+      /** 可选：实时追踪的源/目标单位 ID，用于连线/治疗链自动贴合移动对象 */
+      fromUnitId?: string;
+      toUnitId?: string;
+      fromIsTerrain?: boolean;
+      hitJitterX?: number;
+      hitJitterY?: number;
+      linkVariant?: PixelLinkVariant;
+      startedAtMs: number;
+      durationMs: number;
+      loop: boolean;
+      scale: number;
+      groundRadiusPx?: number;
+    }>
+  >([]);
+  const drawActivePixelVfxQueue = useCallback(
+    (
+      ctx: CanvasRenderingContext2D,
+      viewCam: ViewCamera,
+      nowMs: number,
+      is20ManMode: boolean,
+      vfxScaleMult = 1,
+      depthOpts?: {
+        collectDepthItems?: Array<{ depth: number; paint: () => void }>;
+        resolveDepthAt?: (wx: number, wy: number) => number;
+        charScale?: number;
+      }
+    ) => {
+      if (healPixelVfxRef.current.length === 0) return;
+      const liveUnits = livePropsRef.current.units || [];
+      const activeBoss = livePropsRef.current.bossUnit;
+      const resolveLiveWorldPos = (
+        unitId: string | undefined,
+        fallbackX: number,
+        fallbackY: number
+      ): { x: number; y: number } => {
+        if (!unitId) return { x: fallbackX, y: fallbackY };
+        if (
+          unitId === 'boss' ||
+          unitId.startsWith('boss') ||
+          (activeBoss && unitId === activeBoss.id)
+        ) {
+          return bossPosRef.current
+            ? { x: bossPosRef.current.x, y: bossPosRef.current.y }
+            : { x: fallbackX, y: fallbackY };
+        }
+        const u = liveUnits.find((item) => item.id === unitId);
+        if (u) {
+          if (u.isPlayer) return { x: playerPosRef.current.x, y: playerPosRef.current.y };
+          const cp = companionPositionsRef.current[u.id];
+          if (cp) return { x: cp.x, y: cp.y };
+          if (u.position) return { x: u.position.x, y: u.position.y };
+        }
+        const add = (enemyUnitsRef.current || []).find((e) => e.id === unitId);
+        if (add) {
+          const cp = companionPositionsRef.current[add.id];
+          if (cp) return { x: cp.x, y: cp.y };
+          if (add.position) return { x: add.position.x, y: add.position.y };
+        }
+        return { x: fallbackX, y: fallbackY };
+      };
+
+      const remaining: typeof healPixelVfxRef.current = [];
+      const activeNonGround = healPixelVfxRef.current.filter((hv) => {
+        const elapsed = nowMs - hv.startedAtMs;
+        if (!hv.loop && elapsed >= hv.durationMs) return false;
+        remaining.push(hv);
+        if (elapsed < 0) return false; // 延迟接力帧尚未到触发时间
+        return hv.kind !== 'boss_ground';
+      });
+      const maxActive = is20ManMode ? 18 : 14;
+      const vfxToDraw =
+        activeNonGround.length > maxActive
+          ? activeNonGround.slice(activeNonGround.length - maxActive)
+          : activeNonGround;
+      const zoomMul = viewCam.zoom && viewCam.zoom > 0 ? viewCam.zoom : 1;
+      const bucketedTimeMs = Math.floor(nowMs / 100) * 100;
+      const charRefScale = depthOpts?.charScale ?? getSceneCharacterScale('battle', is20ManMode);
+      const battleBossScale = getSceneBossScale('battle');
+      const battleMonsterScale = getSceneMonsterScale('battle');
+
+      const resolveUnitRecord = (unitId?: string): Unit | null => {
+        if (!unitId) return null;
+        if (
+          unitId === 'boss' ||
+          unitId.startsWith('boss') ||
+          (activeBoss && unitId === activeBoss.id)
+        ) {
+          return activeBoss ?? null;
+        }
+        return (
+          liveUnits.find((item) => item.id === unitId) ??
+          (enemyUnitsRef.current || []).find((e) => e.id === unitId) ??
+          null
+        );
+      };
+
+      const paintOneVfx = (
+        hv: (typeof vfxToDraw)[number],
+        liveFrom: { x: number; y: number },
+        liveTo: { x: number; y: number },
+        progBucket: number,
+        isDynamicLink: boolean
+      ) => {
+        const fromSp = worldToView(liveFrom.x, liveFrom.y, viewCam);
+        const toSp = worldToView(liveTo.x, liveTo.y, viewCam);
+        const fromUnit = hv.fromIsTerrain ? null : resolveUnitRecord(hv.fromUnitId);
+        const toUnit = resolveUnitRecord(hv.toUnitId);
+        const fromAnchor =
+          !hv.fromIsTerrain && hv.fromUnitId
+            ? resolveUnitVfxAnchors({
+                unit: fromUnit,
+                unitId: hv.fromUnitId,
+                screenX: fromSp.x,
+                screenY: fromSp.y,
+                viewFacingRad:
+                  fromUnit && typeof (fromUnit as { facingRad?: number }).facingRad === 'number'
+                    ? viewRelativeFacingRad((fromUnit as { facingRad?: number }).facingRad!, viewCam)
+                    : Math.atan2(toSp.y - fromSp.y, toSp.x - fromSp.x),
+                zoom: zoomMul,
+                charScale: charRefScale,
+                bossScale: battleBossScale,
+                monsterScale: battleMonsterScale,
+                monsterBodyScale: fromUnit
+                  ? resolveMonsterBodyScale(fromUnit.summonSpellId || fromUnit.id || '', fromUnit.name)
+                  : 1,
+              })
+            : null;
+        const toAnchor = hv.toUnitId
+          ? resolveUnitVfxAnchors({
+              unit: toUnit,
+              unitId: hv.toUnitId,
+              screenX: toSp.x,
+              screenY: toSp.y,
+              viewFacingRad:
+                toUnit && typeof (toUnit as { facingRad?: number }).facingRad === 'number'
+                  ? viewRelativeFacingRad((toUnit as { facingRad?: number }).facingRad!, viewCam)
+                  : Math.PI / 2,
+              zoom: zoomMul,
+              charScale: charRefScale,
+              bossScale: battleBossScale,
+              monsterScale: battleMonsterScale,
+              monsterBodyScale: toUnit
+                ? resolveMonsterBodyScale(toUnit.summonSpellId || toUnit.id || '', toUnit.name)
+                : 1,
+            })
+          : null;
+        const endpoints = resolveVfxScreenEndpoints({
+          kind: hv.kind,
+          fallbackFrom: fromSp,
+          fallbackTo: toSp,
+          fromAnchor,
+          toAnchor,
+          fromIsTerrain: hv.fromIsTerrain,
+          hitJitterX: hv.hitJitterX,
+          hitJitterY: hv.hitJitterY,
+        });
+        const effScale =
+          (hv.kind === 'ranged_aoe' && typeof hv.groundRadiusPx === 'number' && hv.groundRadiusPx > 0
+            ? resolveAoeParticlePixelScale(charRefScale, zoomMul)
+            : isDynamicLink
+              ? Math.round(Math.min(2.2, Math.max(0.55, hv.scale * 0.72 * zoomMul)) * 20) / 20
+              : Math.round(Math.min(2.6, Math.max(0.25, hv.scale * 0.65 * zoomMul)) * 20) / 20) *
+          vfxScaleMult;
+        renderPixelVfx(ctx, {
+          kind: hv.kind,
+          theme: hv.theme,
+          linkVariant: hv.linkVariant,
+          fromX: endpoints.from.x,
+          fromY: endpoints.from.y,
+          toX: endpoints.to.x,
+          toY: endpoints.to.y,
+          progress: progBucket,
+          timeMs: isDynamicLink ? nowMs : bucketedTimeMs,
+          scale: effScale,
+          radiusPx:
+            hv.kind === 'ranged_aoe' && typeof hv.groundRadiusPx === 'number'
+              ? hv.groundRadiusPx * zoomMul
+              : undefined,
+        });
+      };
+
+      if (depthOpts?.collectDepthItems && depthOpts.resolveDepthAt) {
+        for (const hv of vfxToDraw) {
+          const elapsed = Math.max(0, nowMs - hv.startedAtMs);
+          const rawProg = elapsed / Math.max(1, hv.durationMs);
+          const progress = hv.loop ? rawProg % 1 : Math.min(1, rawProg);
+          const isDynamicLink = hv.kind === 'chain_bounce' || hv.kind === 'link_tether';
+          const progBucket = isDynamicLink
+            ? Math.round(progress * 16) / 16
+            : Math.round(progress * 8) / 8;
+          const liveFrom =
+            isDynamicLink || hv.kind === 'ranged_single'
+              ? resolveLiveWorldPos(hv.fromUnitId, hv.fromX, hv.fromY)
+              : { x: hv.fromX, y: hv.fromY };
+          const liveTo =
+            isDynamicLink || hv.kind === 'heal_single'
+              ? resolveLiveWorldPos(hv.toUnitId, hv.toX, hv.toY)
+              : { x: hv.toX, y: hv.toY };
+          const vfxDepth = resolveCombatVfxDepth({
+            kind: hv.kind,
+            fromX: liveFrom.x,
+            fromY: liveFrom.y,
+            toX: liveTo.x,
+            toY: liveTo.y,
+            progress: progBucket,
+            depthAt: depthOpts.resolveDepthAt,
+          });
+          depthOpts.collectDepthItems.push({
+            depth: vfxDepth,
+            paint: () => {
+              enterScreenSpaceFromIso(ctx, viewCam);
+              ctx.save();
+              paintOneVfx(hv, liveFrom, liveTo, progBucket, isDynamicLink);
+              ctx.restore();
+              ctx.restore();
+            },
+          });
+        }
+        healPixelVfxRef.current = remaining;
+        return;
+      }
+
+      enterScreenSpaceFromIso(ctx, viewCam);
+      for (const hv of vfxToDraw) {
+        const elapsed = Math.max(0, nowMs - hv.startedAtMs);
+        const rawProg = elapsed / Math.max(1, hv.durationMs);
+        const progress = hv.loop ? rawProg % 1 : Math.min(1, rawProg);
+        const isDynamicLink = hv.kind === 'chain_bounce' || hv.kind === 'link_tether';
+        const progBucket = isDynamicLink
+          ? Math.round(progress * 16) / 16
+          : Math.round(progress * 8) / 8;
+        const liveFrom =
+          isDynamicLink || hv.kind === 'ranged_single'
+            ? resolveLiveWorldPos(hv.fromUnitId, hv.fromX, hv.fromY)
+            : { x: hv.fromX, y: hv.fromY };
+        const liveTo =
+          isDynamicLink || hv.kind === 'heal_single'
+            ? resolveLiveWorldPos(hv.toUnitId, hv.toX, hv.toY)
+            : { x: hv.toX, y: hv.toY };
+        ctx.save();
+        paintOneVfx(hv, liveFrom, liveTo, progBucket, isDynamicLink);
+        ctx.restore();
+      }
+      ctx.restore();
+      healPixelVfxRef.current = remaining;
+    },
+    []
+  );
   const seenSelfHealFctIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!floatingTexts || floatingTexts.length === 0) return;
@@ -2988,6 +4919,7 @@ export const CombatCanvas: React.FC<Props> = ({
       }
 
       if (rmbHeld && drag) {
+        const isMaze = runPhaseRef.current === 'TRAVEL_RECOVERY';
         const dx = clientX - drag.startClientX;
         const dy = clientY - drag.startClientY;
         drag.movedPx = Math.max(drag.movedPx, Math.hypot(dx, dy));
@@ -2995,12 +4927,19 @@ export const CombatCanvas: React.FC<Props> = ({
         const orbitSens = displayPrefsRef.current.isoOrbitSensitivity || 1;
         const pitchSens = displayPrefsRef.current.isoPitchSensitivity || 1;
         // Drag right → yaw positive (mirrored from prior sign)
-        viewYawRadRef.current =
+        const nextYaw =
           drag.yawAtStart + dx * orbitRadiansPerPixel(ISO_ORBIT_PX_PER_TURN) * orbitSens;
-        viewPitchDegRef.current = pitchDegFromOrbitDrag(
+        const nextPitch = pitchDegFromOrbitDrag(
           drag.pitchDegAtStart,
           dy * pitchSens
         );
+        if (isMaze) {
+          mazeYawRadRef.current = nextYaw;
+          mazePitchDegRef.current = nextPitch;
+        } else {
+          bossYawRadRef.current = nextYaw;
+          bossPitchDegRef.current = nextPitch;
+        }
       }
     }
   };
@@ -3017,7 +4956,7 @@ export const CombatCanvas: React.FC<Props> = ({
     mouseCanvasPosRef.current = null;
   };
 
-  // Mouse wheel zooms the view camera (±50%); textures stay screen-fixed / full-bleed
+  // Mouse wheel zooms the view camera independently for maze vs boss room and persists
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -3026,11 +4965,20 @@ export const CombatCanvas: React.FC<Props> = ({
       // Wheel up (deltaY < 0) → zoom in; wheel down → zoom out
       const dir = e.deltaY < 0 ? 1 : e.deltaY > 0 ? -1 : 0;
       if (!dir) return;
-      const z = viewZoomRef.current + dir * CANVAS_VIEW_ZOOM_STEP;
-      viewZoomRef.current = Math.min(
-        CANVAS_VIEW_ZOOM_MAX,
-        Math.max(CANVAS_VIEW_ZOOM_MIN, z)
+      const isMaze = runPhaseRef.current === 'TRAVEL_RECOVERY';
+      const bounds = isMaze ? MAZE_ZOOM_BOUNDS : BOSS_ZOOM_BOUNDS;
+      const curZoom = isMaze ? mazeZoomRef.current : bossZoomRef.current;
+      const z = Math.min(
+        bounds.maxZoom,
+        Math.max(bounds.minZoom, curZoom + dir * bounds.step)
       );
+      if (isMaze) {
+        mazeZoomRef.current = z;
+      } else {
+        bossZoomRef.current = z;
+        bossZoomRatioRef.current = zoomToRatio(z, BOSS_ZOOM_BOUNDS);
+      }
+      saveActiveCamera();
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
@@ -3050,12 +4998,13 @@ export const CombatCanvas: React.FC<Props> = ({
         if (groundTargetState && onCancelGroundTarget) onCancelGroundTarget();
         return;
       }
+      const isMaze = runPhaseRef.current === 'TRAVEL_RECOVERY';
       orbitDragRef.current = {
         active: true,
         startClientX: e.clientX,
         startClientY: e.clientY,
-        yawAtStart: viewYawRadRef.current,
-        pitchDegAtStart: viewPitchDegRef.current,
+        yawAtStart: isMaze ? mazeYawRadRef.current : bossYawRadRef.current,
+        pitchDegAtStart: isMaze ? mazePitchDegRef.current : bossPitchDegRef.current,
         movedPx: 0,
       };
       try {
@@ -3117,6 +5066,9 @@ export const CombatCanvas: React.FC<Props> = ({
       }
       const drag = orbitDragRef.current;
       orbitDragRef.current = null;
+      if (drag && drag.movedPx >= 8) {
+        saveActiveCamera();
+      }
       try {
         (e.currentTarget as HTMLCanvasElement).releasePointerCapture(e.pointerId);
       } catch {}
@@ -3167,50 +5119,152 @@ export const CombatCanvas: React.FC<Props> = ({
       }
     };
 
-    // 1. Direct Target Selection: Click on Boss
+    // 1. 优先按渲染纸娃娃的像素透明度由近到远（视角前→后）检测：
+    //    若点击落在前方角色纸娃娃的透明区域，自动穿透继续往后视角选中后方角色
+    const canvasRect = canvas.getBoundingClientRect();
+    const clickScreenX =
+      canvasRect.width > 0
+        ? ((e.clientX - canvasRect.left) * canvas.width) / canvasRect.width
+        : 0;
+    const clickScreenY =
+      canvasRect.height > 0
+        ? ((e.clientY - canvasRect.top) * canvas.height) / canvasRect.height
+        : 0;
+    const capturedIds = new Set<string>();
+    for (const rec of renderedUnitHitRecordsRef.current) {
+      capturedIds.add(rec.unitId);
+    }
+    const alphaHitId = pickUnitBySpriteAlpha(
+      renderedUnitHitRecordsRef.current,
+      clickScreenX,
+      clickScreenY,
+      {
+        canSelect: (id) => {
+          const u = unitsByIdRef.current.get(id);
+          if (u && isTotemUnit(u)) return false;
+          if (bossUnit && id === bossUnit.id) {
+            return Boolean((bossUnit.alive ?? bossUnit.isAlive) && runPhase !== 'TRAVEL_RECOVERY');
+          }
+          if (u && u.role === 'ENEMY') {
+            return Boolean((u.alive ?? u.isAlive) && u.hp > 0 && runPhase !== 'TRAVEL_RECOVERY');
+          }
+          return true;
+        },
+      }
+    );
+    if (alphaHitId) {
+      handleSelectOrFocus(alphaHitId);
+      clickTargetRef.current = null;
+      return;
+    }
+
+    const viewCam = getViewCamera(canvas.width, canvas.height);
+    const isOpaqueHit = (
+      unitId: string,
+      worldPos: { x: number; y: number },
+      baseRadius: number,
+      scaleMult = 1
+    ): boolean => {
+      // 已有纸娃娃像素记录但上述透明度检测未命中，说明点击落在透明区域 → 不得误选该角色
+      if (capturedIds.has(unitId)) return false;
+      const sp = worldToView(worldPos.x, worldPos.y, viewCam);
+      const clickSp = worldToView(clickX, clickY, viewCam);
+      const zoom = viewCam.zoom && viewCam.zoom > 0 ? viewCam.zoom : 1;
+      const effScale = zoom * scaleMult;
+      const localX = (clickSp.x - sp.x) / Math.max(0.01, effScale);
+      const localY = (clickSp.y - sp.y) / Math.max(0.01, effScale);
+      if (Math.hypot(localX, localY) > baseRadius) return false;
+      const u = unitsByIdRef.current.get(unitId);
+      if (!u) return true;
+      const alive = (u.isAlive ?? u.alive) && u.hp > 0;
+      if (!alive) return true;
+      // 半透明灵体/隐身类角色若点击落在较外缘透明/稀薄区域，跳过并继续往后找不透明角色
+      const alpha = typeof (u as { alpha?: number }).alpha === 'number' ? (u as { alpha?: number }).alpha! : 1;
+      if (alpha < 0.35) return false;
+      if (u.isPet && (u.name.includes('水') || u.name.includes('Water'))) {
+        return Math.hypot(localX, localY + 6) <= 10;
+      }
+      return true;
+    };
+
+    type ClickCandidate = { id: string; depth: number; dist: number; hitRadius: number };
+    const candidates: ClickCandidate[] = [];
+
+    const is20MHit = dungeonTier === '20man';
+    const mazeClickComp =
+      runPhase === 'TRAVEL_RECOVERY'
+        ? MAZE_BASELINE_ZOOM / getMazeBaseZoom(viewCam.mode, is20MHit)
+        : 1;
+    const hitCharScale =
+      getSceneCharacterScale(runPhase === 'TRAVEL_RECOVERY' ? 'maze' : 'battle', is20MHit) *
+      mazeClickComp;
+
     if (bossUnit && (bossUnit.alive ?? bossUnit.isAlive) && runPhase !== 'TRAVEL_RECOVERY') {
       const bp = bossPosRef.current;
       const dist = Math.hypot(clickX - bp.x, clickY - bp.y);
-      if (dist <= 65) {
-        handleSelectOrFocus(bossUnit.id);
-        clickTargetRef.current = null;
-        return;
+      if (dist <= 65 && isOpaqueHit(bossUnit.id, bp, 65, getSceneBossScale('battle'))) {
+        candidates.push({
+          id: bossUnit.id,
+          depth: viewDepthKey(bp.x, bp.y, viewCam),
+          dist,
+          hitRadius: 65,
+        });
       }
     }
 
-    // 1.5 Direct Target Selection: Click on Summoned Add
     if (runPhase !== 'TRAVEL_RECOVERY') {
       for (const add of enemyUnitsRef.current) {
         if (bossUnit && add.id === bossUnit.id) continue;
-        if (!(add.alive ?? add.isAlive) || add.hp <= 0 || !add.position) continue;
-        if (Math.hypot(clickX - add.position.x, clickY - add.position.y) <= 26) {
-          handleSelectOrFocus(add.id);
-          clickTargetRef.current = null;
-          return;
+        if (!(add.alive ?? add.isAlive) || add.hp <= 0) continue;
+        const addPos = companionPositionsRef.current[add.id] || add.position;
+        if (!addPos) continue;
+        const dist = Math.hypot(clickX - addPos.x, clickY - addPos.y);
+        if (dist <= 34 && isOpaqueHit(add.id, addPos, 34, getSceneMonsterScale('battle'))) {
+          candidates.push({
+            id: add.id,
+            depth: viewDepthKey(addPos.x, addPos.y, viewCam),
+            dist,
+            hitRadius: 34,
+          });
         }
       }
     }
 
-    // 2. Direct Target Selection: Click on Player Character
     const pp = playerPosRef.current;
     const pUnit = units.find(u => u.isPlayer);
-    if (Math.hypot(clickX - pp.x, clickY - pp.y) <= 32) {
-      if (pUnit) {
-        handleSelectOrFocus(pUnit.id);
-        clickTargetRef.current = null;
-        return;
+    if (pUnit) {
+      const dist = Math.hypot(clickX - pp.x, clickY - pp.y);
+      if (dist <= 32 && isOpaqueHit(pUnit.id, pp, 32, hitCharScale)) {
+        candidates.push({
+          id: pUnit.id,
+          depth: viewDepthKey(pp.x, pp.y, viewCam),
+          dist,
+          hitRadius: 32,
+        });
       }
     }
 
-    // 3. Direct Target Selection: Click on AI Companion (图腾单位不可选)
     for (const u of units) {
       if (u.isPlayer || isTotemUnit(u)) continue;
-      const pos = companionPositionsRef.current[u.id];
-      if (pos && Math.hypot(clickX - pos.x, clickY - pos.y) <= 28) {
-        handleSelectOrFocus(u.id);
-        clickTargetRef.current = null;
-        return;
+      const pos = companionPositionsRef.current[u.id] || u.position;
+      if (!pos) continue;
+      const dist = Math.hypot(clickX - pos.x, clickY - pos.y);
+      if (dist <= 28 && isOpaqueHit(u.id, pos, 28, hitCharScale)) {
+        candidates.push({
+          id: u.id,
+          depth: viewDepthKey(pos.x, pos.y, viewCam),
+          dist,
+          hitRadius: 28,
+        });
       }
+    }
+
+    if (candidates.length > 0) {
+      // 按视角深度由近到远排序（depth 越大越靠前/越靠屏幕下方，优先选中最上层角色）
+      candidates.sort((a, b) => b.depth - a.depth || a.dist - b.dist);
+      handleSelectOrFocus(candidates[0].id);
+      clickTargetRef.current = null;
+      return;
     }
 
     // Click-to-move is disabled inside all dungeon phases (use WASD / chord move in combat; auto-march in maze)
@@ -3230,34 +5284,99 @@ export const CombatCanvas: React.FC<Props> = ({
       }
     };
 
-    // 1. Double click on Boss
-    if (bossUnit && (bossUnit.alive ?? bossUnit.isAlive) && runPhase !== 'TRAVEL_RECOVERY') {
+    const canvasRect = canvas.getBoundingClientRect();
+    const clickScreenX =
+      canvasRect.width > 0
+        ? ((e.clientX - canvasRect.left) * canvas.width) / canvasRect.width
+        : 0;
+    const clickScreenY =
+      canvasRect.height > 0
+        ? ((e.clientY - canvasRect.top) * canvas.height) / canvasRect.height
+        : 0;
+    const capturedIds = new Set<string>();
+    for (const rec of renderedUnitHitRecordsRef.current) {
+      capturedIds.add(rec.unitId);
+    }
+    const alphaHitId = pickUnitBySpriteAlpha(
+      renderedUnitHitRecordsRef.current,
+      clickScreenX,
+      clickScreenY,
+      {
+        canSelect: (id) => {
+          const u = unitsByIdRef.current.get(id);
+          if (u && isTotemUnit(u)) return false;
+          if (bossUnit && id === bossUnit.id) {
+            return Boolean((bossUnit.alive ?? bossUnit.isAlive) && runPhase !== 'TRAVEL_RECOVERY');
+          }
+          if (u && u.role === 'ENEMY') {
+            return Boolean((u.alive ?? u.isAlive) && u.hp > 0 && runPhase !== 'TRAVEL_RECOVERY');
+          }
+          return true;
+        },
+      }
+    );
+    if (alphaHitId) {
+      handleSelectOrFocus(alphaHitId);
+      return;
+    }
+
+    const viewCam = getViewCamera(canvas.width, canvas.height);
+    type DoubleClickCandidate = { id: string; depth: number; dist: number };
+    const candidates: DoubleClickCandidate[] = [];
+
+    // 1. Double click on Boss (仅对未采集到纸娃娃像素记录的模型兜底)
+    if (
+      bossUnit &&
+      !capturedIds.has(bossUnit.id) &&
+      (bossUnit.alive ?? bossUnit.isAlive) &&
+      runPhase !== 'TRAVEL_RECOVERY'
+    ) {
       const bp = bossPosRef.current;
       const dist = Math.hypot(clickX - bp.x, clickY - bp.y);
       if (dist <= 65) {
-        handleSelectOrFocus(bossUnit.id);
-        return;
+        candidates.push({ id: bossUnit.id, depth: viewDepthKey(bp.x, bp.y, viewCam), dist });
+      }
+    }
+
+    // 1.5 Double click on Summoned Add
+    if (runPhase !== 'TRAVEL_RECOVERY') {
+      for (const add of enemyUnitsRef.current) {
+        if (bossUnit && add.id === bossUnit.id) continue;
+        if (capturedIds.has(add.id)) continue;
+        if (!(add.alive ?? add.isAlive) || add.hp <= 0) continue;
+        const addPos = companionPositionsRef.current[add.id] || add.position;
+        if (!addPos) continue;
+        const dist = Math.hypot(clickX - addPos.x, clickY - addPos.y);
+        if (dist <= 34) {
+          candidates.push({ id: add.id, depth: viewDepthKey(addPos.x, addPos.y, viewCam), dist });
+        }
       }
     }
 
     // 2. Double click on Player
     const pp = playerPosRef.current;
-    if (Math.hypot(clickX - pp.x, clickY - pp.y) <= 35) {
-      const pUnit = units.find(u => u.isPlayer);
-      if (pUnit) {
-        handleSelectOrFocus(pUnit.id);
-        return;
+    const pUnit = units.find(u => u.isPlayer);
+    if (pUnit && !capturedIds.has(pUnit.id)) {
+      const dist = Math.hypot(clickX - pp.x, clickY - pp.y);
+      if (dist <= 35) {
+        candidates.push({ id: pUnit.id, depth: viewDepthKey(pp.x, pp.y, viewCam), dist });
       }
     }
 
     // 3. Double click on AI Companions (图腾单位不可选)
     for (const u of units) {
-      if (u.isPlayer || isTotemUnit(u)) continue;
-      const pos = companionPositionsRef.current[u.id];
-      if (pos && Math.hypot(clickX - pos.x, clickY - pos.y) <= 30) {
-        handleSelectOrFocus(u.id);
-        return;
+      if (u.isPlayer || isTotemUnit(u) || capturedIds.has(u.id)) continue;
+      const pos = companionPositionsRef.current[u.id] || u.position;
+      if (!pos) continue;
+      const dist = Math.hypot(clickX - pos.x, clickY - pos.y);
+      if (dist <= 30) {
+        candidates.push({ id: u.id, depth: viewDepthKey(pos.x, pos.y, viewCam), dist });
       }
+    }
+
+    if (candidates.length > 0) {
+      candidates.sort((a, b) => b.depth - a.depth || a.dist - b.dist);
+      handleSelectOrFocus(candidates[0].id);
     }
   };
 
@@ -3269,6 +5388,55 @@ export const CombatCanvas: React.FC<Props> = ({
 
     let animId: number;
     let tickCount = 0;
+    const SPRITE_ANIM_FPS = 12;
+    const SPRITE_ANIM_STEP_MS = 1000 / SPRITE_ANIM_FPS;
+    let spriteAnimAccumMs = 0;
+    let lastSpriteFramePerfMs = performance.now();
+    let lastRafAtPerfMs = performance.now();
+    let lastRenderEndPerfMs = lastRafAtPerfMs;
+    let windowMaxFrameMs = 0;
+    let lastTelemetryPushMs = 0;
+    let cachedLinkBeams: ReturnType<typeof resolveBossLinkBeams> = [];
+    let lastLinkBeamsComputeAtMs = -Infinity;
+    let resonanceCrystalHalfRingDrawCount = 0;
+    let bossRoomFightMsAcc = 0;
+    let prevBossRoomPhase: string | null = null;
+
+function recordResonanceCrystalHalfRingDraw(): number {
+  resonanceCrystalHalfRingDrawCount += 1;
+  return resonanceCrystalHalfRingDrawCount;
+}
+
+const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
+    const cachedUnitDepthById = new Map<string, { x: number; y: number; mode: string; yaw: number; pitch: number; depth: number }>();
+    const WINDOW_5S_MS = 5000;
+    type TimingSample5s = {
+      atPerfMs: number;
+      frameGapMs: number;
+      rafWaitMs: number;
+      renderMs: number;
+      gapOutsideRenderMs: number;
+      tickAndSyncMs: number;
+      spriteBuildMs: number;
+      spriteDrawMs: number;
+      vfxAndRingsMs: number;
+      ringsAndGroundMs: number;
+      linksAndBuffMs: number;
+      beamsOnlyMs: number;
+      buffTextOnlyMs: number;
+      hpBarsOnlyMs: number;
+      pixelVfxOnlyMs: number;
+      ccImprisonOnlyMs: number;
+      aiAndMoveMs: number;
+      spritesAndCamMs: number;
+      sctMs: number;
+    };
+    const samples5s: TimingSample5s[] = [];
+    const warmupBudget = dungeonTierRef.current === '20man' ? 24 : 10;
+    const warmupRunner = warmUpClassPixelSprites({
+      actions: ['idle', 'move'],
+      maxPerFrame: warmupBudget,
+    });
 
     // Reset maze trash when: lobby/summary, new travel segment (wipe retry / next boss / first enter), or tier/boss change
     const prevPhaseForTrash = lastPhaseForTrashResetRef.current;
@@ -3307,6 +5475,25 @@ export const CombatCanvas: React.FC<Props> = ({
 
     const render = () => {
       tickCount++;
+      frameSpriteBuildAccMs = 0;
+      frameSpriteDrawAccMs = 0;
+      const nowFramePerf = performance.now();
+      const rawRafGapMs = Math.max(0, nowFramePerf - lastRafAtPerfMs);
+      const rawWaitGapMs = Math.max(0, nowFramePerf - lastRenderEndPerfMs);
+      lastRafAtPerfMs = nowFramePerf;
+      if (rawRafGapMs > 0 && rawRafGapMs < 2000 && rawRafGapMs > windowMaxFrameMs) {
+        windowMaxFrameMs = rawRafGapMs;
+      }
+      const rawFrameDeltaMs = Math.min(250, Math.max(0, nowFramePerf - lastSpriteFramePerfMs));
+      lastSpriteFramePerfMs = nowFramePerf;
+      spriteAnimAccumMs += rawFrameDeltaMs;
+      while (spriteAnimAccumMs >= SPRITE_ANIM_STEP_MS) {
+        spriteAnimAccumMs -= SPRITE_ANIM_STEP_MS;
+        spriteAnimTimeMsRef.current += 100;
+      }
+      if (warmupRunner.total > 0) {
+        warmupRunner.warmUpStep(warmupBudget);
+      }
       const {
         units,
         bossUnit,
@@ -3345,6 +5532,18 @@ export const CombatCanvas: React.FC<Props> = ({
         if (tone === 'FRIENDLY') return prefs.showBuffTerrain;
         return prefs.showDamageTerrain;
       };
+
+      if (runPhase === 'BOSS_COMBAT') {
+        if (prevBossRoomPhase !== 'BOSS_COMBAT') {
+          bossRoomFightMsAcc = 0;
+        } else {
+          bossRoomFightMsAcc += rawFrameDeltaMs;
+        }
+      } else {
+        bossRoomFightMsAcc = 0;
+      }
+      prevBossRoomPhase = runPhase;
+      combatCanvasDebugTelemetry.bossRoomFightMs = Math.round(bossRoomFightMsAcc);
 
       // Entering PULL_APPROACH: always reset march clock (skip-travel can bypass TRAVEL frames)
       if (runPhase === 'PULL_APPROACH' && prevCanvasPhaseRef.current !== 'PULL_APPROACH') {
@@ -3420,8 +5619,31 @@ export const CombatCanvas: React.FC<Props> = ({
 
       // ── Dungeon Labyrinth Corridors (Different Mazes per Dungeon Tier) ──
       const is20Man = dungeonTierRef.current === '20man';
-      /** 20 人本战斗：人物 / 小怪精灵统一 70% 体积 */
+      /** 20 人本战斗：人物 / 小怪精灵统一 70% 体积；所有模型整体缩小 50% */
       const combatSpriteScale = is20Man ? 0.7 : 1;
+      {
+        const hitCheckNowMs = Date.now();
+        const sampleHeavyHit = (unit: Unit | null | undefined) => {
+          if (!unit) return;
+          const prevHp = prevHpByUnitIdRef.current.get(unit.id);
+          if (unit.hp <= 0 || !(unit.isAlive ?? unit.alive)) {
+            unitHitUntilRef.current.delete(unit.id);
+            unitCastUntilRef.current.delete(unit.id);
+            prevHpByUnitIdRef.current.set(unit.id, unit.hp);
+            return;
+          }
+          if (typeof prevHp === 'number' && unit.hp < prevHp) {
+            const dmg = prevHp - unit.hp;
+            if (isHeavyHitDamage(dmg, unit.maxHp, prevHp)) {
+              unitHitUntilRef.current.set(unit.id, hitCheckNowMs + HEAVY_HIT_DURATION_MS);
+            }
+          }
+          prevHpByUnitIdRef.current.set(unit.id, unit.hp);
+        };
+        for (const u of units) sampleHeavyHit(u);
+        sampleHeavyHit(bossUnit);
+        for (const e of enemyUnitsRef.current || []) sampleHeavyHit(e);
+      }
       const isNetworkGuestLive = isNetworkGuestRef.current;
       const mazeLayout = mazeLayoutRef.current || refreshMazeLayout();
       const mazeWaypoints = mazeLayout.waypoints.length
@@ -3435,7 +5657,7 @@ export const CombatCanvas: React.FC<Props> = ({
 
       // ── Synchronized Timeline Calculation (with 60fps sub-tick interpolation) ──
       const totalTProp = totalTravelMsRef.current;
-      const totalT = totalTProp && totalTProp > 0 ? totalTProp : (is20Man ? 14000 : 7000);
+      const totalT = totalTProp && totalTProp > 0 ? totalTProp : (is20Man ? 28000 : 14000);
       const remProp = travelRemainingMsRef.current;
       const rawRem = remProp !== undefined ? remProp : totalT;
       const nowPerf = performance.now();
@@ -3459,6 +5681,17 @@ export const CombatCanvas: React.FC<Props> = ({
         mazeDpsNextMsRef.current = 50;
         mazeRetaliateAccMsRef.current = 0;
         mazeHealAccMsRef.current = 0;
+      } else if (runPhase === 'TRAVEL_RECOVERY' && elapsed + 400 < lastTravelElapsedRef.current - 5000) {
+        // Guard against large clock extension (+600s) causing false reset
+      }
+      if (runPhase === 'TRAVEL_RECOVERY' && lastRemSnapshotRef.current.rem - rawRem > 5000) {
+        // When +600s extends remaining time, allow remaining encounter packs to use extended timeline windows cleanly
+        for (const mob of trashMobsRef.current) {
+          if (mob.isEncounter && !mob.isDead && !mob.isTombstone) {
+            mob.hp = mob.maxHp;
+            mob.visualHp = mob.maxHp;
+          }
+        }
       }
       lastTravelElapsedRef.current = elapsed;
 
@@ -3529,7 +5762,7 @@ export const CombatCanvas: React.FC<Props> = ({
             ?.pathT ??
           mazeLayout.trashSpawns.find((s) => s.packIndex === packIndex)?.pathT ??
           ((i + 1) / (packCount + 1)) * 0.85 + 0.08;
-        const stopDist = Math.max(0, totalMazeLen * pathT - 48);
+        const stopDist = Math.max(0, totalMazeLen * pathT - 34);
         const segStart = packCount > 0 ? (i / packCount) * 0.88 * totalT : 0;
         const segEnd = packCount > 0 ? ((i + 1) / packCount) * 0.88 * totalT : 0;
         const segLen = Math.max(1, segEnd - segStart);
@@ -3720,35 +5953,51 @@ export const CombatCanvas: React.FC<Props> = ({
                   x: targetMob.x - 20,
                   y: targetMob.y,
                 };
-            const hand = meleeHandPose(mPos, { x: targetMob.x, y: targetMob.y }, combatSpriteScale);
-            spawnHitSlash(hitFxRef.current, {
-              x: hand.x,
-              y: hand.y,
-              angle: hand.angle,
-              color: CLASS_COLORS[meleeCaster.classId as keyof typeof CLASS_COLORS] || '#EF4444',
-              scale: combatSpriteScale,
+            const isSpearMob = meleeCaster.classId === 'HUNTER' || meleeCaster.classId === 'DRUID';
+            healPixelVfxRef.current.push({
+              id: `vfx_m_${Date.now()}_${Math.random()}`,
+              kind: isSpearMob ? 'melee_spear_single' : 'melee_sword_single',
+              theme: 'physical',
+              fromX: mPos.x,
+              fromY: mPos.y,
+              toX: targetMob.x,
+              toY: targetMob.y,
+              startedAtMs: performance.now(),
+              durationMs: 360,
+              loop: false,
+              scale: 1.35 * combatSpriteScale,
             });
           } else if (rangedCaster) {
             const cPos = rangedCaster.isPlayer
               ? playerPosRef.current
               : companionPositionsRef.current[rangedCaster.id] || playerPosRef.current;
-            spawnHitProjectile(hitFxRef.current, {
+            healPixelVfxRef.current.push({
+              id: `vfx_r_${Date.now()}_${Math.random()}`,
+              kind: 'ranged_single',
+              theme: rangedCaster.classId === 'MAGE' ? 'frost' : 'nature',
               fromX: cPos.x,
               fromY: cPos.y,
               toX: targetMob.x,
               toY: targetMob.y,
-              classId: rangedCaster.classId,
-              scale: combatSpriteScale,
+              startedAtMs: performance.now(),
+              durationMs: 480,
+              loop: false,
+              scale: 1.35 * combatSpriteScale,
             });
           } else {
             const fallbackFrom = playerPosRef.current;
-            const hand = meleeHandPose(fallbackFrom, { x: targetMob.x, y: targetMob.y }, combatSpriteScale);
-            spawnHitSlash(hitFxRef.current, {
-              x: hand.x,
-              y: hand.y,
-              angle: hand.angle,
-              color: isCrit ? '#FACC15' : '#EF4444',
-              scale: combatSpriteScale,
+            healPixelVfxRef.current.push({
+              id: `vfx_m_${Date.now()}_${Math.random()}`,
+              kind: 'melee_sword_single',
+              theme: 'physical',
+              fromX: fallbackFrom.x,
+              fromY: fallbackFrom.y,
+              toX: targetMob.x,
+              toY: targetMob.y,
+              startedAtMs: performance.now(),
+              durationMs: 360,
+              loop: false,
+              scale: 1.35 * combatSpriteScale,
             });
           }
 
@@ -3803,36 +6052,23 @@ export const CombatCanvas: React.FC<Props> = ({
                   y: victim.position?.y ?? attacker.y,
                 };
 
-            // Trash return: dark-red hit FX (same combatHitFx pipeline)
-            if (
-              attacker.mobModel === 'SHADOW_CHANNELER' ||
-              attacker.mobModel === 'TWILIGHT_VOIDWEAVER' ||
-              attacker.mobModel === 'SCARLET_ACOLYTE' ||
-              attacker.mobModel === 'VENOM_WARLOCK' ||
-              attacker.mobModel === 'GOBLIN_TECH'
-            ) {
-              spawnHitProjectile(hitFxRef.current, {
-                fromX: attacker.x,
-                fromY: attacker.y,
-                toX: vPos.x,
-                toY: vPos.y,
-                color: BOSS_HIT_FX_COLOR,
-                shape: 'bolt',
-                scale: combatSpriteScale,
-              });
-            } else {
-              const hand = meleeHandPose(
-                { x: attacker.x, y: attacker.y },
-                vPos,
-                combatSpriteScale
-              );
-              spawnHitSlash(hitFxRef.current, {
-                x: hand.x,
-                y: hand.y,
-                angle: hand.angle,
-                color: BOSS_HIT_FX_COLOR,
-                scale: combatSpriteScale,
-              });
+            // Trash return: unified weapon-accurate pixel VFX
+            const trashVfx = resolveMazeTrashVfx(attacker.mobModel, attacker.name);
+            healPixelVfxRef.current.push({
+              id: `vfx_tr_${Date.now()}_${Math.random()}`,
+              kind: trashVfx.kind,
+              theme: trashVfx.theme,
+              fromX: attacker.x,
+              fromY: attacker.y,
+              toX: vPos.x,
+              toY: vPos.y,
+              startedAtMs: performance.now(),
+              durationMs: trashVfx.durationMs,
+              loop: false,
+              scale: Math.max(0.45, getSceneMonsterScale('maze') * 1.1),
+            });
+            if (healPixelVfxRef.current.length > 24) {
+              healPixelVfxRef.current.splice(0, healPixelVfxRef.current.length - 24);
             }
 
             encounterSCTRef.current.push({
@@ -3868,12 +6104,22 @@ export const CombatCanvas: React.FC<Props> = ({
               const tPos = hurt.isPlayer
                 ? playerPosRef.current
                 : companionPositionsRef.current[hurt.id] || hurt.position || hPos;
-              spawnHealSnowBurst(hitFxRef.current, {
-                actorId: healer.id,
-                x: hPos.x,
-                y: hPos.y,
-                scale: combatSpriteScale,
+              healPixelVfxRef.current.push({
+                id: `vfx_mh_${Date.now()}_${Math.random()}`,
+                kind: 'heal_single',
+                theme: 'nature',
+                fromX: hPos.x,
+                fromY: hPos.y,
+                toX: tPos.x,
+                toY: tPos.y,
+                startedAtMs: performance.now(),
+                durationMs: 420,
+                loop: false,
+                scale: 1.45,
               });
+              if (healPixelVfxRef.current.length > 24) {
+                healPixelVfxRef.current.splice(0, healPixelVfxRef.current.length - 24);
+              }
               encounterSCTRef.current.push({
                 id: `pheal_${Date.now()}_${Math.random()}`,
                 text: `+${gained}`,
@@ -4052,17 +6298,26 @@ export const CombatCanvas: React.FC<Props> = ({
        * Pre-rendered to an offscreen canvas and cached by seed to eliminate per-frame lag.
        */
       const drawPrimWalls = (layout: MazeLayout, theme: MazeLayout['theme']) => {
+        const WALL_TEX_SCALE = 2;
+        const themeId = theme?.id ?? '';
         const cache = mazeWallCanvasCacheRef.current;
-        if (cache && cache.seed === layout.seed && cache.width === width && cache.height === height) {
-          ctx.drawImage(cache.canvas, 0, 0);
+        if (
+          cache &&
+          cache.seed === layout.seed &&
+          cache.width === width &&
+          cache.height === height &&
+          cache.themeId === themeId
+        ) {
+          ctx.drawImage(cache.canvas, 0, 0, width, height);
           return;
         }
 
         const offCanvas = document.createElement('canvas');
-        offCanvas.width = width;
-        offCanvas.height = height;
+        offCanvas.width = width * WALL_TEX_SCALE;
+        offCanvas.height = height * WALL_TEX_SCALE;
         const offCtx = offCanvas.getContext('2d');
         if (!offCtx) return;
+        offCtx.scale(WALL_TEX_SCALE, WALL_TEX_SCALE);
 
         const { originX, originY } = getMazeDrawOrigin(layout, width, height);
         const { cols, rows, grid, cellSize: cs, seed } = layout;
@@ -4097,15 +6352,15 @@ export const CombatCanvas: React.FC<Props> = ({
           const cos = Math.cos(rot);
           const sin = Math.sin(rot);
           for (let p = 0; p < puffs; p++) {
-            const ox = (u01(c, r, salt + p * 3) - 0.5) * baseR * 0.55;
-            const oy = (u01(c, r, salt + p * 3 + 1) - 0.5) * baseR * 0.55;
-            const pr = baseR * (0.55 + 0.55 * u01(c, r, salt + p * 3 + 2));
+            const ox = (u01(c, r, salt + p * 3) - 0.5) * baseR * 0.45;
+            const oy = (u01(c, r, salt + p * 3 + 1) - 0.5) * baseR * 0.45;
+            const pr = baseR * (0.58 + 0.48 * u01(c, r, salt + p * 3 + 2));
             const lobes = 12 + Math.floor(u01(c, r, salt + 40 + p) * 6);
             offCtx.beginPath();
             for (let i = 0; i <= lobes; i++) {
               const t = (i / lobes) * Math.PI * 2;
-              const jig = 0.55 + 0.7 * u01(c, r, salt + 80 + p * 20 + i);
-              const bump = 1 + 0.22 * Math.sin(t * (2 + (p % 3)) + u01(c, r, salt + 5) * 6);
+              const jig = 0.62 + 0.55 * u01(c, r, salt + 80 + p * 20 + i);
+              const bump = 1 + 0.16 * Math.sin(t * (2 + (p % 3)) + u01(c, r, salt + 5) * 6);
               const px = Math.cos(t) * pr * jig * bump * stretchX;
               const py = Math.sin(t) * pr * jig * bump * stretchY;
               const x = cx + ox + px * cos - py * sin;
@@ -4157,7 +6412,7 @@ export const CombatCanvas: React.FC<Props> = ({
             fillCloud(
               x,
               y,
-              cs * (path ? 1.35 : 1.15) * (0.9 + 0.25 * u01(c, r, 1)) * edgeScale,
+              cs * (path ? 1.35 : 1.18) * (0.9 + 0.25 * u01(c, r, 1)) * edgeScale,
               c,
               r,
               10,
@@ -4206,274 +6461,149 @@ export const CombatCanvas: React.FC<Props> = ({
           }
         }
 
-        // 2) Carve cloud cavities on path
-        offCtx.fillStyle = theme.floorColor;
+        // 2) Subtle carved rim along corridor border + clean wide corridor floor
+        const carvePathPass = (radiusMult: number, fillStyle: string, alpha = 1) => {
+          offCtx.save();
+          offCtx.globalAlpha = alpha;
+          offCtx.fillStyle = fillStyle;
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+              if (!isPath(c, r)) continue;
+              const { x, y } = cellCenter(c, r);
+              const deg =
+                (isPath(c + 1, r) ? 1 : 0) +
+                (isPath(c - 1, r) ? 1 : 0) +
+                (isPath(c, r + 1) ? 1 : 0) +
+                (isPath(c, r - 1) ? 1 : 0);
+              const chamber = deg >= 3 ? 1.28 : deg <= 1 ? 1.18 : 1.08;
+              const caveR = cs * (0.58 + 0.16 * u01(c, r, 6)) * chamber * radiusMult;
+              fillCloud(x, y, caveR, c, r, 20, {
+                stretchX: 0.88 + 0.24 * u01(c, r, 7),
+                stretchY: 0.88 + 0.24 * u01(c, r, 8),
+                rot: (u01(c, r, 9) - 0.5) * Math.PI,
+                puffs: 3,
+              });
+
+              // Edge connectors — wide & continuous without pinching
+              if (isPath(c + 1, r)) {
+                const b = cellCenter(c + 1, r);
+                const mx = (x + b.x) / 2;
+                const my = (y + b.y) / 2;
+                const len = Math.hypot(b.x - x, b.y - y);
+                fillCloud(mx, my, len * 0.5 * radiusMult, c, r, 30, {
+                  stretchX: 1.22,
+                  stretchY: 0.72 + 0.12 * u01(c, r, 16),
+                  rot: Math.atan2(b.y - y, b.x - x),
+                  puffs: 2,
+                });
+              }
+              if (isPath(c, r + 1)) {
+                const b = cellCenter(c, r + 1);
+                const mx = (x + b.x) / 2;
+                const my = (y + b.y) / 2;
+                const len = Math.hypot(b.x - x, b.y - y);
+                fillCloud(mx, my, len * 0.5 * radiusMult, c, r, 35, {
+                  stretchX: 1.22,
+                  stretchY: 0.72 + 0.12 * u01(c, r, 23),
+                  rot: Math.atan2(b.y - y, b.x - x),
+                  puffs: 2,
+                });
+              }
+
+              // Soft wall-bite only into thick/solid walls (never breach a 1-cell wall separating two corridors)
+              const dirs = [
+                [1, 0],
+                [-1, 0],
+                [0, 1],
+                [0, -1],
+              ] as const;
+              for (let di = 0; di < dirs.length; di++) {
+                const [dc, dr] = dirs[di];
+                const nc = c + dc;
+                const nr = r + dr;
+                if (isPath(nc, nr)) continue;
+                if (nc <= 0 || nr <= 0 || nc >= cols - 1 || nr >= rows - 1) continue;
+                // Do not carve if another path cell sits on the opposite side of (nc, nr)
+                if (isPath(nc + dc, nr + dr)) continue;
+                if (u01(c, r, 50 + di) > 0.38) continue;
+                const wall = cellCenter(nc, nr);
+                const biteR = cs * (0.28 + 0.16 * u01(c, r, 60 + di)) * radiusMult;
+                const bx = x * 0.55 + wall.x * 0.45;
+                const by = y * 0.55 + wall.y * 0.45;
+                fillCloud(bx, by, biteR, nc, nr, 70 + di, {
+                  stretchX: 0.8 + 0.3 * u01(c, r, 80 + di),
+                  stretchY: 0.8 + 0.3 * u01(c, r, 90 + di),
+                  rot: (u01(c, r, 100 + di) - 0.5) * Math.PI,
+                  puffs: 2,
+                });
+              }
+            }
+          }
+          offCtx.restore();
+        };
+
+        // Soft stone rim outline + clean corridor floor + subtle ground stone texture
+        carvePathPass(1.12, theme.pathAccent || '#6b7280', 0.22);
+        carvePathPass(1.0, theme.floorColor, 1);
+        offCtx.save();
+        offCtx.fillStyle = 'rgba(255, 255, 255, 0.04)';
         for (let r = 0; r < rows; r++) {
           for (let c = 0; c < cols; c++) {
             if (!isPath(c, r)) continue;
             const { x, y } = cellCenter(c, r);
-            const deg =
-              (isPath(c + 1, r) ? 1 : 0) +
-              (isPath(c - 1, r) ? 1 : 0) +
-              (isPath(c, r + 1) ? 1 : 0) +
-              (isPath(c, r - 1) ? 1 : 0);
-            const chamber = deg >= 3 ? 1.35 : deg <= 1 ? 1.15 : 1;
-            const caveR = cs * (0.55 + 0.28 * u01(c, r, 6)) * chamber;
-            fillCloud(x, y, caveR, c, r, 20, {
-              stretchX: 0.75 + 0.5 * u01(c, r, 7),
-              stretchY: 0.7 + 0.55 * u01(c, r, 8),
-              rot: (u01(c, r, 9) - 0.5) * Math.PI,
-              puffs: 3 + (u01(c, r, 10) > 0.55 ? 1 : 0),
-            });
-
-            const dirs = [
-              [1, 0],
-              [-1, 0],
-              [0, 1],
-              [0, -1],
-              [1, 1],
-              [-1, 1],
-              [1, -1],
-              [-1, -1],
-            ] as const;
-            for (let di = 0; di < dirs.length; di++) {
-              const [dc, dr] = dirs[di];
-              const nc = c + dc;
-              const nr = r + dr;
-              if (isPath(nc, nr)) continue;
-              if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) continue;
-              const biteChance = deg <= 2 ? 0.55 : 0.28;
-              if (u01(c, r, 50 + di) > biteChance) continue;
-              const wall = cellCenter(nc, nr);
-              const biteR = cs * (0.35 + 0.35 * u01(c, r, 60 + di));
-              const bx = x * 0.35 + wall.x * 0.65;
-              const by = y * 0.35 + wall.y * 0.65;
-              fillCloud(bx, by, biteR, nc, nr, 70 + di, {
-                stretchX: 0.7 + 0.5 * u01(c, r, 80 + di),
-                stretchY: 0.7 + 0.5 * u01(c, r, 90 + di),
-                rot: (u01(c, r, 100 + di) - 0.5) * Math.PI,
-                puffs: 2,
-              });
-            }
-
-            // 3) Edge connectors
-            if (isPath(c + 1, r)) {
-              const b = cellCenter(c + 1, r);
-              const mx = (x + b.x) / 2 + (u01(c, r, 12) - 0.5) * cs * 0.22;
-              const my = (y + b.y) / 2 + (u01(c, r, 13) - 0.5) * cs * 0.22;
-              const len = Math.hypot(b.x - x, b.y - y);
-              fillCloud(mx, my, len * (0.42 + 0.18 * u01(c, r, 14)), c, r, 30, {
-                stretchX: 1.35 + 0.4 * u01(c, r, 15),
-                stretchY: 0.45 + 0.35 * u01(c, r, 16),
-                rot: Math.atan2(b.y - y, b.x - x) + (u01(c, r, 17) - 0.5) * 0.5,
-                puffs: 2 + (u01(c, r, 18) > 0.5 ? 1 : 0),
-              });
-            }
-            if (isPath(c, r + 1)) {
-              const b = cellCenter(c, r + 1);
-              const mx = (x + b.x) / 2 + (u01(c, r, 19) - 0.5) * cs * 0.22;
-              const my = (y + b.y) / 2 + (u01(c, r, 20) - 0.5) * cs * 0.22;
-              const len = Math.hypot(b.x - x, b.y - y);
-              fillCloud(mx, my, len * (0.42 + 0.18 * u01(c, r, 21)), c, r, 35, {
-                stretchX: 1.35 + 0.4 * u01(c, r, 22),
-                stretchY: 0.45 + 0.35 * u01(c, r, 23),
-                rot: Math.atan2(b.y - y, b.x - x) + (u01(c, r, 24) - 0.5) * 0.5,
-                puffs: 2 + (u01(c, r, 25) > 0.5 ? 1 : 0),
-              });
+            for (let k = 0; k < 2; k++) {
+              const sx = x + (u01(c, r, 140 + k * 2) - 0.5) * cs * 0.55;
+              const sy = y + (u01(c, r, 141 + k * 2) - 0.5) * cs * 0.55;
+              offCtx.beginPath();
+              offCtx.ellipse(sx, sy, cs * 0.14, cs * 0.09, u01(c, r, 150 + k) * Math.PI, 0, Math.PI * 2);
+              offCtx.fill();
             }
           }
         }
+        offCtx.restore();
 
         mazeWallCanvasCacheRef.current = {
           seed: layout.seed,
           width,
           height,
+          themeId,
           canvas: offCanvas,
         };
-        ctx.drawImage(offCanvas, 0, 0);
+        ctx.drawImage(offCanvas, 0, 0, width, height);
       };
 
-      const drawBlueExitPortal = (ex: number, ey: number) => {
-        const S = 0.3;
-        ctx.save();
-        ctx.translate(ex, ey);
-        ctx.scale(S, S);
-        const spin = (tickCount * 0.08) % (Math.PI * 2);
-        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 30);
-        glow.addColorStop(0, 'rgba(125, 211, 252, 0.9)');
-        glow.addColorStop(0.45, 'rgba(37, 99, 235, 0.55)');
-        glow.addColorStop(1, 'rgba(30, 58, 138, 0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(0, 0, 30, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.rotate(spin);
-        ctx.strokeStyle = '#38BDF8';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 22, 13, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.rotate(-spin * 2.2);
-        ctx.strokeStyle = '#60A5FA';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 14, 22, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.rotate(spin * 0.6);
-        ctx.fillStyle = 'rgba(186, 230, 253, 0.85)';
-        ctx.beginPath();
-        ctx.arc(0, 0, 5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      };
-
-      const drawEntranceMarker = (ex: number, ey: number, color: string) => {
-        // 0.1× former marker (radius 7 → 0.7); no label text
-        ctx.beginPath();
-        ctx.arc(ex, ey, 0.7, 0, Math.PI * 2);
-        ctx.fillStyle = color;
-        ctx.globalAlpha = 0.85;
-        ctx.fill();
-        ctx.globalAlpha = 1;
-      };
-
-      /** Wall cells bordering a path — cached by seed & dimensions to avoid per-frame grid scan. */
-      const collectMazeWallCandleSites = (layout: MazeLayout): Array<{ x: number; y: number }> => {
-        const cachedCandles = mazeCandleSitesCacheRef.current;
+      /** Deterministic corridor wall candles & tasteful dungeon decor — cached by seed & dungeon. */
+      const collectMazeDecorPlan = (
+        layout: MazeLayout
+      ): { candles: MazeCandlePlacement[]; decors: MazeDecorPlacement[] } => {
+        const activeDungeonId = resolveDungeonId();
+        const cachedPlan = mazeCandleSitesCacheRef.current;
         if (
-          cachedCandles &&
-          cachedCandles.seed === layout.seed &&
-          cachedCandles.width === width &&
-          cachedCandles.height === height &&
-          cachedCandles.is20Man === is20Man
+          cachedPlan &&
+          cachedPlan.seed === layout.seed &&
+          cachedPlan.width === width &&
+          cachedPlan.height === height &&
+          cachedPlan.is20Man === is20Man &&
+          cachedPlan.dungeonId === activeDungeonId
         ) {
-          return cachedCandles.sites;
+          return { candles: cachedPlan.candles, decors: cachedPlan.decors };
         }
-        const { originX, originY } = getMazeDrawOrigin(layout, width, height);
-        const { cols, rows, cellSize, grid, seed } = layout;
-        const entC = layout.entrance?.col ?? 1;
-        const entR = layout.entrance?.row ?? 1;
-        const exC = layout.exit?.col ?? cols - 2;
-        const exR = layout.exit?.row ?? rows - 2;
-
-        const isWall = (c: number, r: number) =>
-          c >= 0 && r >= 0 && c < cols && r < rows && !grid[r * cols + c];
-        const isPath = (c: number, r: number) =>
-          c >= 0 && r >= 0 && c < cols && r < rows && !!grid[r * cols + c];
-
-        // Wall candidate with direction vector pointing towards adjacent path for wall mounting
-        type CandleCand = { c: number; r: number; dx: number; dy: number };
-        const candidates: CandleCand[] = [];
-
-        // Exclude outer band (eroded rock hull) and entrance/exit proximity
-        for (let r = 2; r < rows - 2; r++) {
-          for (let c = 2; c < cols - 2; c++) {
-            if (!isWall(c, r)) continue;
-            if (Math.hypot(c - entC, r - entR) < 2.5 || Math.hypot(c - exC, r - exR) < 2.5) continue;
-
-            // Determine which neighboring cell is path
-            let dx = 0;
-            let dy = 0;
-            if (isPath(c, r + 1)) {
-              // Path is below -> candle sits on bottom wall edge shining down into corridor
-              dy = 0.35;
-            } else if (isPath(c, r - 1)) {
-              // Path is above -> candle sits on top wall edge shining up
-              dy = -0.35;
-            } else if (isPath(c + 1, r)) {
-              // Path is right -> candle sits on right wall edge
-              dx = 0.35;
-            } else if (isPath(c - 1, r)) {
-              // Path is left -> candle sits on left wall edge
-              dx = -0.35;
-            } else {
-              continue; // no direct orthogonal path border
-            }
-            candidates.push({ c, r, dx, dy });
-          }
-        }
-
-        let s = (seed >>> 0) || 1;
-        const rand = () => {
-          s = (Math.imul(1664525, s) + 1013904223) >>> 0;
-          return s / 0x100000000;
-        };
-        for (let i = candidates.length - 1; i > 0; i--) {
-          const j = Math.floor(rand() * (i + 1));
-          [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
-        }
-
-        // 数量合理：5人 12~16 盏，20人 18~24 盏，间距均匀，氛围感充足
-        const is20 = is20Man;
-        const pickN = is20
-          ? Math.max(16, Math.min(24, Math.floor(candidates.length / 10)))
-          : Math.max(12, Math.min(16, Math.floor(candidates.length / 12)));
-        const minDist = Math.max(4, Math.floor(Math.sqrt((cols * rows) / Math.max(1, pickN * 2.2))));
-        const picked: CandleCand[] = [];
-        for (const cand of candidates) {
-          if (picked.length >= pickN) break;
-          if (picked.every((p) => Math.hypot(p.c - cand.c, p.r - cand.r) >= minDist)) {
-            picked.push(cand);
-          }
-        }
-        // Fill remaining with minDist >= 3 if needed
-        for (const cand of candidates) {
-          if (picked.length >= pickN) break;
-          if (picked.some((p) => p.c === cand.c && p.r === cand.r)) continue;
-          if (picked.every((p) => Math.hypot(p.c - cand.c, p.r - cand.r) >= 3)) {
-            picked.push(cand);
-          }
-        }
-
-        const sites: Array<{ x: number; y: number }> = [];
-        for (const p of picked) {
-          sites.push({
-            x: originX + p.c * cellSize + cellSize / 2 + p.dx * cellSize,
-            y: originY + p.r * cellSize + cellSize / 2 + p.dy * cellSize,
-          });
-        }
+        const tierKey = is20Man ? '20man' : '5man';
+        const candles = collectMazeCorridorCandles(layout, { tier: tierKey });
+        const decors = collectMazeDecorations(layout, candles, {
+          dungeonId: activeDungeonId,
+          tier: tierKey,
+        });
         mazeCandleSitesCacheRef.current = {
           seed: layout.seed,
           width,
           height,
           is20Man,
-          sites,
+          dungeonId: activeDungeonId,
+          candles,
+          decors,
         };
-        return sites;
-      };
-
-      /** Candles at 30% of the old hardcoded torch size — fast direct coordinate draw without save/restore. */
-      const drawMazeWallCandle = (
-        x: number,
-        y: number,
-        torchColor: string,
-        style: 'amber' | 'violet'
-      ) => {
-        if (style === 'violet') {
-          ctx.fillStyle = '#1e1b2e';
-          ctx.fillRect(x - 0.9, y - 2.4, 1.8, 4.2);
-          const flicker = Math.sin(tickCount * 0.25 + x) * 0.9;
-          ctx.fillStyle = 'rgba(192, 38, 211, 0.28)';
-          ctx.beginPath();
-          ctx.arc(x, y, 4.8 + flicker, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#c026d3';
-          ctx.beginPath();
-          ctx.arc(x, y, 1.2, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.fillStyle = '#8B4513';
-          ctx.fillRect(x - 0.6, y - 1.8, 1.2, 3.6);
-          const flicker = Math.sin(tickCount * 0.2 + x) * 0.6;
-          ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
-          ctx.beginPath();
-          ctx.arc(x, y, 4.2 + flicker, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = torchColor || '#F59E0B';
-          ctx.beginPath();
-          ctx.arc(x, y, 1.1, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        return { candles, decors };
       };
 
         approachElapsedRef.current = 0;
@@ -4483,68 +6613,166 @@ export const CombatCanvas: React.FC<Props> = ({
 
         // Infinite/full-screen cavern floor & world grid (eliminates "island in black void" look)
         drawMazeCavernFloorWorld(ctx, viewCam, width, height, mazeTheme, is20Man);
+        // Render Prim maze rock walls & carved corridors on top of cavern backdrop
+        drawPrimWalls(mazeLayout, mazeTheme);
 
-        if (is20Man) {
-          // ── Dragon Soul (20-man Obsidian & Molten Magma) ──
-          drawPrimWalls(mazeLayout, mazeTheme);
+        // Compensate upright sprite scale so enlarging the maze keeps player & mob screen size unchanged
+        const mazeBaseZoom = getMazeBaseZoom(viewCam.mode, is20Man);
+        const mazeEntityScaleFactor = MAZE_BASELINE_ZOOM / mazeBaseZoom;
 
-          // Wall candles (30% size) — random left-right symmetric on maze walls
-          for (const site of collectMazeWallCandleSites(mazeLayout)) {
-            drawMazeWallCandle(site.x, site.y, mazeTheme?.torchColor || '#c026d3', 'violet');
-          }
+        // Collect maze terrain props, trash mobs, and party characters into a single depth-sorted list
+        // (larger screen Y / depth = closer to camera = painted later so front occludes back)
+        type MazeDepthItem = { depth: number; paint: () => void };
+        const mazeDepthItems: MazeDepthItem[] = [];
 
-          const ent = mazeLayout.entrance;
-          const ex = mazeLayout.exit;
-          drawEntranceMarker(ent.x, ent.y, '#f97316');
-          drawBlueExitPortal(ex.x, ex.y);
-        } else {
-          // ── Shadowfang Keep (5-man Castle Corridors) ──
-          drawPrimWalls(mazeLayout, mazeTheme);
+        const activeDungeonId = resolveDungeonId();
+        const { candles: mazeCandles, decors: mazeDecors } = collectMazeDecorPlan(mazeLayout);
+        const candlePropId = resolveMazeWallCandleProp(activeDungeonId);
+        const candleScreenScale = is20Man ? 0.28 : 0.34;
+        const candleDrawScale = candleScreenScale / mazeBaseZoom;
 
-          // Wall candles (30% size) — random left-right symmetric on maze walls
-          for (const site of collectMazeWallCandleSites(mazeLayout)) {
-            drawMazeWallCandle(site.x, site.y, mazeTheme?.torchColor || '#F59E0B', 'amber');
-          }
-
-          const ent = mazeLayout.entrance;
-          const ex = mazeLayout.exit;
-          drawEntranceMarker(ent.x, ent.y, '#10B981');
-          drawBlueExitPortal(ex.x, ex.y);
+        for (const candle of mazeCandles) {
+          const sp = worldToView(candle.x, candle.y, viewCam);
+          mazeDepthItems.push({
+            depth: sp.y,
+            paint: () => {
+              withUprightAt(ctx, viewCam, candle, (usp) => {
+                renderCommonPropPixel(
+                  ctx,
+                  usp.x,
+                  usp.y,
+                  candlePropId,
+                  spriteAnimTimeMsRef.current,
+                  candleDrawScale,
+                  'bottom-center'
+                );
+              });
+            },
+          });
         }
 
-        // Draw Trash Mobs (scale matches Boss room combatSpriteScale) — ISO upright billboard
-        trashMobsRef.current.forEach(mob => {
-          withUprightAt(ctx, viewCam, { x: mob.x, y: mob.y }, (sp) => {
-            const ox = mob.x;
-            const oy = mob.y;
-            mob.x = sp.x;
-            mob.y = sp.y;
-            drawTrashMob(ctx, mob, tickCount, is20Man, {
-              scale: combatSpriteScale,
-              showName: false,
-              isSelected: mob.id === selectedUnitId,
-            });
-            mob.x = ox;
-            mob.y = oy;
+        for (const decor of mazeDecors) {
+          const sp = worldToView(decor.x, decor.y, viewCam);
+          const decorScale = (decor.screenScale * (is20Man ? 0.85 : 1)) / mazeBaseZoom;
+          mazeDepthItems.push({
+            depth: decor.anchor === 'center' ? sp.y - 1000 : sp.y,
+            paint: () => {
+              withUprightAt(ctx, viewCam, decor, (usp) => {
+                const animMs = spriteAnimTimeMsRef.current;
+                switch (decor.propKey) {
+                  case 'sfk_torch_pillar':
+                    renderSfkPropPixel(ctx, usp.x, usp.y, 'sfk_torch_pillar', animMs, decorScale);
+                    break;
+                  case 'sm_banner_brazier':
+                    renderSmPropPixel(ctx, usp.x, usp.y, 'sm_banner_brazier', animMs, decorScale);
+                    break;
+                  case 'sh_burning_alley':
+                    renderShPropPixel(ctx, usp.x, usp.y, 'sh_burning_alley', animMs, decorScale);
+                    break;
+                  case 'sh_necrotic_rune':
+                    renderShPropPixel(ctx, usp.x, usp.y, 'sh_necrotic_rune', animMs, decorScale);
+                    break;
+                  case 'zg_cauldron_frost':
+                  case 'zg_cauldron_fire':
+                  case 'zg_cauldron_toxic':
+                    renderZgPropPixel(
+                      ctx,
+                      usp.x,
+                      usp.y,
+                      decor.propKey,
+                      animMs,
+                      decorScale,
+                      'bottom-center'
+                    );
+                    break;
+                  case 'ds_pillar':
+                  case 'ds_resonance_crystal':
+                  case 'ds_scorched_pit':
+                    renderDsPropPixel(
+                      ctx,
+                      usp.x,
+                      usp.y,
+                      decor.propKey,
+                      animMs,
+                      decorScale,
+                      decor.anchor
+                    );
+                    break;
+                  case 'maze_void_torch':
+                  case 'maze_mine_barrel':
+                    renderCommonPropPixel(
+                      ctx,
+                      usp.x,
+                      usp.y,
+                      decor.propKey,
+                      animMs,
+                      decorScale,
+                      decor.anchor
+                    );
+                    break;
+                }
+              });
+            },
           });
+        }
+
+        const ent = mazeLayout.entrance;
+        const ex = mazeLayout.exit;
+        const entScale = (is20Man ? 0.34 : 0.42) / mazeBaseZoom;
+        const exScale = (is20Man ? 0.44 : 0.54) / mazeBaseZoom;
+        const entSp = worldToView(ent.x, ent.y, viewCam);
+        mazeDepthItems.push({
+          depth: entSp.y,
+          paint: () => {
+            withUprightAt(ctx, viewCam, ent, (usp) => {
+              renderCommonPropPixel(
+                ctx,
+                usp.x,
+                usp.y,
+                'maze_entrance_marker',
+                spriteAnimTimeMsRef.current,
+                entScale
+              );
+            });
+          },
+        });
+        const exSp = worldToView(ex.x, ex.y, viewCam);
+        mazeDepthItems.push({
+          depth: exSp.y,
+          paint: () => {
+            withUprightAt(ctx, viewCam, ex, (usp) => {
+              renderCommonPropPixel(
+                ctx,
+                usp.x,
+                usp.y,
+                'maze_exit_portal',
+                spriteAnimTimeMsRef.current,
+                exScale
+              );
+            });
+          },
         });
 
-        // Floating SCT — upright in screen space
-        const now = Date.now();
-        encounterSCTRef.current = encounterSCTRef.current.filter(item => now - item.createdAt < 1200);
-        encounterSCTRef.current.forEach(item => {
-          const age = now - item.createdAt;
-          const progress = age / 1200;
-          const yOff = progress * 24;
-          const alpha = 1 - progress;
-          withUprightAt(ctx, viewCam, { x: item.x, y: item.y }, (sp) => {
-            ctx.save();
-            ctx.globalAlpha = alpha;
-            ctx.fillStyle = item.color;
-            ctx.font = item.isCrit ? 'bold 13px sans-serif' : 'bold 11px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText(item.text, sp.x, sp.y - yOff);
-            ctx.restore();
+        // Trash Mobs — ISO upright billboard with depth sorting (screen size unchanged)
+        trashMobsRef.current.forEach(mob => {
+          const mobSp = worldToView(mob.x, mob.y, viewCam);
+          mazeDepthItems.push({
+            depth: mobSp.y,
+            paint: () => {
+              withUprightAt(ctx, viewCam, { x: mob.x, y: mob.y }, (sp) => {
+                const ox = mob.x;
+                const oy = mob.y;
+                mob.x = sp.x;
+                mob.y = sp.y;
+                drawTrashMob(ctx, mob, tickCount, is20Man, {
+                  scale: getSceneMonsterScale('maze') * mazeEntityScaleFactor,
+                  showName: false,
+                  isSelected: mob.id === selectedUnitId,
+                });
+                mob.x = ox;
+                mob.y = oy;
+              });
+            },
           });
         });
 
@@ -4557,23 +6785,75 @@ export const CombatCanvas: React.FC<Props> = ({
           return orderA - orderB;
         });
 
+        // Real-dungeon corridor formation: Tank(s) lead in front, Melee/Ranged/Healers follow within 20 yards along the walkable path
+        const tankCount = sortedParty.filter((m) => m.role === 'TANK').length;
+        const meleeList = sortedParty.filter(
+          (m) => m.role === 'DPS' && (m.classId === 'ROGUE' || m.classId === 'DK' || m.classId === 'WARRIOR' || m.classId === 'PALADIN')
+        );
+        const rangedList = sortedParty.filter(
+          (m) => m.role === 'DPS' && !(m.classId === 'ROGUE' || m.classId === 'DK' || m.classId === 'WARRIOR' || m.classId === 'PALADIN')
+        );
+        const healerList = sortedParty.filter((m) => m.role === 'HEALER');
+        const maxTwentyYardsWorld = is20Man ? 28 : 26;
+        const maxLateralWorld = Math.max(2.2, (mazeLayout.cellSize || 16) * 0.26);
+
         sortedParty.forEach((u, rank) => {
           const isPlayer = u.isPlayer;
-          let targetPos: { x: number; y: number };
+          const isTank = u.role === 'TANK';
+          const isMelee =
+            u.role === 'DPS' &&
+            (u.classId === 'ROGUE' || u.classId === 'DK' || u.classId === 'WARRIOR' || u.classId === 'PALADIN');
+          const isHealer = u.role === 'HEALER';
+          const inPackCombat = currentEncounterPack > 0;
 
-          // Always auto-march along maze lead in maze phase
-          const rankDist = Math.max(0, mazeLeadDistRef.current - rank * (is20Man ? 8 : 14));
-          targetPos = getPointAlongMaze(rankDist);
-          if (currentEncounterPack > 0) {
-            const isTank = u.role === 'TANK';
-            const isMelee = u.role === 'DPS' && (u.classId === 'ROGUE' || u.classId === 'DK' || u.classId === 'WARRIOR' || u.classId === 'PALADIN');
-            const isHealer = u.role === 'HEALER';
-            // Tiny lateral fidget only (keep on corridor; avoid yanking into walls)
-            if (isTank) targetPos = { x: targetPos.x + 4, y: targetPos.y - 3 };
-            else if (isMelee) targetPos = { x: targetPos.x - 2, y: targetPos.y + 5 };
-            else if (isHealer) targetPos = { x: targetPos.x - 6 - (rank % 3) * 3, y: targetPos.y + 4 };
-            else targetPos = { x: targetPos.x - 5 - (rank % 3) * 3, y: targetPos.y - 4 };
+          let distBehindTank = 0;
+          let laneOffsetNorm = 0;
+
+          if (isTank) {
+            const tIdx = sortedParty.filter((m, i) => i < rank && m.role === 'TANK').length;
+            distBehindTank = inPackCombat ? -2.5 : 0;
+            if (tankCount > 1) {
+              laneOffsetNorm = ((tIdx % 2 === 0 ? -1 : 1) * 0.55);
+            }
+          } else if (isMelee) {
+            const mIdx = meleeList.indexOf(u);
+            const mRow = is20Man ? Math.floor(mIdx / 3) : Math.floor(mIdx / 2);
+            distBehindTank = (inPackCombat ? 4.5 : 7.0) + mRow * 4.5;
+            const cols = is20Man ? 3 : 2;
+            const col = mIdx % cols;
+            laneOffsetNorm = cols === 3 ? (col - 1) * 0.78 : (col === 0 ? -0.68 : 0.68);
+          } else if (isHealer) {
+            const hIdx = healerList.indexOf(u);
+            const hRow = is20Man ? Math.floor(hIdx / 3) : Math.floor(hIdx / 2);
+            distBehindTank = (inPackCombat ? 19.0 : 20.0) + hRow * 4.0;
+            const groupSize = Math.min(is20Man ? 3 : 2, Math.max(1, healerList.length - hRow * (is20Man ? 3 : 2)));
+            const col = hIdx % (is20Man ? 3 : 2);
+            laneOffsetNorm = groupSize <= 1 ? 0 : ((col / (groupSize - 1)) * 2 - 1) * 0.75;
+          } else {
+            const rIdx = rangedList.indexOf(u);
+            const rRow = is20Man ? Math.floor(rIdx / 4) : Math.floor(rIdx / 2);
+            distBehindTank = (inPackCombat ? 12.5 : 13.5) + rRow * 4.2;
+            const cols = is20Man ? 4 : 2;
+            const col = rIdx % cols;
+            laneOffsetNorm = cols === 4 ? ((col / 3) * 2 - 1) * 0.92 : (col === 0 ? -0.72 : 0.72);
           }
+
+          const clampedBehind = Math.min(maxTwentyYardsWorld, distBehindTank);
+          const rankDist = Math.max(0, Math.min(totalMazeLen, mazeLeadDistRef.current - clampedBehind));
+          const spinePos = getPointAlongMaze(rankDist);
+          const pAhead = getPointAlongMaze(Math.min(totalMazeLen, rankDist + 3));
+          const pBehind = getPointAlongMaze(Math.max(0, rankDist - 3));
+          const tx = pAhead.x - pBehind.x;
+          const ty = pAhead.y - pBehind.y;
+          const tLen = Math.hypot(tx, ty) || 1;
+          const nx = -ty / tLen;
+          const ny = tx / tLen;
+
+          const lateralOffset = laneOffsetNorm * maxLateralWorld;
+          const targetPos: { x: number; y: number } = {
+            x: spinePos.x + nx * lateralOffset,
+            y: spinePos.y + ny * lateralOffset,
+          };
 
           // Smooth Vector Lerp: Absolutely NO instant snapping/teleportation!
           const curPos = isPlayer
@@ -4610,61 +6890,113 @@ export const CombatCanvas: React.FC<Props> = ({
             u.position.y = curPos.y;
           }
 
-          // Maze: Scale matches Boss room (combatSpriteScale); ISO billboard upright at projected feet
-          const showNm = shouldShowCombatName(u, selectedUnitId, focusTargetId, prefs, localPlayerId);
-          const showHp = shouldShowUnitHpBar(u, selectedUnitId, focusTargetId, prefs, localPlayerId);
-          withUprightAt(ctx, viewCam, curPos, (sp) => {
-            drawClassCharacter(ctx, u, sp, !!isPlayer, u.id === selectedUnitId, tickCount, rank, {
-              scale: combatSpriteScale,
-              showName: showNm && !showHp,
-            });
+          const mazeMoving = dist > 0.5 || currentEncounterPack === 0;
+          (u as { isMoving?: boolean }).isMoving = mazeMoving;
+          const unitSp = worldToView(curPos.x, curPos.y, viewCam);
+          mazeDepthItems.push({
+            depth: unitSp.y,
+            paint: () => {
+              withUprightAt(ctx, viewCam, curPos, (sp) => {
+                const poseNowMs = Date.now();
+                drawClassCharacter(ctx, u, sp, !!isPlayer, u.id === selectedUnitId, tickCount, rank, {
+                  scale: getSceneCharacterScale('maze', is20Man) * mazeEntityScaleFactor,
+                  showName: false,
+                  pixelScale: 0.92,
+                  isMoving: mazeMoving,
+                  isHit: (unitHitUntilRef.current.get(u.id) ?? 0) > poseNowMs,
+                  isCasting: (unitCastUntilRef.current.get(u.id) ?? 0) > poseNowMs,
+                });
+              });
+
+              // Subtle holy beam above corpse during system mass-resurrection (progress bar is shown in TravelRecovery HUD)
+              if ((!u.alive && !u.isAlive) && (revivingUnitId || reviveProgress > 0)) {
+                ctx.save();
+                ctx.strokeStyle = '#FBBF24';
+                ctx.lineWidth = 2.0;
+                ctx.setLineDash([4, 4]);
+                ctx.beginPath();
+                ctx.moveTo(curPos.x, curPos.y - 36);
+                ctx.lineTo(curPos.x, curPos.y);
+                ctx.stroke();
+                ctx.restore();
+              }
+            },
           });
-
-          // If member is dead during system mass-resurrection (8s), show holy beam & progress bar above corpse
-          if ((!u.alive && !u.isAlive) && (revivingUnitId || reviveProgress > 0)) {
-            ctx.save();
-            ctx.strokeStyle = '#FBBF24';
-            ctx.lineWidth = 2.5;
-            ctx.setLineDash([4, 4]);
-            ctx.beginPath();
-            ctx.moveTo(curPos.x, curPos.y - 42);
-            ctx.lineTo(curPos.x, curPos.y);
-            ctx.stroke();
-            ctx.restore();
-
-            // Resurrect bar above corpse
-            ctx.fillStyle = '#000';
-            ctx.fillRect(curPos.x - 25, curPos.y - 25, 50, 6);
-            ctx.fillStyle = '#F59E0B';
-            ctx.fillRect(curPos.x - 25, curPos.y - 25, 50 * (reviveProgress || 0), 6);
-            ctx.strokeStyle = '#FFF';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(curPos.x - 25, curPos.y - 25, 50, 6);
-          }
         });
 
-        // Layer: terrain < trash < characters < hit FX < HP bars
         const nowHit = performance.now();
         pruneHitFx(hitFxRef.current, nowHit);
-        drawHitFx(ctx, hitFxRef.current, nowHit, hitFxFilter);
-        units.forEach((u, idx) => {
-          if (!shouldShowUnitHpBar(u, selectedUnitId, focusTargetId, prefs, localPlayerId)) return;
-          const pos = u.isPlayer
-            ? playerPosRef.current
-            : (companionPositionsRef.current[u.id] || { x: 160 + idx * 25, y: 150 + idx * 30 });
-          withUprightAt(ctx, viewCam, pos, (sp) => {
-            drawUnitHpBar(ctx, u, sp, {
-              scale: combatSpriteScale,
-              name: shouldShowCombatName(u, selectedUnitId, focusTargetId, prefs, localPlayerId)
-                ? u.name
-                : null,
-            });
-          });
+        drawActivePixelVfxQueue(ctx, viewCam, nowHit, is20Man, mazeEntityScaleFactor, {
+          collectDepthItems: mazeDepthItems,
+          resolveDepthAt: (wx, wy) => worldToView(wx, wy, viewCam).y,
+          charScale: getSceneCharacterScale('maze', is20Man) * mazeEntityScaleFactor,
         });
+        mazeDepthItems.sort((a, b) => a.depth - b.depth);
+        for (const item of mazeDepthItems) item.paint();
+
+        // Floating SCT — screen-space upright matching Boss Room SCT style, scaled to maze character proportions
+        const now = Date.now();
+        encounterSCTRef.current = encounterSCTRef.current.filter(item => now - item.createdAt < 1200);
+        encounterSCTRef.current.forEach(item => {
+          const age = now - item.createdAt;
+          const progress = age / 1200;
+          const yOffset = Math.sin(progress * Math.PI * 0.5) * 24;
+          const alpha = Math.max(0, 1 - Math.pow(progress, 1.4));
+          let hash = 0;
+          for (let i = 0; i < item.id.length; i++) hash = (hash << 5) - hash + item.id.charCodeAt(i);
+          const xJitter = (Math.abs(hash) % 24) - 12;
+          const basePx = item.isCrit ? 11.5 : 9.5;
+          const fontPx = is20Man ? basePx * 0.88 : basePx;
+          const headLift = is20Man ? 16 : 22;
+          const screenFeet = worldToView(item.x, item.y, viewCam);
+          enterScreenSpaceFromIso(ctx, viewCam);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(screenFeet.x + xJitter, screenFeet.y - headLift - yOffset);
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.font = `bold ${fontPx}px "Microsoft YaHei", sans-serif`;
+          ctx.lineWidth = item.isCrit ? 2.4 : 2.0;
+          ctx.strokeStyle = '#000000';
+          ctx.strokeText(item.text, 0, 0);
+          ctx.fillStyle = item.color;
+          ctx.fillText(item.text, 0, 0);
+          ctx.restore();
+          ctx.restore();
+        });
+
+        // Layer: terrain < trash & characters & VFX (depth-sorted) < hit FX < injured trash HP bars (friendly HP bars & names hidden in maze)
+        drawHitFx(ctx, hitFxRef.current, nowHit, hitFxFilter);
+        const mazeMonsterEffScale = getSceneMonsterScale('maze') * mazeEntityScaleFactor;
+        for (const mob of trashMobsRef.current) {
+          if (mob.isDead || mob.isTombstone || mob.hp <= 0 || mob.hp >= mob.maxHp) continue;
+          withUprightAt(ctx, viewCam, { x: mob.x, y: mob.y }, (sp) => {
+            drawMazeTrashHpBar(ctx, mob, sp, mazeMonsterEffScale);
+          });
+        }
 
         // Restore context to screen coordinates and apply radial vignette to fade edges naturally
         ctx.restore();
         drawMazeCavernVignetteScreen(ctx, width, height);
+        combatCanvasDebugTelemetry.runPhase = runPhase;
+        combatCanvasDebugTelemetry.viewMode = viewCam.mode;
+        combatCanvasDebugTelemetry.viewZoom = Number(
+          (viewCam.zoom && viewCam.zoom > 0 ? viewCam.zoom : 1).toFixed(2)
+        );
+        const activeMazeMobs =
+          currentEncounterPack > 0
+            ? (trashMobsRef.current || []).filter(
+                (m) => m.isEncounter && m.packIndex === currentEncounterPack && !m.isDead && !m.isTombstone
+              )
+            : (trashMobsRef.current || []).filter((m) => !m.isDead && !m.isTombstone);
+        combatCanvasDebugTelemetry.mazeMobNames = Array.from(
+          new Set(
+            activeMazeMobs
+              .map((m) => m.name)
+              .filter((n): n is string => Boolean(n && n.trim()))
+          )
+        );
+        combatCanvasDebugTelemetry.updatedAtMs = Date.now();
 
         animId = requestAnimationFrame(render);
         return;
@@ -4803,6 +7135,7 @@ export const CombatCanvas: React.FC<Props> = ({
                 withUprightAt(ctx, viewCam, bossStand, (sp) => {
                   drawBossModel(ctx, bossUnit, sp, bossUnit.id === selectedUnitId, tickCount, false, {
                     showName: prefs.showBossName && !prefs.showBossHp,
+                    scale: getSceneBossScale('maze'),
                   });
                 });
               },
@@ -4853,8 +7186,9 @@ export const CombatCanvas: React.FC<Props> = ({
                 paint: () => {
                   withUprightAt(ctx, viewCam, pos, (sp) => {
                     drawClassCharacter(ctx, u, sp, true, u.id === selectedUnitId, tickCount, idx, {
-                      scale: combatSpriteScale,
+                      scale: 0.60 * combatSpriteScale * GLOBAL_CHARACTER_SCALE * ROOM_CHARACTER_SCALE,
                       showName: showNm && !showHp,
+                      isMoving: ease < 1,
                     });
                   });
                 },
@@ -4871,8 +7205,9 @@ export const CombatCanvas: React.FC<Props> = ({
                 paint: () => {
                   withUprightAt(ctx, viewCam, pos, (sp) => {
                     drawClassCharacter(ctx, u, sp, false, u.id === selectedUnitId, tickCount, idx, {
-                      scale: combatSpriteScale,
+                      scale: 0.60 * combatSpriteScale * GLOBAL_CHARACTER_SCALE * ROOM_CHARACTER_SCALE,
                       showName: showNm && !showHp,
+                      isMoving: ease < 1,
                     });
                   });
                 },
@@ -4917,8 +7252,9 @@ export const CombatCanvas: React.FC<Props> = ({
               paint: () => {
                 withUprightAt(ctx, viewCam, pos, (sp) => {
                   drawClassCharacter(ctx, u, sp, !!u.isPlayer, u.id === selectedUnitId, tickCount, idx, {
-                    scale: combatSpriteScale,
+                    scale: 0.60 * combatSpriteScale * GLOBAL_CHARACTER_SCALE * ROOM_CHARACTER_SCALE,
                     showName: showNm && !showHp,
+                    isMoving: dist > 0.5,
                   });
                 });
               },
@@ -4931,28 +7267,37 @@ export const CombatCanvas: React.FC<Props> = ({
 
 
 
-        // HP bars above models — upright billboards
+        // HP bars & overhead names above models — upright billboards
         if (bossUnit && prefs.showBossHp) {
           withUprightAt(ctx, viewCam, bossStand, (sp) => {
             drawBossHpBar(ctx, bossUnit, sp, {
               name: prefs.showBossName ? bossUnit.name : null,
+              modelScale: getSceneBossScale('maze'),
             });
           });
         }
-        units.forEach((u, idx) => {
-          if (!shouldShowUnitHpBar(u, selectedUnitId, focusTargetId, prefs, localPlayerId)) return;
+        const approachCharEffScale = 0.60 * combatSpriteScale * GLOBAL_CHARACTER_SCALE * ROOM_CHARACTER_SCALE;
+        units.forEach((u) => {
+          if (!((u.isAlive ?? u.alive) && u.hp > 0)) return;
+          const showHp = shouldShowUnitHpBar(u, selectedUnitId, focusTargetId, prefs, localPlayerId);
+          const showNm = shouldShowCombatName(u, selectedUnitId, focusTargetId, prefs, localPlayerId);
+          if (!showHp && !showNm) return;
           let pos: { x: number; y: number };
           if (u.isPlayer && playerIsTank) pos = playerPosRef.current;
           else if (u.role === 'TANK' && !u.isPlayer) pos = tankPos;
           else if (u.isPlayer) pos = playerPosRef.current;
           else pos = companionPositionsRef.current[u.id] || { x: 100, y: 180 };
           withUprightAt(ctx, viewCam, pos, (sp) => {
-            drawUnitHpBar(ctx, u, sp, {
-              scale: combatSpriteScale,
-              name: shouldShowCombatName(u, selectedUnitId, focusTargetId, prefs, localPlayerId)
-                ? u.name
-                : null,
-            });
+            if (showHp) {
+              drawUnitHpBar(ctx, u, sp, {
+                charScale: approachCharEffScale,
+                name: showNm ? u.name : null,
+              });
+            } else if (showNm) {
+              drawUnitOverheadName(ctx, u, sp, {
+                charScale: approachCharEffScale,
+              });
+            }
           });
         });
 
@@ -5002,6 +7347,29 @@ export const CombatCanvas: React.FC<Props> = ({
       drawMazeCavernVignetteScreen(ctx, width, height);
       ctx.restore();
 
+      // Layer 2 (right above terrain): Priest & Shaman totems (lightwell / spirit_link / healing_tide / mana_tide / windfury)
+      {
+        const totemEffects = (groundEffects || [])
+          .filter((eff) => eff.kind === 'TOTEM')
+          .map((eff) => ({ eff, depth: viewDepthKey(eff.x, eff.y, viewCam) }));
+        totemEffects.sort((a, b) => a.depth - b.depth);
+        for (const { eff } of totemEffects) {
+          const commonPropId = resolveCommonPropFromGroundSpell(eff.spellId);
+          const propScale = commonPropId === 'lightwell' ? 0.56 : 0.48;
+          withUprightAt(ctx, viewCam, { x: eff.x, y: eff.y }, (sp) => {
+            renderCommonPropPixel(
+              ctx,
+              sp.x,
+              sp.y,
+              commonPropId,
+              spriteAnimTimeMsRef.current,
+              propScale,
+              'bottom-center'
+            );
+          });
+        }
+      }
+
       // Active Ground Effects → fill-only AoE rings (no edge stroke) + totem/cone overlays
       const nowFx = performance.now();
       const unitsById = new Map<string, Unit>();
@@ -5011,6 +7379,7 @@ export const CombatCanvas: React.FC<Props> = ({
         (e) => (!bossUnit || e.id !== bossUnit.id) && (e.isAlive ?? e.alive) && e.hp > 0
       );
       for (const add of livingAdds) unitsById.set(add.id, add);
+      unitsByIdRef.current = unitsById;
 
       if (pendingAoeActionsRef.current.length > 0) {
         const batch = pendingAoeActionsRef.current.splice(0, pendingAoeActionsRef.current.length);
@@ -5075,49 +7444,506 @@ export const CombatCanvas: React.FC<Props> = ({
           }
         }
       }
-      // Ground AoE rings = terrain layer (under class pulse / boss / chars)
+      const beforeVfxAndRingsPerf = performance.now();
+      let ringsAndGroundCostMs = 0;
+      let linksAndBuffCostMs = 0;
+      let beamsOnlyCostMs = 0;
+      let buffTextOnlyCostMs = 0;
+      let hpBarsOnlyCostMs = 0;
+      let pixelVfxOnlyCostMs = 0;
+      let ccImprisonOnlyCostMs = 0;
+      const beforeRingsAndGroundPerf = performance.now();
       aoeRingsRef.current = syncPersistentRingsFromGround(
         aoeRingsRef.current,
         groundEffects,
         unitsById,
         nowFx
       );
-      for (const ring of aoeRingsRef.current) {
-        if (!showAoeTone(ring.tone)) continue;
+      const baseRingRadiusPx = 36;
+      const zoomFactor = viewCam.zoom && viewCam.zoom > 0 ? viewCam.zoom : 1;
+      const groundPitch = viewCam.mode === 'ISO' ? (viewCam.pitchSin ?? 0.72) : 1;
+
+      const drawGeneralRingAtWorld = (
+        wx: number,
+        wy: number,
+        radiusPx: number | undefined,
+        theme: PixelVfxTheme
+      ) => {
+        const effR = Math.max(4, radiusPx || 45);
+        // general_ring 在 80x80 画布中为正圆（半径严格 36px），缩放 effR / 36 * zoom 后再按 groundPitch 纵深投影，
+        // 与世界空间欧氏距离半径 1:1 严格对齐且无大半径裁切
+        const ringScale = (effR / baseRingRadiusPx) * zoomFactor;
+        const rSp = worldToView(wx, wy, viewCam);
+        const progress = (nowFx % 1200) / 1200;
+        enterScreenSpaceFromIso(ctx, viewCam);
         ctx.save();
-        drawAoeRing(ctx, ring, nowFx, {
-          heightShadow: prefs.isoFxHeightShadow && prefs.canvasViewMode === 'ISO',
+        ctx.translate(rSp.x, rSp.y);
+        ctx.scale(1, groundPitch);
+        renderPixelVfx(ctx, {
+          kind: 'general_ring',
+          theme,
+          fromX: 0,
+          fromY: 0,
+          toX: 0,
+          toY: 0,
+          progress,
+          timeMs: nowFx,
+          scale: ringScale,
+          radiusPx: effR,
         });
         ctx.restore();
+        ctx.restore();
+        return ringScale;
+      };
+
+      const ringScaleByKey = new Map<string, number>();
+
+      for (const ring of aoeRingsRef.current) {
+        if (!showAoeTone(ring.tone)) continue;
+        const rKey = (ring.spellId || '').toLowerCase();
+        const ringTheme: PixelVfxTheme = resolveAoeRingVisualTheme({
+          spellId: ring.spellId,
+          tone: ring.tone,
+          visualTheme: ring.visualTheme,
+        });
+        const rScale = drawGeneralRingAtWorld(ring.x, ring.y, ring.radius, ringTheme);
+        if (rKey) ringScaleByKey.set(rKey, rScale);
       }
 
-      // Instant AoE class-color feathered pulse: above terrain rings, below boss
-      pruneClassAoePulses(classAoePulsesRef.current, nowFx);
-      drawClassAoePulses(ctx, classAoePulsesRef.current, nowFx);
+      let crystalGeCount = 0;
+      let crystalRingCount = 0;
+      let crystalSkipReason = 'none';
+      for (const r of aoeRingsRef.current) {
+        const rk = (r.spellId || '').toLowerCase();
+        if (rk.includes('resonating_crystal') || rk.includes('共鸣水晶')) crystalRingCount++;
+      }
 
-      // Form casting snowflakes; drawHitFx deferred until after boss+characters
-      for (const burst of hitFxRef.current.snowBursts) {
-        if (!burst.fading && burst.form < 1) {
-          burst.form = Math.min(1, burst.form + 0.016 / 1.2);
+      for (const eff of groundEffects || []) {
+        if (eff.kind === 'CONE_WARNING' || eff.kind === 'TOTEM') continue;
+        const eSid = (eff.spellId || '').toLowerCase();
+        const isCrystalEff = eSid.includes('resonating_crystal') || eSid.includes('共鸣水晶');
+        if (isCrystalEff) crystalGeCount++;
+        const isUtilityZone = eff.kind === 'UTILITY_ZONE';
+        const isHealZone = !isUtilityZone && eff.kind === 'HEAL_ZONE';
+        const isDamageEff = eff.kind === 'DAMAGE_ZONE';
+
+        if (!isHealZone && !isDamageEff && !isUtilityZone) {
+          if (isCrystalEff) crystalSkipReason = `zoneKind:${eff.kind}`;
+          continue;
+        }
+        if (isHealZone && !prefs.showHealTerrain) {
+          if (isCrystalEff) crystalSkipReason = 'hideHeal';
+          continue;
+        }
+        if (isDamageEff && !prefs.showDamageTerrain) {
+          if (isCrystalEff) crystalSkipReason = 'hideDmg';
+          continue;
+        }
+        if (isUtilityZone && !prefs.showBuffTerrain && !prefs.showDamageTerrain) {
+          if (isCrystalEff) crystalSkipReason = 'hideMech';
+          continue;
+        }
+
+        const alreadyDrawnByRing = aoeRingsRef.current.some(
+          (r) =>
+            r.id === eff.id ||
+            (Math.hypot(r.x - eff.x, r.y - eff.y) < 12 &&
+              ((isHealZone && r.tone === 'HEAL') ||
+                (isUtilityZone && r.tone === 'FRIENDLY') ||
+                (isDamageEff && r.tone === 'ENEMY')))
+        );
+        if (alreadyDrawnByRing) {
+          if (isCrystalEff) crystalSkipReason = `ring(${Math.round(eff.x)},${Math.round(eff.y)})`;
+          continue;
+        }
+        if (isCrystalEff) crystalSkipReason = `draw(${Math.round(eff.x)},${Math.round(eff.y)})`;
+        const effTheme: PixelVfxTheme = resolveAoeRingVisualTheme({
+          groundKind: eff.kind,
+          spellId: eff.spellId,
+          visualTheme: eff.visualTheme,
+        });
+        const eScale = drawGeneralRingAtWorld(
+          eff.x,
+          eff.y,
+          eff.radius,
+          effTheme
+        );
+        if (eSid) ringScaleByKey.set(eSid, eScale);
+      }
+      combatCanvasDebugTelemetry.crystalDebugInfo = `ge=${crystalGeCount}/ring=${crystalRingCount}/${crystalSkipReason}`;
+
+      // 2. 地面效果自身特效：颗粒尺度随角色分辨率自适应，避免大半径地面圈把颗粒像素等比放大到遮挡战局
+      type GroundDepthDraw = { depth: number; paint: () => void };
+      const groundDepthDraws: GroundDepthDraw[] = [];
+      const battleCharParticleScale = resolveAoeParticlePixelScale(
+        getSceneCharacterScale('battle', is20Man),
+        zoomFactor
+      );
+      const healZoneEffects = (groundEffects || []).filter(
+        (g) =>
+          g.kind === 'HEAL_ZONE' &&
+          !/healing_rain|healing_tide|治疗之雨|治疗之潮|morchok_pillar|ds_pillar|碎石柱|躲柱子|pillar_cover|pillar_shelter/i.test(
+            `${g.spellId || ''}`
+          ) &&
+          (g.remainingMs == null || g.remainingMs > 0)
+      );
+
+      for (const hz of healZoneEffects) {
+        const zSp = worldToView(hz.x, hz.y, viewCam);
+        groundDepthDraws.push({
+          depth: zSp.y,
+          paint: () => {
+            enterScreenSpaceFromIso(ctx, viewCam);
+            ctx.save();
+            ctx.translate(zSp.x, zSp.y);
+            ctx.scale(1, groundPitch);
+            ctx.translate(-zSp.x, -zSp.y);
+            renderPixelVfx(ctx, {
+              kind: 'heal_aoe',
+              theme: 'nature',
+              fromX: zSp.x,
+              fromY: zSp.y,
+              toX: zSp.x,
+              toY: zSp.y,
+              progress: (nowFx % 1200) / 1200,
+              timeMs: nowFx,
+              scale: battleCharParticleScale,
+              radiusPx: Math.min(180, (hz.radius || 65) * zoomFactor),
+            });
+            ctx.restore();
+            ctx.restore();
+          },
+        });
+      }
+
+      for (const hv of healPixelVfxRef.current) {
+        if (hv.kind !== 'boss_ground') continue;
+        const elapsed = nowFx - hv.startedAtMs;
+        if (!hv.loop && elapsed >= hv.durationMs) continue;
+        const rawProg = elapsed / Math.max(1, hv.durationMs);
+        const progress = hv.loop ? rawProg % 1 : Math.min(1, rawProg);
+        const fromSp = worldToView(hv.fromX, hv.fromY, viewCam);
+        const toSp = worldToView(hv.toX, hv.toY, viewCam);
+        const hvScale = Math.round(Math.min(2.4, Math.max(0.6, hv.scale * 0.55 * zoomFactor)) * 20) / 20;
+        groundDepthDraws.push({
+          depth: toSp.y,
+          paint: () => {
+            enterScreenSpaceFromIso(ctx, viewCam);
+            ctx.save();
+            ctx.translate(toSp.x, toSp.y);
+            ctx.scale(1, groundPitch);
+            ctx.translate(-toSp.x, -toSp.y);
+            renderPixelVfx(ctx, {
+              kind: hv.kind,
+              theme: hv.theme,
+              fromX: fromSp.x,
+              fromY: fromSp.y,
+              toX: toSp.x,
+              toY: toSp.y,
+              progress,
+              timeMs: nowFx,
+              scale: hvScale,
+            });
+            ctx.restore();
+            ctx.restore();
+          },
+        });
+      }
+
+      if (groundDepthDraws.length > 0) {
+        groundDepthDraws.sort((a, b) => a.depth - b.depth);
+        for (const item of groundDepthDraws) {
+          item.paint();
         }
       }
-      pruneHitFx(hitFxRef.current, nowFx, {
-        resolvePos: (unitId) => {
-          const u = unitsById.get(unitId);
-          if (!u) return null;
-          if (u.isPlayer) return { ...playerPosRef.current };
-          const c = companionPositionsRef.current[unitId];
-          if (c) return { ...c };
-          if (bossUnit && unitId === bossUnit.id) return { ...bossPosRef.current };
-          return u.position ? { x: u.position.x, y: u.position.y } : null;
-        },
-        isActorAlive: (unitId) => {
-          const u = unitsById.get(unitId);
-          return !!u && (u.isAlive ?? u.alive) && u.hp > 0;
-        },
-      });
 
+      // Prune legacy class pulses so old feathered circles never mix in
+      pruneClassAoePulses(classAoePulsesRef.current, nowFx);
+
+      // Carrier & ground target reticle rings (unified pixel VFX)
+      for (const u of units) {
+        const bombBuff = u.buffs?.find((b) => b.spellId === 'chest_bomb');
+        if (!bombBuff || !(u.isAlive ?? u.alive) || u.hp <= 0) continue;
+        const cPos = u.isPlayer
+          ? playerPosRef.current
+          : companionPositionsRef.current[u.id] || u.position;
+        if (!cPos) continue;
+        const bSp = worldToView(cPos.x, cPos.y, viewCam);
+        enterScreenSpaceFromIso(ctx, viewCam);
+        ctx.save();
+        ctx.translate(bSp.x, bSp.y);
+        ctx.scale(1, groundPitch);
+        ctx.translate(-bSp.x, -bSp.y);
+        renderPixelVfx(ctx, {
+          kind: 'boss_ground',
+          theme: 'fire',
+          fromX: bSp.x,
+          fromY: bSp.y,
+          toX: bSp.x,
+          toY: bSp.y,
+          progress: (nowFx % 1100) / 1100,
+          timeMs: nowFx,
+          scale: battleCharParticleScale * 1.1,
+        });
+        ctx.restore();
+        ctx.restore();
+      }
+      for (const u of units) {
+        const ballBuff = u.buffs?.find((b) => b.spellId === 'black_blood_ball_carrier');
+        if (!ballBuff || !(u.isAlive ?? u.alive)) continue;
+      }
+      if (groundTargetState && mouseCanvasPosRef.current) {
+        const { x, y } = mouseCanvasPosRef.current;
+        const { radius, maxRange } = groundTargetState;
+        const pPos = playerPosRef.current;
+        const dist = Math.hypot(x - pPos.x, y - pPos.y);
+        const inCanvas = x >= 30 && x <= width - 30 && y >= 30 && y <= height - 30;
+        const isAllowed = inCanvas && dist <= maxRange;
+        const gtTheme: PixelVfxTheme = resolveAoeRingVisualTheme({
+          spellId: groundTargetState.spellId,
+          groundKind: /blizzard|death_and_decay|dnd|rain_of_fire|flamestrike|frozen_orb/i.test(
+            groundTargetState.spellId || ''
+          )
+            ? 'DAMAGE_ZONE'
+            : /spirit_link|mana_tide|windfury|barrier/i.test(groundTargetState.spellId || '')
+              ? 'TOTEM'
+              : 'HEAL_ZONE',
+        });
+        drawGeneralRingAtWorld(x, y, radius || 45, isAllowed ? gtTheme : 'fire');
+        withUprightAt(ctx, viewCam, { x, y: y + radius }, (sp) => {
+          ctx.font = 'bold 10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = isAllowed ? '#E2E8F0' : '#F87171';
+          ctx.fillText(isAllowed ? '左键释放' : '超出范围', sp.x, sp.y + 14);
+        });
+      }
+
+      // Prune legacy hitFx so old vector/canvas FX never mix in
+      pruneHitFx(hitFxRef.current, nowFx);
+
+      const sceneUprightProps: Array<{ depth: number; paint: () => void }> = [];
       for (const effect of groundEffects) {
+        const effSpellLower = (effect.spellId || '').toLowerCase();
+        const sfkPropForEffect: SfkPropId | null =
+          effSpellLower.includes('desecrat') || effSpellLower.includes('亵渎')
+            ? 'sfk_desecration'
+            : effSpellLower.includes('ice_shard') ||
+                effSpellLower.includes('ice_shards') ||
+                effSpellLower.includes('寒冰碎片') ||
+                effSpellLower.includes('冰刺')
+              ? 'sfk_ice_shards'
+              : effSpellLower.includes('torch_pillar') || effSpellLower.includes('石柱火把')
+                ? 'sfk_torch_pillar'
+                : null;
+        if (sfkPropForEffect) {
+          const drawSfk = () => {
+            withUprightAt(ctx, viewCam, { x: effect.x, y: effect.y }, (sp) => {
+              renderSfkPropPixel(ctx, sp.x, sp.y, sfkPropForEffect, spriteAnimTimeMsRef.current, 0.85);
+            });
+          };
+          if (sfkPropForEffect === 'sfk_torch_pillar') {
+            sceneUprightProps.push({ depth: viewDepthKey(effect.x, effect.y, viewCam), paint: drawSfk });
+          } else {
+            drawSfk();
+          }
+          continue;
+        }
+        const dmPropForEffect: DmPropId | null =
+          effSpellLower.includes('firewall') ||
+          effSpellLower.includes('fire_wall') ||
+          effSpellLower.includes('火墙')
+            ? 'dm_firewall'
+            : effSpellLower.includes('sticky') || effSpellLower.includes('粘性炸弹')
+              ? 'dm_sticky_bomb'
+              : effSpellLower.includes('good_food') || effSpellLower.includes('好食物')
+                ? 'dm_good_food'
+                : effSpellLower.includes('bad_food') || effSpellLower.includes('坏食物')
+                  ? 'dm_bad_food'
+                  : null;
+        if (dmPropForEffect) {
+          withUprightAt(ctx, viewCam, { x: effect.x, y: effect.y }, (sp) => {
+            const propScale = dmPropForEffect === 'dm_firewall' ? 0.56 : 0.88;
+            const propOffsetY = dmPropForEffect === 'dm_firewall' ? 6 * propScale : 0;
+            renderDmPropPixel(ctx, sp.x, sp.y + propOffsetY, dmPropForEffect, spriteAnimTimeMsRef.current, propScale);
+          });
+          continue;
+        }
+        const smPropForEffect: SmPropId | null =
+          effSpellLower.includes('arcane_ring') ||
+          effSpellLower.includes('arcane_explosion') ||
+          effSpellLower.includes('奥术爆炸') ||
+          effSpellLower.includes('奥术环')
+            ? 'sm_arcane_ring'
+            : effSpellLower.includes('whirlwind_zone') ||
+                effSpellLower.includes('旋风斩危险') ||
+                effSpellLower.includes('旋风路径')
+              ? 'sm_whirlwind_zone'
+              : effSpellLower.includes('banner_brazier') ||
+                  effSpellLower.includes('血色旗帜') ||
+                  effSpellLower.includes('圣焰火盆')
+                ? 'sm_banner_brazier'
+                : effSpellLower.includes('resurrection_beam') ||
+                    effSpellLower.includes('复活光束') ||
+                    effSpellLower.includes('圣光复活')
+                  ? 'sm_resurrection_beam'
+                  : null;
+        if (smPropForEffect) {
+          const drawSm = () => {
+            withUprightAt(ctx, viewCam, { x: effect.x, y: effect.y }, (sp) => {
+              renderSmPropPixel(ctx, sp.x, sp.y, smPropForEffect, spriteAnimTimeMsRef.current, 0.88);
+            });
+          };
+          if (smPropForEffect === 'sm_banner_brazier' || smPropForEffect === 'sm_resurrection_beam') {
+            sceneUprightProps.push({ depth: viewDepthKey(effect.x, effect.y, viewCam), paint: drawSm });
+          } else {
+            drawSm();
+          }
+          continue;
+        }
+        const shPropForEffect: ShPropId | null =
+          effSpellLower.includes('burning_alley') ||
+          effSpellLower.includes('焚烧街巷') ||
+          effSpellLower.includes('街巷火堆')
+            ? 'sh_burning_alley'
+            : effSpellLower.includes('necrotic_rune') ||
+                effSpellLower.includes('通灵阵') ||
+                effSpellLower.includes('亡灵阵')
+              ? 'sh_necrotic_rune'
+              : effSpellLower.includes('slaughter_gate') ||
+                  effSpellLower.includes('屠宰房') ||
+                  effSpellLower.includes('铁栅')
+                ? 'sh_slaughter_gate'
+                : effSpellLower.includes('ruined_pillar') || effSpellLower.includes('残破石柱')
+                  ? 'sh_ruined_pillar'
+                  : effSpellLower.includes('sh_resonance_crystal') ||
+                    effSpellLower.includes('stratholme_resonance_crystal') ||
+                    (effSpellLower.includes('resonance_crystal') &&
+                      !effSpellLower.includes('ds_') &&
+                      !effSpellLower.includes('morchok'))
+                  ? 'sh_resonance_crystal'
+                  : null;
+        if (shPropForEffect) {
+          const drawSh = () => {
+            withUprightAt(ctx, viewCam, { x: effect.x, y: effect.y }, (sp) => {
+              renderShPropPixel(ctx, sp.x, sp.y, shPropForEffect, spriteAnimTimeMsRef.current, 0.88);
+            });
+          };
+          if (
+            shPropForEffect === 'sh_slaughter_gate' ||
+            shPropForEffect === 'sh_ruined_pillar' ||
+            shPropForEffect === 'sh_resonance_crystal'
+          ) {
+            sceneUprightProps.push({ depth: viewDepthKey(effect.x, effect.y, viewCam), paint: drawSh });
+          } else {
+            drawSh();
+          }
+          continue;
+        }
+        const zgPropForEffect: ZgPropId | null =
+          effSpellLower.includes('cauldron_frost') ||
+          effSpellLower.includes('冰釜') ||
+          effSpellLower === 'cauldron_marker_frost'
+            ? 'zg_cauldron_frost'
+            : effSpellLower.includes('cauldron_fire') ||
+                effSpellLower.includes('火釜') ||
+                effSpellLower === 'cauldron_marker_fire'
+              ? 'zg_cauldron_fire'
+              : effSpellLower.includes('cauldron_toxic') ||
+                  effSpellLower.includes('毒釜') ||
+                  effSpellLower === 'cauldron_marker_toxic' ||
+                  effSpellLower === 'cauldron_marker_poison'
+                ? 'zg_cauldron_toxic'
+                : effSpellLower.includes('venom_pool') ||
+                    effSpellLower.includes('毒池') ||
+                    effSpellLower.includes('毒液')
+                  ? 'zg_venom_pool'
+                  : effSpellLower.includes('brittle_barrier') ||
+                      effSpellLower.includes('脆弱屏障')
+                    ? 'zg_brittle_barrier'
+                    : effSpellLower.includes('spirit_chains') ||
+                        effSpellLower.includes('灵魂锁链') ||
+                        effSpellLower.includes('哈卡锁链')
+                      ? 'zg_spirit_chains'
+                      : null;
+        if (zgPropForEffect) {
+          const drawZg = () => {
+            withUprightAt(ctx, viewCam, { x: effect.x, y: effect.y }, (sp) => {
+              const isCauldron =
+                zgPropForEffect === 'zg_cauldron_frost' ||
+                zgPropForEffect === 'zg_cauldron_fire' ||
+                zgPropForEffect === 'zg_cauldron_toxic';
+              renderZgPropPixel(
+                ctx,
+                sp.x,
+                sp.y,
+                zgPropForEffect,
+                spriteAnimTimeMsRef.current,
+                0.88,
+                isCauldron ? 'bottom-center' : 'center'
+              );
+            });
+          };
+          if (zgPropForEffect !== 'zg_venom_pool') {
+            sceneUprightProps.push({ depth: viewDepthKey(effect.x, effect.y, viewCam), paint: drawZg });
+          } else {
+            drawZg();
+          }
+          continue;
+        }
+        const dsPropForEffect: DsPropId | null =
+          effSpellLower.includes('morchok_pillar') ||
+          effSpellLower.includes('ds_pillar') ||
+          effSpellLower.includes('碎石柱')
+            ? 'ds_pillar'
+            : effSpellLower.includes('resonating_crystal') ||
+                effSpellLower.includes('resonance_crystal') ||
+                effSpellLower.includes('共鸣水晶')
+              ? 'ds_resonance_crystal'
+              : effSpellLower.includes('void_orb') ||
+                  effSpellLower.includes('崩解之球')
+                ? 'ds_void_orb'
+                : effSpellLower.includes('ship_fire') ||
+                    effSpellLower.includes('deck_fire') ||
+                    effSpellLower.includes('飞艇火')
+                  ? 'ds_ship_fire'
+                  : effSpellLower.includes('spine_plate') ||
+                      effSpellLower.includes('龙背装甲')
+                    ? 'ds_spine_plate'
+                    : effSpellLower.includes('scorched_pit') ||
+                        effSpellLower.includes('灼热坑')
+                      ? 'ds_scorched_pit'
+                      : null;
+        if (dsPropForEffect) {
+          const drawDs = () => {
+            withUprightAt(ctx, viewCam, { x: effect.x, y: effect.y }, (sp) => {
+              renderDsPropPixel(
+                ctx,
+                sp.x,
+                sp.y,
+                dsPropForEffect,
+                spriteAnimTimeMsRef.current,
+                0.88,
+                dsPropForEffect === 'ds_resonance_crystal' || dsPropForEffect === 'ds_pillar'
+                  ? 'bottom-center'
+                  : 'center'
+              );
+            });
+          };
+          if (
+            dsPropForEffect === 'ds_pillar' ||
+            dsPropForEffect === 'ds_resonance_crystal' ||
+            dsPropForEffect === 'ds_void_orb'
+          ) {
+            sceneUprightProps.push({ depth: viewDepthKey(effect.x, effect.y, viewCam), paint: drawDs });
+          } else {
+            drawDs();
+          }
+          continue;
+        }
+        if (effect.kind === 'TOTEM') {
+          // Already rendered right above terrain (layer priority second only to terrain)
+          continue;
+        }
         ctx.save();
         if (effect.kind === 'CONE_WARNING') {
           // 锥形：伤害红填充；描边按施法者敌我
@@ -5125,52 +7951,6 @@ export const CombatCanvas: React.FC<Props> = ({
           drawConeWarning(ctx, effect, {
             friendlyCaster: coneOwner ? !isEnemyActorUnit(coneOwner) : false,
           });
-        } else if (effect.kind === 'TOTEM') {
-          const cx = effect.x;
-          const cy = effect.y;
-          const sid = (effect.spellId || '').toLowerCase();
-          const isLightwell =
-            sid.includes('lightwell') || sid.includes('light_well') || sid.includes('圣光井');
-          if (isLightwell) {
-            // 圣光井：蜡烛同尺寸的小井（石圈 + 中央圣光），光圈由 AoE ring 绘制
-            ctx.fillStyle = '#94A3B8';
-            ctx.beginPath();
-            ctx.ellipse(cx, cy + 1, 4.5, 2.2, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = '#64748B';
-            ctx.lineWidth = 1;
-            ctx.stroke();
-            ctx.fillStyle = '#CBD5E1';
-            ctx.fillRect(cx - 3, cy - 6, 6, 7);
-            ctx.strokeStyle = '#64748B';
-            ctx.strokeRect(cx - 3, cy - 6, 6, 7);
-            ctx.fillStyle = 'rgba(16, 185, 129, 0.85)';
-            ctx.beginPath();
-            ctx.ellipse(cx, cy - 3, 2, 2.4, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = 'rgba(254, 249, 195, 0.95)';
-            ctx.beginPath();
-            ctx.ellipse(cx, cy - 3.5, 1, 1.3, 0, 0, Math.PI * 2);
-            ctx.fill();
-          } else {
-            // Candle-sized totem marker (thin wax + small flame); radius fill comes from AoE ring
-            ctx.fillStyle = '#C4A574';
-            ctx.fillRect(cx - 1.5, cy - 7, 3, 9);
-            ctx.strokeStyle = '#3F2A14';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(cx, cy - 7);
-            ctx.lineTo(cx, cy - 9.5);
-            ctx.stroke();
-            ctx.fillStyle = '#FBBF24';
-            ctx.beginPath();
-            ctx.ellipse(cx, cy - 12, 2.2, 3.6, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#F97316';
-            ctx.beginPath();
-            ctx.ellipse(cx, cy - 11.2, 1.1, 1.8, 0, 0, Math.PI * 2);
-            ctx.fill();
-          }
         } else if (effect.spellId === 'cookie_bad_food' || effect.spellId === 'cookie_good_food') {
           const isBad = effect.spellId === 'cookie_bad_food';
           ctx.fillStyle = isBad ? '#A855F7' : '#22C55E';
@@ -5200,14 +7980,7 @@ export const CombatCanvas: React.FC<Props> = ({
         } else if (effect.spellId === 'morchok_pillar') {
           const px = effect.x;
           const py = effect.y;
-          // 虚线安全区边界
-          ctx.strokeStyle = 'rgba(52, 211, 153, 0.85)';
-          ctx.lineWidth = 1.8;
-          ctx.setLineDash([5, 4]);
-          ctx.beginPath();
-          ctx.arc(px, py, effect.radius || 55, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.setLineDash([]);
+          // 虚线安全区边界保持全透明
           // 2.5D 碎石柱石块
           ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
           ctx.beginPath();
@@ -5242,61 +8015,9 @@ export const CombatCanvas: React.FC<Props> = ({
             ctx.fillText('🛡️ 碎石柱安全区', sp.x, sp.y - 34);
           });
         } else if (effect.spellId === 'resonating_crystal') {
-          const cx = effect.x;
-          const cy = effect.y;
-          ctx.strokeStyle = 'rgba(96, 165, 250, 0.85)';
-          ctx.lineWidth = 1.5;
-          ctx.setLineDash([4, 4]);
-          ctx.beginPath();
-          ctx.arc(cx, cy, effect.radius || 28, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.fillStyle = '#3B82F6';
-          ctx.beginPath();
-          ctx.moveTo(cx, cy - 20);
-          ctx.lineTo(cx + 9, cy - 6);
-          ctx.lineTo(cx + 5, cy + 4);
-          ctx.lineTo(cx - 5, cy + 4);
-          ctx.lineTo(cx - 9, cy - 6);
-          ctx.closePath();
-          ctx.fill();
-          ctx.strokeStyle = '#DBEAFE';
-          ctx.lineWidth = 1.2;
-          ctx.stroke();
-          withUprightAt(ctx, viewCam, { x: cx, y: cy }, (sp) => {
-            ctx.font = 'bold 10px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
-            ctx.fillText('💎 靠近吸收', sp.x + 1, sp.y - 25);
-            ctx.fillStyle = '#93C5FD';
-            ctx.fillText('💎 靠近吸收', sp.x, sp.y - 26);
-          });
+          // 共鸣水晶已由 ds_resonance_crystal 像素模型 + 黄色一般光圈（底座中心对齐圆心）渲染
         } else if ((effect.spellId || '').startsWith('cauldron_marker_')) {
-          const cx = effect.x;
-          const cy = effect.y;
-          const kind = (effect.spellId || '').replace('cauldron_marker_', '');
-          const fill = kind === 'frost' ? '#38BDF8' : kind === 'fire' ? '#F97316' : '#84CC16';
-          const label = kind === 'frost' ? '❄️ 冰釜' : kind === 'fire' ? '🔥 火釜' : '☠️ 毒釜';
-          // 铁锅底座 + 药水液面
-          ctx.fillStyle = '#334155';
-          ctx.beginPath();
-          ctx.ellipse(cx, cy + 2, 11, 7, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = fill;
-          ctx.beginPath();
-          ctx.ellipse(cx, cy - 1, 8, 4.5, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#E2E8F0';
-          ctx.lineWidth = 1;
-          ctx.stroke();
-          withUprightAt(ctx, viewCam, { x: cx, y: cy }, (sp) => {
-            ctx.font = 'bold 10px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
-            ctx.fillText(label, sp.x + 1, sp.y - 13);
-            ctx.fillStyle = '#FFFFFF';
-            ctx.fillText(label, sp.x, sp.y - 14);
-          });
+          // 已绑定 zg_cauldron_frost / zg_cauldron_fire / zg_cauldron_toxic 像素模型
         } else if (effect.spellId === 'zonozz_ball_target') {
           const zx = effect.x;
           const zy = effect.y;
@@ -5359,6 +8080,7 @@ export const CombatCanvas: React.FC<Props> = ({
         ctx.restore();
       }
 
+      const beforeAiAndMovePerf = performance.now();
       const stepRemotePosition = (
         kinId: string,
         pos: { x: number; y: number },
@@ -5454,10 +8176,10 @@ export const CombatCanvas: React.FC<Props> = ({
         : undefined;
       const bossFacingRad = resolveUnitFacingRad({
         position: bossPos,
-        isMoving: isBossMovingRef.current,
-        moveDx: bossMoveDirRef.current.dx,
-        moveDy: bossMoveDirRef.current.dy,
-        targetPos: bossTargetPos ?? null,
+        isMoving: false,
+        moveDx: 0,
+        moveDy: 0,
+        targetPos: bossTargetPos ?? primaryTankPos ?? null,
         fallbackFacingRad: (bossUnit as { facingRad?: number } | undefined)?.facingRad,
       });
       if (bossUnit) {
@@ -5481,6 +8203,49 @@ export const CombatCanvas: React.FC<Props> = ({
           }
         }
       }
+
+      const aiPersonalityCache = new Map<string, ReturnType<typeof createAIPersonality>>();
+      const getCachedAiPersonality = (unit: Unit) => {
+        const key = `${unit.id || ''}::${unit.name || ''}`;
+        let p = aiPersonalityCache.get(key);
+        if (!p) {
+          p = createAIPersonality(unit.name, unit.id);
+          aiPersonalityCache.set(key, p);
+        }
+        return p;
+      };
+      const companionFormationCacheRef =
+        (companionFidgetRef as unknown as {
+          __formationCache?: Record<
+            string,
+            ReturnType<typeof evaluateGroundFormationPosition>
+          >;
+        }).__formationCache ?? {};
+      (
+        companionFidgetRef as unknown as {
+          __formationCache?: Record<
+            string,
+            ReturnType<typeof evaluateGroundFormationPosition>
+          >;
+        }
+      ).__formationCache = companionFormationCacheRef;
+
+      const sharedAllyPositions = units
+        .filter((a) => (a.isAlive ?? a.alive) && a.hp > 0 && !isTotemUnit(a))
+        .map((a) => {
+          const ap = a.isPlayer
+            ? playerPosRef.current
+            : companionPositionsRef.current[a.id] || a.position;
+          return ap ? { id: a.id, x: ap.x, y: ap.y, unit: a } : null;
+        })
+        .filter((x): x is { id: string; x: number; y: number; unit: Unit } => x !== null);
+      const sharedFriendlyUnitIds = new Set(
+        units.filter((x) => x.role !== 'ENEMY').map((x) => x.id)
+      );
+      const bossCastingSpellName = (
+        bossUnit as { castingSpellName?: string } | undefined
+      )?.castingSpellName;
+      const nowAiMs = performance.now();
 
       units.forEach((u, idx) => {
         if (u.isPlayer) return;
@@ -5513,62 +8278,56 @@ export const CombatCanvas: React.FC<Props> = ({
         // 1. 默认阵型：与 PULL_APPROACH 共用 getCombatFormationPos，开怪不瞬移
         const defaultTarget = getCombatFormationPos(u, idx, bossPos, hpPct);
 
-        // 2. 走位可行域求交：躲红圈 → 仇恨纠偏 → 危血绿圈 → 健康输出位叠层 → 主坦 25 码
-        const looseAddForTank =
-          u.role === 'TANK'
-            ? findLooseAddForTank(u, enemyUnitsRef.current, bossUnit, units)
-            : null;
-        const priorityAddForDps =
-          u.role === 'DPS'
-            ? enemyUnitsRef.current.find(
-                (e) =>
-                  (!bossUnit || e.id !== bossUnit.id) &&
-                  (e.alive ?? e.isAlive) &&
-                  e.hp > 0 &&
-                  isPriorityMechanicAdd(e)
-              ) ?? null
-            : null;
-        const focusEnemy = looseAddForTank || priorityAddForDps;
-        const attackTargetPos = focusEnemy?.position
-          ? { x: focusEnemy.position.x, y: focusEnemy.position.y }
-          : bossPos;
+        // 2. 走位可行域求交：每 3 帧按 idx 错峰重算阵型决策，其余帧复用上一决策并每帧平滑移动
+        let formationResult = companionFormationCacheRef[u.id];
+        if (!formationResult || tickCount % 3 === idx % 3) {
+          const looseAddForTank =
+            u.role === 'TANK'
+              ? findLooseAddForTank(u, enemyUnitsRef.current, bossUnit, units)
+              : null;
+          const priorityAddForDps =
+            u.role === 'DPS'
+              ? enemyUnitsRef.current.find(
+                  (e) =>
+                    (!bossUnit || e.id !== bossUnit.id) &&
+                    (e.alive ?? e.isAlive) &&
+                    e.hp > 0 &&
+                    isPriorityMechanicAdd(e)
+                ) ?? null
+              : null;
+          const focusEnemy = looseAddForTank || priorityAddForDps;
+          const attackTargetPos = focusEnemy?.position
+            ? { x: focusEnemy.position.x, y: focusEnemy.position.y }
+            : bossPos;
 
-        const allyPositions = units
-          .filter((a) => (a.isAlive ?? a.alive) && a.hp > 0 && !isTotemUnit(a))
-          .map((a) => {
-            const ap = a.isPlayer
-              ? playerPosRef.current
-              : companionPositionsRef.current[a.id] || a.position;
-            return ap ? { id: a.id, x: ap.x, y: ap.y, unit: a } : null;
-          })
-          .filter((x): x is { id: string; x: number; y: number; unit: Unit } => x !== null);
-        const dungeonPriorityZone = computeDungeonPriorityZone({
-          unit: u,
-          boss: bossUnit,
-          bossPos,
-          allies: allyPositions,
-          groundEffects,
-          bossCastingSpellName: (bossUnit as { castingSpellName?: string } | undefined)?.castingSpellName,
-        });
+          const dungeonPriorityZone = computeDungeonPriorityZone({
+            unit: u,
+            boss: bossUnit,
+            bossPos,
+            allies: sharedAllyPositions,
+            groundEffects,
+            bossCastingSpellName,
+          });
 
-        const friendlyUnitIds = new Set(units.filter((x) => x.role !== 'ENEMY').map((x) => x.id));
-        const formationResult = evaluateGroundFormationPosition({
-          currentPos: pos,
-          unit: u,
-          groundEffects,
-          defaultTarget,
-          bossPos,
-          attackTargetPos,
-          tankPos: primaryTank && primaryTank.id !== u.id ? primaryTankPos : undefined,
-          bossFacingRad,
-          bossTargetUnitId: bossTargetId,
-          aggroIsNonTank,
-          nearestHealerPos,
-          isPrimaryTank: !!primaryTank && primaryTank.id === u.id,
-          dungeonPriorityZone,
-          friendlyUnitIds,
-          nowMs: performance.now(),
-        });
+          formationResult = evaluateGroundFormationPosition({
+            currentPos: pos,
+            unit: u,
+            groundEffects,
+            defaultTarget,
+            bossPos,
+            attackTargetPos,
+            tankPos: primaryTank && primaryTank.id !== u.id ? primaryTankPos : undefined,
+            bossFacingRad,
+            bossTargetUnitId: bossTargetId,
+            aggroIsNonTank,
+            nearestHealerPos,
+            isPrimaryTank: !!primaryTank && primaryTank.id === u.id,
+            dungeonPriorityZone,
+            friendlyUnitIds: sharedFriendlyUnitIds,
+            nowMs: nowAiMs,
+          });
+          companionFormationCacheRef[u.id] = formationResult;
+        }
 
         targetX = formationResult.targetPos.x;
         targetY = formationResult.targetPos.y;
@@ -5587,7 +8346,7 @@ export const CombatCanvas: React.FC<Props> = ({
             companionFidgetRef.current[u.id] = fidget;
           }
 
-          const nowMs = performance.now();
+          const nowMs = nowAiMs;
           const frameDtMs = 1000 / 60;
           const movedPx = Math.hypot(pos.x - fidget.lastX, pos.y - fidget.lastY);
           fidget.lastX = pos.x;
@@ -5603,7 +8362,7 @@ export const CombatCanvas: React.FC<Props> = ({
             fidget.ox = 0;
             fidget.oy = 0;
           } else {
-            const personality = createAIPersonality(u.name, u.id);
+            const personality = getCachedAiPersonality(u);
             const idleThresholdMs = resolveFidgetIdleThresholdMs(personality, {
               role: u.role,
               isMeleeDps: isMeleeDpsUnit(u),
@@ -5635,7 +8394,9 @@ export const CombatCanvas: React.FC<Props> = ({
                   };
                   if (
                     groundEffects.some(
-                      (g) => !isFriendlyGroundEffect(g, friendlyUnitIds) && isPosInHazard(trial, g)
+                      (g) =>
+                        !isFriendlyGroundEffect(g, sharedFriendlyUnitIds) &&
+                        isPosInHazard(trial, g)
                     )
                   ) {
                     ox = 0;
@@ -5822,8 +8583,28 @@ export const CombatCanvas: React.FC<Props> = ({
         return null;
       };
 
+      const resolveActionTargetPos = (
+        rec: { targetId?: string; x?: number; y?: number } | undefined | null
+      ): { x: number; y: number } | null => {
+        if (!rec) return null;
+        if (rec.targetId) {
+          const tPos = resolvePosByUnitId(rec.targetId);
+          if (tPos) return tPos;
+        }
+        if (typeof rec.x === 'number' && typeof rec.y === 'number') {
+          return { x: rec.x, y: rec.y };
+        }
+        return null;
+      };
+
       const resolveUnitLookTarget = (u: Unit): { x: number; y: number } | null => {
+        const ownActPos = resolveActionTargetPos(lastActionTargetByActorRef.current[u.id]);
         if (u.role === 'ENEMY' || u.classId === 'BOSS') {
+          if (ownActPos) return ownActPos;
+          if (u.targetId && u.targetId !== u.id) {
+            const ownEnemyTargetPos = resolvePosByUnitId(u.targetId);
+            if (ownEnemyTargetPos) return ownEnemyTargetPos;
+          }
           return bossTargetPos ?? primaryTankPos ?? null;
         }
         if (u.isPlayer) {
@@ -5831,19 +8612,33 @@ export const CombatCanvas: React.FC<Props> = ({
           u.targetId = selectedUnitId ?? null;
           const selPos = resolvePosByUnitId(selectedUnitId);
           if (selPos) return selPos;
+          const otherActorTargetPos = resolveActionTargetPos(playerLastOtherActionTargetRef.current);
+          if (otherActorTargetPos) return otherActorTargetPos;
           if (bossUnit && ((bossUnit.isAlive ?? bossUnit.alive) && bossUnit.hp > 0)) {
             return { ...bossPosRef.current };
           }
           return null;
         }
-        // AI 与远端玩家：优先朝向各自服务器同步的 targetId，绝不使用本地玩家的 selectedUnitId
+        // 每个 AI 独立计算朝向：优先最近一次自身技能/攻击目标，其次自身 targetId
+        if (ownActPos) return ownActPos;
         if (u.targetId && u.targetId !== u.id) {
           const ownTargetPos = resolvePosByUnitId(u.targetId);
           if (ownTargetPos) return ownTargetPos;
         }
-        // 若已有服务端同步的朝向弧度，交给 fallbackFacingRad 保持
-        if (typeof u.facingRad === 'number' && Number.isFinite(u.facingRad)) {
-          return null;
+        if (u.role === 'HEALER') {
+          const hurtAlly = units.find(
+            (ally) =>
+              ally.id !== u.id &&
+              ally.role !== 'ENEMY' &&
+              (ally.isAlive ?? ally.alive) &&
+              ally.hp > 0 &&
+              ally.hp < ally.maxHp * 0.9
+          );
+          if (hurtAlly) {
+            const hurtPos = resolvePosByUnitId(hurtAlly.id);
+            if (hurtPos) return hurtPos;
+          }
+          if (primaryTankPos) return primaryTankPos;
         }
         if (bossUnit && ((bossUnit.isAlive ?? bossUnit.alive) && bossUnit.hp > 0)) {
           return { ...bossPosRef.current };
@@ -5876,194 +8671,511 @@ export const CombatCanvas: React.FC<Props> = ({
         });
         (u as { facingRad?: number }).facingRad = facingRad;
       }
+      if (bossUnit) {
+        const bMove = bossMoveDirRef.current;
+        const bMoving = isBossMovingRef.current || Math.hypot(bMove.dx, bMove.dy) > 0.15;
+        (bossUnit as { facingRad?: number }).facingRad = resolveUnitFacingRad({
+          position: bossPos,
+          isMoving: bMoving,
+          moveDx: bMove.dx,
+          moveDy: bMove.dy,
+          targetPos: resolveUnitLookTarget(bossUnit),
+          fallbackFacingRad: (bossUnit as { facingRad?: number }).facingRad,
+        });
+      }
+      for (const add of livingAdds) {
+        if (!add.position) continue;
+        const aMove = unitMoveDirRef.current[add.id] || { dx: 0, dy: 0 };
+        const aMoving =
+          !!(add as { isMoving?: boolean }).isMoving || Math.hypot(aMove.dx, aMove.dy) > 0.15;
+        (add as { facingRad?: number }).facingRad = resolveUnitFacingRad({
+          position: add.position,
+          isMoving: aMoving,
+          moveDx: aMove.dx,
+          moveDy: aMove.dy,
+          targetPos: resolveUnitLookTarget(add),
+          fallbackFacingRad: (add as { facingRad?: number }).facingRad,
+        });
+      }
       lastPlayerPosForFacingRef.current = { ...playerPosRef.current };
+      const afterAiAndMovePerf = performance.now();
+      const aiAndMoveCostMs = Math.max(0, afterAiAndMovePerf - beforeAiAndMovePerf);
 
-      // Layer: terrain auras < boss/chars (camera depth) < hit FX < HP bars < SCT
-      // ISO: closer-to-camera billboards paint later (painter's algorithm)
+      const afterRingsAndGroundPerf = performance.now();
+      ringsAndGroundCostMs = Math.max(0, afterRingsAndGroundPerf - beforeRingsAndGroundPerf);
+      const beforeLinksAndBuffPerf = performance.now();
+      const battleBossScale = getSceneBossScale('battle');
+      const battleMonsterScale = getSceneMonsterScale('battle');
+      const combatCharEffScale = getSceneCharacterScale('battle', is20Man);
+
+      if (nowFx - lastLinkBeamsComputeAtMs >= 80 || lastLinkBeamsComputeAtMs < 0) {
+        lastLinkBeamsComputeAtMs = nowFx;
+        cachedLinkBeams = resolveBossLinkBeams({
+          units,
+          enemyUnits: enemyUnitsRef.current,
+          bossUnit,
+          groundEffects,
+          resolveUnitPos: (unitId) => {
+            const u = unitsById.get(unitId);
+            if (u) {
+              if (u.isPlayer) return { ...playerPosRef.current };
+              const c = companionPositionsRef.current[unitId];
+              if (c) return { ...c };
+              if (bossUnit && unitId === bossUnit.id) return { ...bossPosRef.current };
+              return u.position ? { x: u.position.x, y: u.position.y } : null;
+            }
+            if (bossUnit && unitId === bossUnit.id) return { ...bossPosRef.current };
+            const e = (enemyUnitsRef.current || []).find((x) => x.id === unitId);
+            return e?.position ? { x: e.position.x, y: e.position.y } : null;
+          },
+        });
+      }
+      const bossLinkBeams = cachedLinkBeams;
       {
+        const selfUnit = units.find((u) => u.isPlayer) || units.find((u) => u.id === localPlayerId);
+        const selfPos = selfUnit
+          ? selfUnit.isPlayer
+            ? playerPosRef.current
+            : companionPositionsRef.current[selfUnit.id] || selfUnit.position || null
+          : null;
+        const crystals = (groundEffects || []).filter((g) => g.spellId === 'resonating_crystal');
+        let nearestDist: number | null = null;
+        if (selfPos && crystals.length > 0) {
+          nearestDist = crystals.reduce(
+            (minD, c) => Math.min(minD, Math.hypot(c.x - selfPos.x, c.y - selfPos.y)),
+            Infinity
+          );
+          if (!Number.isFinite(nearestDist)) nearestDist = null;
+        }
+        const hasLinkBuff = Boolean(
+          selfUnit?.buffs?.some((b) => b.spellId === 'resonating_crystal_link')
+        );
+        const selfSrvUnit = selfUnit
+          ? units.find((u) => u.id === selfUnit.id)
+          : undefined;
+        const selfSrvPos = selfSrvUnit?.position;
+        const srvDist =
+          selfSrvPos && crystals.length > 0
+            ? Math.round(
+                crystals.reduce(
+                  (minD, c) => Math.min(minD, Math.hypot(c.x - selfSrvPos.x, c.y - selfSrvPos.y)),
+                  Infinity
+                )
+              )
+            : -1;
+        const srvHasLink = Boolean(
+          selfSrvUnit?.buffs?.some((b) => b.spellId === 'resonating_crystal_link')
+        );
+        const linkedCount = (units || []).reduce(
+          (acc, u) =>
+            acc +
+            (u.buffs || []).filter((b) => b.spellId === 'resonating_crystal_link').length,
+          0
+        );
+        const fightMs = Math.round(bossRoomFightMsAcc);
+        recordCrystalLinkTrace({
+          distPx: nearestDist,
+          hasLinkBuff: selfUnit ? hasLinkBuff : null,
+          debugDetail: `cry=${crystals.length}|srvD=${srvDist}|srvL=${srvHasLink ? 1 : 0}|lnk=${linkedCount}|fMs=${fightMs}`,
+        });
+      }
+      const bombCarrierUnits: Unit[] = [];
+      const ballCarrierUnits: Unit[] = [];
+      const imprisonedUnits: Array<{ unit: Unit; ccTheme: PixelVfxTheme }> = [];
+      for (const u of units) {
+        const alive = (u.isAlive ?? u.alive) && u.hp > 0;
+        if (alive && u.buffs?.some((b) => b.spellId === 'chest_bomb')) {
+          bombCarrierUnits.push(u);
+        }
+        if ((u.isAlive ?? u.alive) && u.buffs?.some((b) => b.spellId === 'black_blood_ball_carrier')) {
+          ballCarrierUnits.push(u);
+        }
+        if (alive) {
+          const ccVfx = resolveUnitCcVfx(u);
+          if (ccVfx) {
+            imprisonedUnits.push({ unit: u, ccTheme: ccVfx.theme });
+          }
+        }
+      }
+
+      // Layer: terrain < totems < terrain auras < upright props & boss & chars & links & combat VFX (camera depth) < HP bars < SCT
+      // ISO: closer-to-camera items paint later so Boss/pillars naturally occlude back-side fighting
+      {
+        renderedUnitHitRecordsRef.current = [];
         type DepthSprite = { depth: number; paint: () => void };
-        const sprites: DepthSprite[] = [];
+        const sprites: DepthSprite[] = [...sceneUprightProps];
+        const camMode = viewCam.mode;
+        const camYaw = viewCam.yawRad ?? 0;
+        const camPitch = viewCam.pitchSin ?? 0.72;
+        const getCachedDepth = (id: string, wx: number, wy: number) => {
+          const prev = cachedUnitDepthById.get(id);
+          if (
+            prev &&
+            prev.x === wx &&
+            prev.y === wy &&
+            prev.mode === camMode &&
+            prev.yaw === camYaw &&
+            prev.pitch === camPitch
+          ) {
+            return prev.depth;
+          }
+          const d = viewDepthKey(wx, wy, viewCam);
+          cachedUnitDepthById.set(id, {
+            x: wx,
+            y: wy,
+            mode: camMode,
+            yaw: camYaw,
+            pitch: camPitch,
+            depth: d,
+          });
+          return d;
+        };
+        const isInViewport = (wx: number, wy: number, marginPx = 110) => {
+          const sp = worldToView(wx, wy, viewCam);
+          return (
+            sp.x >= -marginPx &&
+            sp.x <= width + marginPx &&
+            sp.y >= -marginPx &&
+            sp.y <= height + marginPx
+          );
+        };
         if (bossUnit) {
           const bPos = bossPosRef.current;
           const bFacing = (bossUnit as { facingRad?: number }).facingRad || 0;
-          sprites.push({
-            depth: viewDepthKey(bPos.x, bPos.y, viewCam),
-            paint: () => {
-              withUprightAt(ctx, viewCam, bPos, (sp) => {
-                drawBossModel(
-                  ctx,
-                  bossUnit,
-                  sp,
-                  bossUnit.id === selectedUnitId,
-                  tickCount,
-                  isBossMovingRef.current,
-                  {
-                    showName: prefs.showBossName && !prefs.showBossHp,
-                    facingRad: viewRelativeFacingRad(bFacing, viewCam),
-                  }
-                );
-              });
-            },
-          });
+          if (isInViewport(bPos.x, bPos.y, 140)) {
+            const bossDepth = getCachedDepth(`boss_${bossUnit.id}`, bPos.x, bPos.y);
+            sprites.push({
+              depth: bossDepth,
+              paint: () => {
+                withUprightAt(ctx, viewCam, bPos, (sp) => {
+                  captureUnitSpriteHit(bossUnit.id, bossDepth, () => {
+                    const bossPoseNowMs = Date.now();
+                    drawBossModel(
+                      ctx,
+                      bossUnit,
+                      sp,
+                      bossUnit.id === selectedUnitId,
+                      tickCount,
+                      isBossMovingRef.current,
+                      {
+                        showName: prefs.showBossName && !prefs.showBossHp,
+                        facingRad: viewRelativeFacingRad(bFacing, viewCam),
+                        scale: battleBossScale,
+                        isHit: (unitHitUntilRef.current.get(bossUnit.id) ?? 0) > bossPoseNowMs,
+                        isCasting: (unitCastUntilRef.current.get(bossUnit.id) ?? 0) > bossPoseNowMs,
+                      }
+                    );
+                  });
+                });
+              },
+            });
+          }
         }
         for (const add of livingAdds) {
           const aPos = add.position || { x: bossPosRef.current.x + 40, y: bossPosRef.current.y + 30 };
-          const showAddHpBar =
-            prefs.showAddHp || add.id === selectedUnitId || add.id === focusTargetId;
-          const showAddNameOnly =
-            (prefs.showAddName || add.id === selectedUnitId) && !showAddHpBar;
+          if (!isInViewport(aPos.x, aPos.y, 90)) continue;
+          const addDepth = getCachedDepth(`add_${add.id}`, aPos.x, aPos.y);
           sprites.push({
-            depth: viewDepthKey(aPos.x, aPos.y, viewCam),
+            depth: addDepth,
             paint: () => {
               withUprightAt(ctx, viewCam, aPos, (sp) => {
-                drawEnemyAddModel(ctx, add, sp, add.id === selectedUnitId, tickCount, {
-                  showName: showAddNameOnly,
+                captureUnitSpriteHit(add.id, addDepth, () => {
+                  drawEnemyAddModel(ctx, add, sp, add.id === selectedUnitId, tickCount, {
+                    showName: false,
+                    scale: battleMonsterScale,
+                  });
                 });
               });
             },
           });
         }
+        // 距离本地玩家最远的 15 名非玩家角色（AI / 其它玩家）：动画帧刷新降为 2fps（每 500ms 进一档），减轻远端精灵重绘与缓存压力
+        const distant2FpsIds = new Set<string>();
+        {
+          const pPos = playerPosRef.current;
+          const nonPlayerCandidates: Array<{ id: string; distSq: number }> = [];
+          for (let i = 0; i < units.length; i++) {
+            const candidate = units[i];
+            if (!candidate || candidate.isPlayer || isTotemUnit(candidate)) continue;
+            const cPos =
+              companionPositionsRef.current[candidate.id] ||
+              candidate.position || { x: 160 + i * 25, y: 150 + i * 30 };
+            const dx = cPos.x - pPos.x;
+            const dy = cPos.y - pPos.y;
+            nonPlayerCandidates.push({ id: candidate.id, distSq: dx * dx + dy * dy });
+          }
+          if (nonPlayerCandidates.length > 15) {
+            nonPlayerCandidates.sort((a, b) => b.distSq - a.distSq);
+            for (let i = 0; i < 15; i++) {
+              distant2FpsIds.add(nonPlayerCandidates[i].id);
+            }
+          }
+        }
+        const twoFpsAnimTimeMs = Math.floor(spriteAnimTimeMsRef.current / 500) * 500;
+        const overlapDimmedIds = is20Man
+          ? (() => {
+              const topThreatTargetIds = collectLivingThreatTargetIds(
+                bossUnit,
+                livePropsRef.current.bossTargetId,
+                livingAdds
+              );
+              const overlapCandidates = units
+                .map((u, idx) => {
+                  if (!isLivingFriendlyForOverlap(u)) return null;
+                  const pos = u.isPlayer
+                    ? playerPosRef.current
+                    : companionPositionsRef.current[u.id] || { x: 160 + idx * 25, y: 150 + idx * 30 };
+                  if (!isInViewport(pos.x, pos.y, 90)) return null;
+                  const sp = worldToView(pos.x, pos.y, viewCam);
+                  return {
+                    id: u.id,
+                    sx: sp.x,
+                    sy: sp.y,
+                    depth: getCachedDepth(`unit_${u.id}`, pos.x, pos.y),
+                    isPlayer: Boolean(u.isPlayer),
+                    role: u.role,
+                  };
+                })
+                .filter((c): c is NonNullable<typeof c> => c !== null);
+              return resolveBossRoomOverlapDimmedIds(overlapCandidates, {
+                is20Man: true,
+                localPlayerId,
+                selectedUnitId,
+                focusTargetId,
+                topThreatTargetIds,
+                overlapW: Math.max(16, 40 * combatCharEffScale),
+                overlapH: Math.max(20, 56 * combatCharEffScale),
+              });
+            })()
+          : new Set<string>();
+
         units.forEach((u, idx) => {
           const isPlayer = u.isPlayer;
           const pos = isPlayer
             ? playerPosRef.current
             : companionPositionsRef.current[u.id] || { x: 160 + idx * 25, y: 150 + idx * 30 };
+          if (!isInViewport(pos.x, pos.y, 90)) return;
+          const isDistant2Fps = !isPlayer && distant2FpsIds.has(u.id);
           const showNm = shouldShowCombatName(u, selectedUnitId, focusTargetId, prefs, localPlayerId);
           const showHp = shouldShowUnitHpBar(u, selectedUnitId, focusTargetId, prefs, localPlayerId);
           const wFacing = (u as { facingRad?: number }).facingRad || 0;
+          const unitAnimTimeMs = isDistant2Fps ? twoFpsAnimTimeMs : spriteAnimTimeMsRef.current;
+          const unitDepth = getCachedDepth(`unit_${u.id}`, pos.x, pos.y);
           sprites.push({
-            depth: viewDepthKey(pos.x, pos.y, viewCam),
+            depth: unitDepth,
             paint: () => {
               withUprightAt(ctx, viewCam, pos, (sp) => {
                 const isAsphyxiated = Boolean(u.buffs?.some((b) => b.spellId === 'asphyxiate'));
-                const isIceTombed = Boolean(u.buffs?.some((b) => b.spellId === 'ice_tomb'));
-                const isStunned =
-                  !isAsphyxiated &&
-                  !isIceTombed &&
-                  Boolean(u.buffs?.some((b) => (b.tags as string[] | undefined)?.includes('STUN')));
-                const isSilenced =
-                  !isAsphyxiated &&
-                  !isIceTombed &&
-                  !isStunned &&
-                  Boolean(u.buffs?.some((b) => (b.tags as string[] | undefined)?.includes('SILENCE')));
 
-                // 窒息术：人物悬空 + 暗影窒息锁链环
+                // 窒息术：人物悬空，锁链/禁锢特效由像素特效 cc_imprison 统一渲染
                 const drawSp = isAsphyxiated
                   ? { x: sp.x, y: sp.y - 14 - Math.sin(tickCount * 0.25 + idx) * 2.5 }
                   : sp;
 
-                if (isAsphyxiated) {
-                  ctx.save();
-                  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-                  ctx.beginPath();
-                  ctx.ellipse(sp.x, sp.y + 8, 11, 4.5, 0, 0, Math.PI * 2);
-                  ctx.fill();
-                  ctx.restore();
-                }
-
-                drawClassCharacter(ctx, u, drawSp, !!isPlayer, u.id === selectedUnitId, tickCount, idx, {
-                  showName: showNm && !showHp,
-                  facingRad: viewRelativeFacingRad(wFacing, viewCam),
-                });
-
-                if (isAsphyxiated) {
-                  const pulse = 0.65 + 0.35 * Math.sin(tickCount * 0.32 + idx);
-                  ctx.save();
-                  ctx.strokeStyle = `rgba(168, 85, 247, ${0.85 * pulse})`;
-                  ctx.lineWidth = 2;
-                  ctx.beginPath();
-                  ctx.ellipse(drawSp.x, drawSp.y - 6, 15, 7, 0, 0, Math.PI * 2);
-                  ctx.stroke();
-                  ctx.strokeStyle = `rgba(216, 180, 254, ${0.7 * pulse})`;
-                  ctx.lineWidth = 1.2;
-                  ctx.beginPath();
-                  ctx.ellipse(drawSp.x, drawSp.y - 14, 10, 4.5, 0, 0, Math.PI * 2);
-                  ctx.stroke();
-                  ctx.restore();
-                } else if (isIceTombed) {
-                  ctx.save();
-                  ctx.fillStyle = 'rgba(56, 189, 248, 0.32)';
-                  ctx.strokeStyle = 'rgba(186, 230, 253, 0.9)';
-                  ctx.lineWidth = 2;
-                  ctx.beginPath();
-                  ctx.moveTo(drawSp.x, drawSp.y - 30);
-                  ctx.lineTo(drawSp.x + 16, drawSp.y - 10);
-                  ctx.lineTo(drawSp.x + 11, drawSp.y + 10);
-                  ctx.lineTo(drawSp.x - 11, drawSp.y + 10);
-                  ctx.lineTo(drawSp.x - 16, drawSp.y - 10);
-                  ctx.closePath();
-                  ctx.fill();
-                  ctx.stroke();
-                  ctx.restore();
-                } else if (isStunned || isSilenced) {
-                  ctx.save();
-                  const angle = tickCount * 0.18 + idx;
-                  ctx.strokeStyle = isStunned ? 'rgba(250, 204, 21, 0.85)' : 'rgba(147, 197, 253, 0.85)';
-                  ctx.lineWidth = 1.6;
-                  ctx.beginPath();
-                  ctx.ellipse(drawSp.x, drawSp.y - 24, 10, 4, 0, 0, Math.PI * 2);
-                  ctx.stroke();
-                  if (isStunned) {
-                    for (let k = 0; k < 2; k++) {
-                      const a = angle + k * Math.PI;
-                      ctx.fillStyle = '#FDE047';
-                      ctx.beginPath();
-                      ctx.arc(drawSp.x + Math.cos(a) * 10, drawSp.y - 24 + Math.sin(a) * 4, 2.2, 0, Math.PI * 2);
-                      ctx.fill();
-                    }
+                captureUnitSpriteHit(u.id, unitDepth, () => {
+                  const shouldDim = overlapDimmedIds.has(u.id);
+                  if (shouldDim) {
+                    ctx.save();
+                    ctx.globalAlpha *= 0.8;
                   }
-                  ctx.restore();
+                  const unitPoseNowMs = Date.now();
+                  drawClassCharacter(ctx, u, drawSp, !!isPlayer, u.id === selectedUnitId, tickCount, idx, {
+                    showName: showNm && !showHp,
+                    facingRad: viewRelativeFacingRad(wFacing, viewCam),
+                    scale: combatCharEffScale,
+                    animTimeMs: unitAnimTimeMs,
+                    isMoving: Boolean((u as { isMoving?: boolean }).isMoving),
+                    isHit: (unitHitUntilRef.current.get(u.id) ?? 0) > unitPoseNowMs,
+                    isCasting: (unitCastUntilRef.current.get(u.id) ?? 0) > unitPoseNowMs,
+                  });
+                  if (shouldDim) {
+                    ctx.restore();
+                  }
+                });
+                if (!isDistant2Fps || u.id === selectedUnitId) {
+                  const hasBlackBloodBall = Boolean(
+                    u.buffs?.some((b) => b.spellId === 'black_blood_ball_carrier')
+                  );
+                  if (hasBlackBloodBall) {
+                    renderDsPropPixel(
+                      ctx,
+                      drawSp.x,
+                      drawSp.y - 18,
+                      'ds_void_orb',
+                      unitAnimTimeMs,
+                      0.52,
+                      'center'
+                    );
+                  }
                 }
               });
             },
           });
         });
+
+        // Boss/Crystal/Toxic tether beams sorted by midpoint depth & scaled to actor/crystal size
+        for (const beam of bossLinkBeams) {
+          const zoomMul = viewCam.zoom && viewCam.zoom > 0 ? viewCam.zoom : 1;
+          const playerScaleRatio = combatCharEffScale / 0.384;
+          const bossScaleRatio = battleBossScale / 0.627;
+          const fromUnit = beam.fromUnitId ? unitsById.get(beam.fromUnitId) ?? (bossUnit?.id === beam.fromUnitId ? bossUnit : (enemyUnitsRef.current || []).find((e) => e.id === beam.fromUnitId) ?? null) : null;
+          const toUnit = beam.toUnitId ? unitsById.get(beam.toUnitId) ?? (bossUnit?.id === beam.toUnitId ? bossUnit : (enemyUnitsRef.current || []).find((e) => e.id === beam.toUnitId) ?? null) : null;
+          const beamScale =
+            beam.kind === 'conductive_crystal'
+              ? Math.max(0.7, Math.min(2.2, 0.88 * bossScaleRatio * zoomMul))
+              : Math.max(0.6, Math.min(1.9, 0.78 * playerScaleRatio * zoomMul));
+          const beamTheme: PixelVfxTheme =
+            beam.kind === 'toxic_link'
+              ? 'nature'
+              : beam.kind === 'conductive_crystal'
+                ? 'frost'
+                : beam.danger
+                  ? 'fire'
+                  : 'frost';
+          const beamDepth =
+            (viewDepthKey(beam.fromX, beam.fromY, viewCam) +
+              viewDepthKey(beam.toX, beam.toY, viewCam)) *
+              0.5 +
+            0.25;
+          sprites.push({
+            depth: beamDepth,
+            paint: () => {
+              const aSp = worldToView(beam.fromX, beam.fromY, viewCam);
+              const bSp = worldToView(beam.toX, beam.toY, viewCam);
+              const fromAnchor =
+                !beam.fromIsTerrain && beam.fromUnitId
+                  ? resolveUnitVfxAnchors({
+                      unit: fromUnit,
+                      unitId: beam.fromUnitId,
+                      screenX: aSp.x,
+                      screenY: aSp.y,
+                      viewFacingRad:
+                        fromUnit && typeof (fromUnit as { facingRad?: number }).facingRad === 'number'
+                          ? viewRelativeFacingRad((fromUnit as { facingRad?: number }).facingRad!, viewCam)
+                          : Math.atan2(bSp.y - aSp.y, bSp.x - aSp.x),
+                      zoom: zoomMul,
+                      charScale: combatCharEffScale,
+                      bossScale: battleBossScale,
+                      monsterScale: battleMonsterScale,
+                      monsterBodyScale: fromUnit
+                        ? resolveMonsterBodyScale(fromUnit.summonSpellId || fromUnit.id || '', fromUnit.name)
+                        : 1,
+                    })
+                  : null;
+              const toAnchor = beam.toUnitId
+                ? resolveUnitVfxAnchors({
+                    unit: toUnit,
+                    unitId: beam.toUnitId,
+                    screenX: bSp.x,
+                    screenY: bSp.y,
+                    zoom: zoomMul,
+                    charScale: combatCharEffScale,
+                    bossScale: battleBossScale,
+                    monsterScale: battleMonsterScale,
+                    monsterBodyScale: toUnit
+                      ? resolveMonsterBodyScale(toUnit.summonSpellId || toUnit.id || '', toUnit.name)
+                      : 1,
+                  })
+                : null;
+              const endpoints = resolveVfxScreenEndpoints({
+                kind: 'link_tether',
+                fallbackFrom: aSp,
+                fallbackTo: bSp,
+                fromAnchor,
+                toAnchor,
+                fromIsTerrain: beam.fromIsTerrain,
+              });
+              enterScreenSpaceFromIso(ctx, viewCam);
+              ctx.save();
+              renderPixelVfx(ctx, {
+                kind: 'link_tether',
+                theme: beamTheme,
+                linkVariant: beam.kind,
+                danger: beam.danger,
+                fromX: endpoints.from.x,
+                fromY: endpoints.from.y,
+                toX: endpoints.to.x,
+                toY: endpoints.to.y,
+                progress: (nowFx % 1200) / 1200,
+                timeMs: nowFx,
+                scale: beamScale,
+              });
+              ctx.restore();
+              ctx.restore();
+            },
+          });
+        }
+
+        // Combat pixel VFX queued in healPixelVfxRef sorted by 2.5D contact/unit depth
+        drawActivePixelVfxQueue(ctx, viewCam, nowFx, is20Man, 1, {
+          collectDepthItems: sprites,
+          resolveDepthAt: (wx, wy) => viewDepthKey(wx, wy, viewCam),
+          charScale: combatCharEffScale,
+        });
+
+        // Imprison / fear / silence / mind-control / stun / ice-tomb lock chains anchored to unit scale & depth
+        for (const { unit: u, ccTheme } of imprisonedUnits) {
+          const uPos = u.isPlayer
+            ? playerPosRef.current
+            : companionPositionsRef.current[u.id] || u.position;
+          if (!uPos) continue;
+          sprites.push({
+            depth: viewDepthKey(uPos.x, uPos.y, viewCam) + 0.3,
+            paint: () => {
+              withUprightAt(ctx, viewCam, uPos, (sp) => {
+                renderPixelVfx(ctx, {
+                  kind: 'cc_imprison',
+                  theme: ccTheme,
+                  fromX: sp.x,
+                  fromY: sp.y,
+                  toX: sp.x,
+                  toY: sp.y,
+                  progress: (nowFx % 900) / 900,
+                  timeMs: nowFx,
+                  scale: Math.max(0.32, combatCharEffScale * 1.15),
+                });
+              });
+            },
+          });
+        }
+
         sprites.sort((a, b) => a.depth - b.depth);
         for (const s of sprites) s.paint();
       }
+      const afterSpritesPerf = performance.now();
+      const spritesAndCamCostMs = Math.max(0, afterSpritesPerf - afterAiAndMovePerf);
+      // Toxic link overhead warning labels stay crisp above scene sprites
+      for (const beam of bossLinkBeams) {
+        if (beam.kind !== 'toxic_link') continue;
+        const aSp = worldToView(beam.fromX, beam.fromY, viewCam);
+        const bSp = worldToView(beam.toX, beam.toY, viewCam);
+        const zoomMul = viewCam.zoom && viewCam.zoom > 0 ? viewCam.zoom : 1;
+        const playerScaleRatio = combatCharEffScale / 0.384;
+        const liftY = 14 * playerScaleRatio * zoomMul;
+        const mx = (aSp.x + bSp.x) * 0.5;
+        const my = (aSp.y + bSp.y) * 0.5 - liftY - 10 * zoomMul;
+        enterScreenSpaceFromIso(ctx, viewCam);
+        ctx.save();
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        const label = beam.danger ? '🟢 拉开扯断!' : '🟢 即将扯断';
+        ctx.fillStyle = 'rgba(0,0,0,0.78)';
+        ctx.fillText(label, mx + 1, my + 1);
+        ctx.fillStyle = beam.danger ? '#BEF264' : '#86EFAC';
+        ctx.fillText(label, mx, my);
+        ctx.restore();
+        ctx.restore();
+      }
+      const afterBeamsPerf = performance.now();
+      beamsOnlyCostMs = Math.max(0, afterBeamsPerf - beforeLinksAndBuffPerf);
 
-      const bossLinkBeams = resolveBossLinkBeams({
-        units,
-        enemyUnits: enemyUnitsRef.current,
-        bossUnit,
-        groundEffects,
-        resolveUnitPos: (unitId) => {
-          const u = unitsById.get(unitId);
-          if (u) {
-            if (u.isPlayer) return { ...playerPosRef.current };
-            const c = companionPositionsRef.current[unitId];
-            if (c) return { ...c };
-            if (bossUnit && unitId === bossUnit.id) return { ...bossPosRef.current };
-            return u.position ? { x: u.position.x, y: u.position.y } : null;
-          }
-          if (bossUnit && unitId === bossUnit.id) return { ...bossPosRef.current };
-          const e = (enemyUnitsRef.current || []).find((x) => x.id === unitId);
-          return e?.position ? { x: e.position.x, y: e.position.y } : null;
-        },
-      });
-      drawBossLinkBeams(ctx, bossLinkBeams, tickCount);
-
-      // Helix 胸弹携带者：随人实时移动的 55px 爆炸警戒圈
-      for (const u of units) {
-        const bombBuff = u.buffs?.find((b) => b.spellId === 'chest_bomb');
-        if (!bombBuff || !(u.isAlive ?? u.alive) || u.hp <= 0) continue;
+      // Helix 胸弹携带者提示标签
+      for (const u of bombCarrierUnits) {
         const cPos = u.isPlayer
           ? playerPosRef.current
           : companionPositionsRef.current[u.id] || u.position;
         if (!cPos) continue;
-        const pulse = 0.22 + 0.12 * Math.sin(tickCount * 0.28);
         ctx.save();
-        ctx.fillStyle = `rgba(239, 68, 68, ${pulse.toFixed(2)})`;
-        ctx.beginPath();
-        ctx.arc(cPos.x, cPos.y, 55, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(248, 113, 113, 0.9)';
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([5, 4]);
-        ctx.beginPath();
-        ctx.arc(cPos.x, cPos.y, 55, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
         withUprightAt(ctx, viewCam, cPos, (sp) => {
           ctx.font = 'bold 10px sans-serif';
           ctx.textAlign = 'center';
@@ -6075,97 +9187,83 @@ export const CombatCanvas: React.FC<Props> = ({
         ctx.restore();
       }
 
-      drawHitFx(ctx, hitFxRef.current, nowFx, hitFxFilter);
-
-      // Zonozz 黑光球持球者视觉特效：连线指引 + 脚下脉冲圈 + 头顶黑光球
-      for (const u of units) {
+      // Zonozz 黑光球持球者头顶提示
+      for (const u of ballCarrierUnits) {
         const ballBuff = u.buffs?.find((b) => b.spellId === 'black_blood_ball_carrier');
-        if (!ballBuff || !(u.isAlive ?? u.alive)) continue;
+        if (!ballBuff) continue;
         const cPos = u.isPlayer
           ? playerPosRef.current
           : companionPositionsRef.current[u.id] || u.position || { x: 200, y: 200 };
-        const bPos = bossPosRef.current;
-        const pulse = 0.5 + 0.5 * Math.sin(tickCount * 0.22);
-
-        ctx.save();
-        // Dashed tether line from carrier to Boss
-        ctx.strokeStyle = `rgba(250, 204, 21, ${0.55 + pulse * 0.35})`;
-        ctx.lineWidth = 2.4;
-        ctx.setLineDash([7, 5]);
-        ctx.beginPath();
-        ctx.moveTo(cPos.x, cPos.y);
-        ctx.lineTo(bPos.x, bPos.y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Pulsing carrier ring
-        ctx.strokeStyle = '#C084FC';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(cPos.x, cPos.y, 20 + pulse * 5, 0, Math.PI * 2);
-        ctx.stroke();
-
         const sec = Math.max(0, (ballBuff.remainingMs || 0) / 1000).toFixed(1);
         withUprightAt(ctx, viewCam, cPos, (sp) => {
-          // Floating Void Orb above carrier (upright circle)
-          const orbY = sp.y - 38 + Math.sin(tickCount * 0.16) * 3;
-          const grad = ctx.createRadialGradient(sp.x, orbY, 2, sp.x, orbY, 14);
-          grad.addColorStop(0, '#09090B');
-          grad.addColorStop(0.55, '#6D28D9');
-          grad.addColorStop(1, 'rgba(192, 132, 252, 0)');
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(sp.x, orbY, 14, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#FDE047';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(sp.x, orbY, 9, 0, Math.PI * 2);
-          ctx.stroke();
-
           ctx.font = 'bold 11px sans-serif';
           ctx.textAlign = 'center';
           ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
-          ctx.fillText(`⚫ 持球！去撞Boss (${sec}s)`, sp.x + 1, orbY - 15);
+          ctx.fillText(`⚫ 持球！去撞Boss (${sec}s)`, sp.x + 1, sp.y - 54);
           ctx.fillStyle = '#FDE047';
-          ctx.fillText(`⚫ 持球！去撞Boss (${sec}s)`, sp.x, orbY - 16);
+          ctx.fillText(`⚫ 持球！去撞Boss (${sec}s)`, sp.x, sp.y - 55);
         });
-        ctx.restore();
       }
+      const afterBuffTextPerf = performance.now();
+      buffTextOnlyCostMs = Math.max(0, afterBuffTextPerf - afterBeamsPerf);
 
-      // HP bars overlay — upright billboards above models
+      // HP bars & overhead names overlay — upright billboards above models
       if (bossUnit && prefs.showBossHp) {
         withUprightAt(ctx, viewCam, bossPosRef.current, (sp) => {
           drawBossHpBar(ctx, bossUnit, sp, {
             name: prefs.showBossName ? bossUnit.name : null,
+            modelScale: battleBossScale,
           });
         });
       }
       for (const add of livingAdds) {
         const showAddHpBar =
           prefs.showAddHp || add.id === selectedUnitId || add.id === focusTargetId;
-        if (!showAddHpBar) continue;
+        const showAddNameOnly =
+          (prefs.showAddName || add.id === selectedUnitId) && !showAddHpBar;
+        if (!showAddHpBar && !showAddNameOnly) continue;
         const aPos = add.position || { x: bossPosRef.current.x + 40, y: bossPosRef.current.y + 30 };
         withUprightAt(ctx, viewCam, aPos, (sp) => {
-          drawEnemyAddHpBar(ctx, add, sp, {
-            name: prefs.showAddName ? add.name : null,
-          });
+          if (showAddHpBar) {
+            drawEnemyAddHpBar(ctx, add, sp, {
+              name: prefs.showAddName || add.id === selectedUnitId ? add.name : null,
+              battleMonsterScale,
+            });
+          } else if (showAddNameOnly) {
+            drawEnemyAddOverheadName(ctx, add, sp, { battleMonsterScale });
+          }
         });
       }
       units.forEach((u, idx) => {
-        if (!shouldShowUnitHpBar(u, selectedUnitId, focusTargetId, prefs, localPlayerId)) return;
+        if (!((u.isAlive ?? u.alive) && u.hp > 0)) return;
+        const showHp = shouldShowUnitHpBar(u, selectedUnitId, focusTargetId, prefs, localPlayerId);
+        const showNm = shouldShowCombatName(u, selectedUnitId, focusTargetId, prefs, localPlayerId);
+        if (!showHp && !showNm) return;
         const pos = u.isPlayer
           ? playerPosRef.current
           : (companionPositionsRef.current[u.id] || { x: 160 + idx * 25, y: 150 + idx * 30 });
         withUprightAt(ctx, viewCam, pos, (sp) => {
-          drawUnitHpBar(ctx, u, sp, {
-            name: shouldShowCombatName(u, selectedUnitId, focusTargetId, prefs, localPlayerId)
-              ? u.name
-              : null,
-          });
+          if (showHp) {
+            drawUnitHpBar(ctx, u, sp, {
+              charScale: combatCharEffScale,
+              name: showNm ? u.name : null,
+            });
+          } else if (showNm) {
+            drawUnitOverheadName(ctx, u, sp, {
+              charScale: combatCharEffScale,
+            });
+          }
         });
       });
+      const afterHpBarsPerf = performance.now();
+      hpBarsOnlyCostMs = Math.max(0, afterHpBarsPerf - afterBuffTextPerf);
 
+      pixelVfxOnlyCostMs = 0;
+      ccImprisonOnlyCostMs = 0;
+
+      const afterVfxAndRingsPerf = performance.now();
+      linksAndBuffCostMs = Math.max(0, afterVfxAndRingsPerf - beforeLinksAndBuffPerf);
+      const beforeSctPerf = performance.now();
       // ── Draw Floating Combat Text (SCT) ────────────────────────────────────
       // 范围由 combatDisplayPrefs 控制（默认：我伤/我疗/疗我/伤我；友方伤/疗关）
       const nowSCT = Date.now();
@@ -6183,7 +9281,7 @@ export const CombatCanvas: React.FC<Props> = ({
         });
         if (!mode) continue;
 
-        const targetUnit = units.find((u) => u.id === fct.targetId);
+        const targetUnit = unitsById.get(fct.targetId);
         let feet: { x: number; y: number } | null = null;
         let headLift = 25;
         const isTargetBoss = fct.targetId === bossUnit?.id;
@@ -6255,7 +9353,7 @@ export const CombatCanvas: React.FC<Props> = ({
         ctx.restore(); // enterScreenSpaceFromIso
       }
 
-      // ── Ground Target Reticle (Follows mouse, glowing or dimmed based on validity) ──
+      // ── Ground Target Reticle Overlay (准星与提示文字，光圈已下沉至最低光圈层) ──
       if (groundTargetState && mouseCanvasPosRef.current) {
         const { x, y } = mouseCanvasPosRef.current;
         const { radius, color, maxRange, name } = groundTargetState;
@@ -6265,15 +9363,6 @@ export const CombatCanvas: React.FC<Props> = ({
         const isAllowed = inCanvas && dist <= maxRange;
 
         ctx.save();
-
-        // 1. Draw subtle casting range boundary around player
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
-        ctx.lineWidth = 1;
-        ctx.setLineDash([6, 6]);
-        ctx.beginPath();
-        ctx.arc(pPos.x, pPos.y, maxRange, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
 
         // 2. Connecting laser guide line from player to reticle
         ctx.strokeStyle = isAllowed ? `${color}55` : 'rgba(120, 120, 120, 0.25)';
@@ -6285,26 +9374,8 @@ export const CombatCanvas: React.FC<Props> = ({
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Flat disc: 透明度 ≤5yd 40% … ≥30yd 96%（alpha = 1−透明度），无羽化
-        const ringAlpha = resolveAoeAlphaByRadiusPx(radius);
-        const hex = (color || '#10b981').replace('#', '');
-        const rr = parseInt(hex.slice(0, 2), 16) || 16;
-        const gg = parseInt(hex.slice(2, 4), 16) || 185;
-        const bb = parseInt(hex.slice(4, 6), 16) || 129;
-
         if (isAllowed) {
           ctx.shadowBlur = 0;
-          ctx.fillStyle = `rgba(${rr}, ${gg}, ${bb}, ${ringAlpha})`;
-          ctx.beginPath();
-          ctx.arc(x, y, radius, 0, Math.PI * 2);
-          ctx.fill();
-          // 玩家点地预览：友方施法者 → 强制白描边
-          ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(1, 0.55 + ringAlpha * 0.45)})`;
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(x, y, radius, 0, Math.PI * 2);
-          ctx.stroke();
-
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 1.5;
           ctx.beginPath();
@@ -6333,11 +9404,6 @@ export const CombatCanvas: React.FC<Props> = ({
           });
         } else {
           ctx.shadowBlur = 0;
-          ctx.fillStyle = `rgba(20, 20, 30, ${Math.min(0.55, ringAlpha)})`;
-          ctx.beginPath();
-          ctx.arc(x, y, radius, 0, Math.PI * 2);
-          ctx.fill();
-
           ctx.strokeStyle = 'rgba(150, 50, 50, 0.4)';
           ctx.lineWidth = 1.5;
           ctx.beginPath();
@@ -6361,7 +9427,197 @@ export const CombatCanvas: React.FC<Props> = ({
         ctx.restore();
       }
 
+      const afterSctPerf = performance.now();
       ctx.restore();
+      const renderEndPerf = performance.now();
+      lastRenderEndPerfMs = renderEndPerf;
+      const renderCostMs = Math.max(0, renderEndPerf - nowFramePerf);
+      const vfxAndRingsCostMs = Math.max(0, afterVfxAndRingsPerf - beforeVfxAndRingsPerf);
+      const sctCostMs = Math.max(0, afterSctPerf - beforeSctPerf);
+      const validFrameGapMs = rawRafGapMs > 0 && rawRafGapMs < 2000 ? rawRafGapMs : 0;
+      const validWaitGapMs = rawWaitGapMs > 0 && rawWaitGapMs < 2000 ? rawWaitGapMs : 0;
+      const outsideGapMs = Math.max(0, validFrameGapMs - renderCostMs);
+      const tickSyncMs = Math.max(0, validFrameGapMs - renderCostMs - validWaitGapMs);
+      samples5s.push({
+        atPerfMs: renderEndPerf,
+        frameGapMs: validFrameGapMs,
+        rafWaitMs: validWaitGapMs,
+        renderMs: renderCostMs,
+        gapOutsideRenderMs: outsideGapMs,
+        tickAndSyncMs: tickSyncMs,
+        spriteBuildMs: Math.max(0, frameSpriteBuildAccMs),
+        spriteDrawMs: Math.max(0, frameSpriteDrawAccMs),
+        vfxAndRingsMs: vfxAndRingsCostMs,
+        ringsAndGroundMs: ringsAndGroundCostMs,
+        linksAndBuffMs: linksAndBuffCostMs,
+        beamsOnlyMs: beamsOnlyCostMs,
+        buffTextOnlyMs: buffTextOnlyCostMs,
+        hpBarsOnlyMs: hpBarsOnlyCostMs,
+        pixelVfxOnlyMs: pixelVfxOnlyCostMs,
+        ccImprisonOnlyMs: ccImprisonOnlyCostMs,
+        aiAndMoveMs: aiAndMoveCostMs,
+        spritesAndCamMs: spritesAndCamCostMs,
+        sctMs: sctCostMs,
+      });
+      const cutoffPerfMs = renderEndPerf - WINDOW_5S_MS;
+      while (samples5s.length > 0 && samples5s[0].atPerfMs < cutoffPerfMs) {
+        samples5s.shift();
+      }
+      if (nowFramePerf - lastTelemetryPushMs >= 200) {
+        lastTelemetryPushMs = nowFramePerf;
+        let sumFrame = 0;
+        let frameCount = 0;
+        let sumWait = 0;
+        let sumRender = 0;
+        let sumOutside = 0;
+        let sumTickSync = 0;
+        let sumBuild = 0;
+        let sumDraw = 0;
+        let sumVfx = 0;
+        let sumRingsGround = 0;
+        let sumLinksBuff = 0;
+        let sumBeamsOnly = 0;
+        let sumBuffTextOnly = 0;
+        let sumHpBarsOnly = 0;
+        let sumPixelVfxOnly = 0;
+        let sumCcImprisonOnly = 0;
+        let sumAiAndMove = 0;
+        let sumSpritesAndCam = 0;
+        let sumSct = 0;
+        let peak5s = 0;
+        for (let i = 0; i < samples5s.length; i++) {
+          const s = samples5s[i];
+          if (s.frameGapMs > 0) {
+            sumFrame += s.frameGapMs;
+            frameCount++;
+            if (s.frameGapMs > peak5s) peak5s = s.frameGapMs;
+          }
+          sumWait += s.rafWaitMs;
+          sumRender += s.renderMs;
+          sumOutside += s.gapOutsideRenderMs;
+          sumTickSync += s.tickAndSyncMs;
+          sumBuild += s.spriteBuildMs;
+          sumDraw += s.spriteDrawMs;
+          sumVfx += s.vfxAndRingsMs;
+          sumRingsGround += s.ringsAndGroundMs;
+          sumLinksBuff += s.linksAndBuffMs;
+          sumBeamsOnly += s.beamsOnlyMs;
+          sumBuffTextOnly += s.buffTextOnlyMs;
+          sumHpBarsOnly += s.hpBarsOnlyMs;
+          sumPixelVfxOnly += s.pixelVfxOnlyMs;
+          sumCcImprisonOnly += s.ccImprisonOnlyMs;
+          sumAiAndMove += s.aiAndMoveMs;
+          sumSpritesAndCam += s.spritesAndCamMs;
+          sumSct += s.sctMs;
+        }
+        const n = Math.max(1, samples5s.length);
+        const avgFrameMs = frameCount > 0 ? sumFrame / frameCount : 16.7;
+        combatCanvasDebugTelemetry.fps = Math.min(
+          144,
+          Math.max(1, Math.round(1000 / Math.max(1, avgFrameMs)))
+        );
+        combatCanvasDebugTelemetry.frameMs = Number(avgFrameMs.toFixed(1));
+        combatCanvasDebugTelemetry.maxFrameMs = Number(
+          Math.max(peak5s, windowMaxFrameMs).toFixed(1)
+        );
+        combatCanvasDebugTelemetry.renderMs = Number((sumRender / n).toFixed(2));
+        combatCanvasDebugTelemetry.gapOutsideRenderMs = Number((sumOutside / n).toFixed(1));
+        combatCanvasDebugTelemetry.rafWaitMs = Number((sumWait / n).toFixed(1));
+        combatCanvasDebugTelemetry.tickAndSyncMs = Number((sumTickSync / n).toFixed(1));
+        combatCanvasDebugTelemetry.spriteBuildMs = Number((sumBuild / n).toFixed(2));
+        combatCanvasDebugTelemetry.spriteDrawMs = Number((sumDraw / n).toFixed(2));
+        combatCanvasDebugTelemetry.vfxAndRingsMs = Number((sumVfx / n).toFixed(2));
+        combatCanvasDebugTelemetry.ringsAndGroundMs = Number((sumRingsGround / n).toFixed(2));
+        combatCanvasDebugTelemetry.linksAndBuffMs = Number((sumLinksBuff / n).toFixed(2));
+        combatCanvasDebugTelemetry.beamsOnlyMs = Number((sumBeamsOnly / n).toFixed(2));
+        combatCanvasDebugTelemetry.buffTextOnlyMs = Number((sumBuffTextOnly / n).toFixed(2));
+        combatCanvasDebugTelemetry.hpBarsOnlyMs = Number((sumHpBarsOnly / n).toFixed(2));
+        combatCanvasDebugTelemetry.pixelVfxOnlyMs = Number((sumPixelVfxOnly / n).toFixed(2));
+        combatCanvasDebugTelemetry.ccImprisonOnlyMs = Number((sumCcImprisonOnly / n).toFixed(2));
+        combatCanvasDebugTelemetry.aiAndMoveMs = Number((sumAiAndMove / n).toFixed(2));
+        combatCanvasDebugTelemetry.spritesAndCamMs = Number((sumSpritesAndCam / n).toFixed(2));
+        combatCanvasDebugTelemetry.sctMs = Number((sumSct / n).toFixed(2));
+        if (showPerfHud) {
+          console.debug(
+            '[RAF-5s]',
+            JSON.stringify({
+              fps: combatCanvasDebugTelemetry.fps,
+              frameMs: combatCanvasDebugTelemetry.frameMs,
+              maxFrameMs: combatCanvasDebugTelemetry.maxFrameMs,
+              renderMs: combatCanvasDebugTelemetry.renderMs,
+              gapOutsideRenderMs: combatCanvasDebugTelemetry.gapOutsideRenderMs,
+              rafWaitMs: combatCanvasDebugTelemetry.rafWaitMs,
+              tickAndSyncMs: combatCanvasDebugTelemetry.tickAndSyncMs,
+              aiAndMoveMs: combatCanvasDebugTelemetry.aiAndMoveMs,
+              spritesAndCamMs: combatCanvasDebugTelemetry.spritesAndCamMs,
+              ringsAndGroundMs: combatCanvasDebugTelemetry.ringsAndGroundMs,
+              linksAndBuffMs: combatCanvasDebugTelemetry.linksAndBuffMs,
+              beamsOnlyMs: combatCanvasDebugTelemetry.beamsOnlyMs,
+              buffTextOnlyMs: combatCanvasDebugTelemetry.buffTextOnlyMs,
+              hpBarsOnlyMs: combatCanvasDebugTelemetry.hpBarsOnlyMs,
+              pixelVfxOnlyMs: combatCanvasDebugTelemetry.pixelVfxOnlyMs,
+              ccImprisonOnlyMs: combatCanvasDebugTelemetry.ccImprisonOnlyMs,
+              spriteBuildMs: combatCanvasDebugTelemetry.spriteBuildMs,
+              spriteDrawMs: combatCanvasDebugTelemetry.spriteDrawMs,
+              sctMs: combatCanvasDebugTelemetry.sctMs,
+            })
+          );
+        }
+        combatCanvasDebugTelemetry.unitsCount = units.length;
+        combatCanvasDebugTelemetry.livingAddsCount = (enemyUnitsRef.current || []).filter(
+          (e) => (!bossUnit || e.id !== bossUnit.id) && (e.isAlive ?? e.alive) && e.hp > 0
+        ).length;
+        combatCanvasDebugTelemetry.groundEffectsCount = groundEffects?.length ?? 0;
+        combatCanvasDebugTelemetry.pixelVfxCount = healPixelVfxRef.current.length;
+        combatCanvasDebugTelemetry.floatingTextsCount = floatingTexts?.length ?? 0;
+        combatCanvasDebugTelemetry.distant2FpsCount =
+          runPhase === 'BOSS_COMBAT' && units.length > 16 ? Math.min(15, units.length - 1) : 0;
+        combatCanvasDebugTelemetry.viewZoom = Number(
+          (viewCam.zoom && viewCam.zoom > 0 ? viewCam.zoom : 1).toFixed(2)
+        );
+        combatCanvasDebugTelemetry.viewMode = viewCam.mode;
+        combatCanvasDebugTelemetry.runPhase = runPhase;
+        combatCanvasDebugTelemetry.mazeMobNames =
+          runPhaseLiveRef.current === 'TRAVEL_RECOVERY'
+            ? Array.from(
+                new Set(
+                  (trashMobsRef.current || [])
+                    .map((m) => m.name)
+                    .filter((n): n is string => Boolean(n && n.trim()))
+                )
+              )
+            : [];
+        combatCanvasDebugTelemetry.updatedAtMs = Date.now();
+        windowMaxFrameMs = rawRafGapMs > 0 && rawRafGapMs < 2000 ? rawRafGapMs : 0;
+        if (perfHudRef.current) {
+          perfHudRef.current.textContent = JSON.stringify({
+            fps: combatCanvasDebugTelemetry.fps,
+            frameMs: combatCanvasDebugTelemetry.frameMs,
+            maxFrameMs: combatCanvasDebugTelemetry.maxFrameMs,
+            renderMs: combatCanvasDebugTelemetry.renderMs,
+            gapOutsideRenderMs: combatCanvasDebugTelemetry.gapOutsideRenderMs,
+            rafWaitMs: combatCanvasDebugTelemetry.rafWaitMs,
+            tickAndSyncMs: combatCanvasDebugTelemetry.tickAndSyncMs,
+            aiAndMoveMs: combatCanvasDebugTelemetry.aiAndMoveMs,
+            spritesAndCamMs: combatCanvasDebugTelemetry.spritesAndCamMs,
+            ringsAndGroundMs: combatCanvasDebugTelemetry.ringsAndGroundMs,
+            linksAndBuffMs: combatCanvasDebugTelemetry.linksAndBuffMs,
+            beamsOnlyMs: combatCanvasDebugTelemetry.beamsOnlyMs,
+            buffTextOnlyMs: combatCanvasDebugTelemetry.buffTextOnlyMs,
+            hpBarsOnlyMs: combatCanvasDebugTelemetry.hpBarsOnlyMs,
+            pixelVfxOnlyMs: combatCanvasDebugTelemetry.pixelVfxOnlyMs,
+            ccImprisonOnlyMs: combatCanvasDebugTelemetry.ccImprisonOnlyMs,
+            spriteBuildMs: combatCanvasDebugTelemetry.spriteBuildMs,
+            spriteDrawMs: combatCanvasDebugTelemetry.spriteDrawMs,
+            sctMs: combatCanvasDebugTelemetry.sctMs,
+            unitsCount: combatCanvasDebugTelemetry.unitsCount,
+            groundEffectsCount: combatCanvasDebugTelemetry.groundEffectsCount,
+            pixelVfxCount: combatCanvasDebugTelemetry.pixelVfxCount,
+            floatingTextsCount: combatCanvasDebugTelemetry.floatingTextsCount,
+            bossRoomFightMs: combatCanvasDebugTelemetry.bossRoomFightMs,
+          });
+        }
+      }
       animId = requestAnimationFrame(render);
     };
 
@@ -6388,7 +9644,7 @@ export const CombatCanvas: React.FC<Props> = ({
       />
       {/* Top Center Banner when in Ground Targeting Mode */}
       {groundTargetState && (
-        <div className="absolute top-2 left-1/2 transform -translate-x-1/2 flex items-center space-x-2 bg-amber-950/90 border border-amber-400 px-3 py-1 rounded-full shadow-lg backdrop-blur z-20 text-xs text-amber-200 animate-pulse pointer-events-none">
+        <div className="absolute top-2 left-1/2 transform -translate-x-1/2 flex items-center space-x-2 bg-amber-950/95 border border-amber-400 px-3 py-1 rounded-full shadow-lg z-20 text-xs text-amber-200 animate-pulse pointer-events-none">
           <span>🎯</span>
           <span className="font-bold">
             正在选择【{groundTargetState.name}】释放位置 (鼠标左键确定 · 右键或ESC取消)
@@ -6396,7 +9652,7 @@ export const CombatCanvas: React.FC<Props> = ({
         </div>
       )}
       {/* Top Left Floating Controls Guide */}
-      <div className="absolute top-2 left-3 flex items-center space-x-2 text-[10px] text-gray-300 bg-black/80 px-2.5 py-1 rounded-lg border border-[#3b3b5c] backdrop-blur pointer-events-none">
+      <div className="absolute top-2 left-3 flex items-center space-x-2 text-[10px] text-gray-300 bg-black/88 px-2.5 py-1 rounded-lg border border-[#3b3b5c] pointer-events-none">
         <span className="text-amber-400 font-bold">🎮 操控：</span>
         <span>
           {runPhase === 'TRAVEL_RECOVERY' ? (
@@ -6423,6 +9679,14 @@ export const CombatCanvas: React.FC<Props> = ({
           · 按 <strong className="text-amber-300 bg-slate-800 px-1 rounded">Alt+1~5</strong> 切换当前小队目标 · 施法距离不足自动跑向目标
         </span>
       </div>
+      {/* Optional lightweight perf HUD (?perf=1) updated via ref without React re-renders */}
+      {showPerfHud && (
+        <div
+          ref={perfHudRef}
+          data-testid="raf-perf-hud"
+          className="absolute bottom-1 left-1 z-30 max-w-[95%] bg-black/85 text-[10px] font-mono text-emerald-300 px-2 py-0.5 rounded pointer-events-none truncate"
+        />
+      )}
     </div>
   );
 };

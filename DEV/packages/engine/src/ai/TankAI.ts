@@ -315,21 +315,51 @@ export function computeDungeonPriorityZone(
   const anchor = bossPos ?? { x: 500, y: 200 };
   const signals = [bossCastingSpellName || '', ...activeAdvices].filter(Boolean).join(' ');
 
-  // 最高优保命：ZUG 温诺希斯「毒性链接」— 被连线双方必须立刻彼此拉开 ≥ 95px 扯断链接
+  // 最高优保命：ZUG 温诺希斯「毒性链接」
+  // 只要当前 AI 单位被连线，无论另一端是 AI 还是真人玩家，AI 都主动与对方拉开 >= 95px 扯断链接
   const hasToxicLink = unit.buffs?.some((b) => b.spellId === 'toxic_link');
   if (hasToxicLink) {
     const linkedPartner = allies.find(
       (a) => a.id !== unit.id && a.unit?.buffs?.some((b) => b.spellId === 'toxic_link')
     );
     if (linkedPartner) {
+      const selfIsHuman = !!(unit.isPlayer || unit.isHumanControlled);
+      const partnerIsHuman = !!(linkedPartner.unit?.isPlayer || linkedPartner.unit?.isHumanControlled);
+      if (!selfIsHuman && !partnerIsHuman) {
+        return {
+          mode: 'SPREAD',
+          center: anchor,
+          radiusPx: 95,
+          allyPositions: [{ id: linkedPartner.id, x: linkedPartner.x, y: linkedPartner.y }],
+          label: '保命机制：拉开扯断毒性链接',
+        };
+      }
+    }
+  }
+
+  // 莫卓克「共鸣水晶连线」：被连线 AI 主动走进水晶吸收圈（豁免 DAMAGE_ZONE 躲避）
+  if (unit.buffs?.some((b) => b.spellId === 'resonating_crystal_link')) {
+    const crystalZone = groundEffects.find(
+      (e) => e.remainingMs > 0 && e.spellId === 'resonating_crystal'
+    );
+    if (crystalZone) {
       return {
-        mode: 'SPREAD',
-        center: anchor,
-        radiusPx: 95,
-        allyPositions: [{ id: linkedPartner.id, x: linkedPartner.x, y: linkedPartner.y }],
-        label: '保命机制：拉开扯断毒性链接',
+        mode: 'STACK',
+        center: { x: crystalZone.x, y: crystalZone.y },
+        radiusPx: 20,
+        label: '副本机制：靠近共鸣水晶吸收连线',
       };
     }
+  }
+
+  // 佐诺兹「黑光球」：持球 AI 主动靠近 Boss 撞击
+  if (unit.buffs?.some((b) => b.spellId === 'black_blood_ball_carrier')) {
+    return {
+      mode: 'STACK',
+      center: anchor,
+      radiusPx: 45,
+      label: '副本机制：携带黑光球撞击 Boss',
+    };
   }
 
   const hasChestBomb =
@@ -827,18 +857,19 @@ export function findBestHealAuraStandPosition(opts: {
  * 地面走位：高优先级约束逐级与候选点求交，取最后一个非空可行域中的最优点。
  * 1 躲红圈 → 2 非坦持仇时坦/OT 纠偏 → 3 危血最大绿圈 → 4 健康输出位+叠层 → 5 主坦 25 码
  */
-function unitPhaseSeed(id: string): number {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) {
-    h = (h * 31 + id.charCodeAt(i)) | 0;
-  }
-  return (Math.abs(h) % 360) * (Math.PI / 180);
-}
+type WaldenGreenRoamState = {
+  target: { x: number; y: number };
+  pickedAtMs: number;
+  nextPickAtMs: number;
+};
+
+const waldenGreenRoamState = new Map<string, WaldenGreenRoamState>();
 
 /**
  * 沃登勋爵魔药走位修正（与 Boss 机制联动）：
  * - 红药（walden_red_toxin / toxic_coagulant）：不在红圈时强制原地静止，防止移动引爆。
- * - 绿药（walden_green_toxin / toxic_catalyst）：不在红圈时围绕基准位持续绕圈移动消层。
+ * - 绿药（walden_green_toxin / toxic_catalyst）：不在红圈时，每个 AI 独立每 0.9~1.4s
+ *   在自身周围 90~140px 随机选取安全点大步幅移动（避开红圈与场地边界）。
  */
 function applyWaldenPotionMovement(
   result: GroundFormationTradeOffResult,
@@ -850,6 +881,7 @@ function applyWaldenPotionMovement(
     (b) => b.spellId === 'walden_red_toxin' || b.spellId === 'toxic_coagulant'
   );
   if (hasRedToxin) {
+    waldenGreenRoamState.delete(input.unit.id);
     return {
       ...result,
       targetPos: { x: input.currentPos.x, y: input.currentPos.y },
@@ -862,55 +894,85 @@ function applyWaldenPotionMovement(
   const hasGreenToxin = buffs.some(
     (b) => b.spellId === 'walden_green_toxin' || b.spellId === 'toxic_catalyst'
   );
-  if (!hasGreenToxin) return result;
-
-  // 若当前已距离目标较远（正在跑位），无需覆盖；接近目标点时叠加绕圈偏移确保不中断移动
-  const distToTarget = Math.hypot(
-    result.targetPos.x - input.currentPos.x,
-    result.targetPos.y - input.currentPos.y
-  );
-  if (distToTarget >= 18) {
-    return {
-      ...result,
-      allowFidget: false,
-      reason: '沃登绿药：保持移动消层',
-    };
+  if (!hasGreenToxin) {
+    waldenGreenRoamState.delete(input.unit.id);
+    return result;
   }
 
+  const hasCrystalLink = buffs.some((b) => b.spellId === 'resonating_crystal_link');
   const activeHazards = input.groundEffects.filter(
     (e) =>
       (e.kind === 'DAMAGE_ZONE' || e.kind === 'CONE_WARNING') &&
       e.remainingMs > 0 &&
+      !(hasCrystalLink && e.spellId === 'resonating_crystal') &&
       !isFriendlyGroundEffect(e, input.friendlyUnitIds)
   );
   const nowMs = typeof input.nowMs === 'number' ? input.nowMs : Date.now();
-  const baseAngle = unitPhaseSeed(input.unit.id) + nowMs / 260;
-  const orbitR = 36;
-  const anchor = result.targetPos;
+  const isSafeCand = (p: { x: number; y: number }) =>
+    !activeHazards.some((h) => isPosInHazard(p, h));
 
-  for (const offset of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
-    const a = baseAngle + offset;
-    const cx = Math.max(40, Math.min(740, anchor.x + Math.cos(a) * orbitR));
-    const cy = Math.max(40, Math.min(320, anchor.y + Math.sin(a) * orbitR));
-    const cand = { x: cx, y: cy };
-    if (
-      Math.hypot(cand.x - input.currentPos.x, cand.y - input.currentPos.y) >= 12 &&
-      !activeHazards.some((h) => isPosInHazard(cand, h))
-    ) {
-      return {
-        ...result,
-        targetPos: cand,
-        allowFidget: false,
-        fidgetMaxRadiusPx: 0,
-        reason: '沃登绿药：保持移动消层',
-      };
+  let state = waldenGreenRoamState.get(input.unit.id);
+  const needRepick =
+    !state ||
+    nowMs < state.pickedAtMs ||
+    nowMs >= state.nextPickAtMs ||
+    Math.hypot(state.target.x - input.currentPos.x, state.target.y - input.currentPos.y) < 16 ||
+    !isSafeCand(state.target);
+
+  if (needRepick) {
+    const MIN_X = 45;
+    const MAX_X = 735;
+    const MIN_Y = 45;
+    const MAX_Y = 315;
+    let chosen: { x: number; y: number } | null = null;
+
+    // 随机采样：90~140px 大步幅，避开红圈与边界
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const angle = Math.random() * Math.PI * 2;
+      const stride = 90 + Math.random() * 50;
+      const cx = Math.max(MIN_X, Math.min(MAX_X, input.currentPos.x + Math.cos(angle) * stride));
+      const cy = Math.max(MIN_Y, Math.min(MAX_Y, input.currentPos.y + Math.sin(angle) * stride));
+      const cand = { x: cx, y: cy };
+      if (
+        Math.hypot(cand.x - input.currentPos.x, cand.y - input.currentPos.y) >= 65 &&
+        isSafeCand(cand)
+      ) {
+        chosen = cand;
+        break;
+      }
     }
+
+    // 兜底：8 方向选取离当前位置最远的安全点
+    if (!chosen) {
+      let bestDist = -1;
+      for (let i = 0; i < 8; i++) {
+        const angle = (i / 8) * Math.PI * 2 + Math.random() * 0.3;
+        const cx = Math.max(MIN_X, Math.min(MAX_X, input.currentPos.x + Math.cos(angle) * 110));
+        const cy = Math.max(MIN_Y, Math.min(MAX_Y, input.currentPos.y + Math.sin(angle) * 110));
+        const cand = { x: cx, y: cy };
+        const d = Math.hypot(cand.x - input.currentPos.x, cand.y - input.currentPos.y);
+        if (d > bestDist && isSafeCand(cand)) {
+          bestDist = d;
+          chosen = cand;
+        }
+      }
+    }
+
+    const intervalMs = 900 + Math.random() * 500;
+    state = {
+      target: chosen || { x: result.targetPos.x, y: result.targetPos.y },
+      pickedAtMs: nowMs,
+      nextPickAtMs: nowMs + intervalMs,
+    };
+    waldenGreenRoamState.set(input.unit.id, state);
   }
 
   return {
     ...result,
+    targetPos: { x: state!.target.x, y: state!.target.y },
     allowFidget: false,
-    reason: '沃登绿药：保持移动消层',
+    fidgetMaxRadiusPx: 0,
+    reason: '沃登绿药：大步随机移动消层',
   };
 }
 
@@ -1049,10 +1111,14 @@ function evaluateGroundFormationPositionCore(
   const greenZones = groundEffects.filter((e) => isSeekableHealGroundEffect(e));
   const yellowZones = groundEffects.filter((e) => isFriendlyBuffGroundEffect(e));
   const stackZonesHealthy = [...greenZones, ...yellowZones];
+  const hasCrystalLink = (unit.buffs || []).some(
+    (b) => b.spellId === 'resonating_crystal_link'
+  );
   const activeHazards = groundEffects.filter(
     (e) =>
       (e.kind === 'DAMAGE_ZONE' || e.kind === 'CONE_WARNING') &&
       e.remainingMs > 0 &&
+      !(hasCrystalLink && e.spellId === 'resonating_crystal') &&
       !isFriendlyGroundEffect(e, friendlyUnitIds)
   );
 
@@ -1069,13 +1135,16 @@ function evaluateGroundFormationPositionCore(
     isPrimaryTank ?? (unit.role === 'TANK' && !tankPos);
   const isOtTank = unit.role === 'TANK' && !primaryTankFlag;
 
+  const isPullingApart = dungeonPriorityZone?.mode === 'SPREAD';
+  const effectiveHealerPos = dungeonPriorityZone ? undefined : nearestHealerPos;
+
   // ── 候选点生成 ──
   const candidates: WalkCand[] = [];
   pushCand(candidates, currentPos);
   pushCand(candidates, defaultTarget);
   pushCand(candidates, hitPos);
   pushCand(candidates, tankPos);
-  pushCand(candidates, nearestHealerPos);
+  pushCand(candidates, effectiveHealerPos);
 
   for (const hz of [...greenZones, ...yellowZones]) {
     pushCand(candidates, { x: hz.x, y: hz.y });
@@ -1105,9 +1174,9 @@ function evaluateGroundFormationPositionCore(
     }
   }
 
-  if (nearestHealerPos) {
-    sampleRing(candidates, nearestHealerPos, HEALER_LEASH_PX * 0.7);
-    sampleRing(candidates, nearestHealerPos, HEALER_LEASH_PX * 0.95);
+  if (effectiveHealerPos) {
+    sampleRing(candidates, effectiveHealerPos, HEALER_LEASH_PX * 0.7);
+    sampleRing(candidates, effectiveHealerPos, HEALER_LEASH_PX * 0.95);
   }
 
   if (tankPos) {
@@ -1324,9 +1393,9 @@ function evaluateGroundFormationPositionCore(
     } else if (isRangedDps && hitPos) {
       let next = region.filter((p) => canHitBoss(p, hitPos, RANGED_ATTACK_RANGE));
       if (next.length > 0) region = next;
-      if (nearestHealerPos) {
+      if (effectiveHealerPos) {
         next = region.filter(
-          (p) => Math.hypot(p.x - nearestHealerPos.x, p.y - nearestHealerPos.y) <= HEALER_LEASH_PX
+          (p) => Math.hypot(p.x - effectiveHealerPos.x, p.y - effectiveHealerPos.y) <= HEALER_LEASH_PX
         );
         if (next.length > 0) region = next;
       }
@@ -1369,7 +1438,8 @@ function evaluateGroundFormationPositionCore(
     }
   }
 
-  // 层5：主坦 25 码（与更高优求交仍非空才收紧）
+  // 层5：主坦 25 码（与更高优求交仍非空才收紧）；近战额外尽量贴近主坦 5 码
+  const meleeTankTightPx = Math.min(tankStackRangePx, AUTO_ATTACK_RANGE_PX);
   if (tankPos && unit.role !== 'TANK' && !TANK_STACK_OVERRIDE_DECISIONS.has(decision)) {
     const within = region.filter(
       (p) => Math.hypot(p.x - tankPos.x, p.y - tankPos.y) <= tankStackRangePx
@@ -1377,6 +1447,14 @@ function evaluateGroundFormationPositionCore(
     if (within.length > 0) {
       region = within;
       dominantLayer = Math.max(dominantLayer, 5);
+    }
+    if (isMelee) {
+      const withinMelee5Yd = region.filter(
+        (p) => Math.hypot(p.x - tankPos.x, p.y - tankPos.y) <= meleeTankTightPx
+      );
+      if (withinMelee5Yd.length > 0) {
+        region = withinMelee5Yd;
+      }
     }
   } else if (
     tankPos &&
@@ -1390,7 +1468,10 @@ function evaluateGroundFormationPositionCore(
       region,
       (p) => Math.hypot(p.x - tankPos.x, p.y - tankPos.y) <= tankStackRangePx
     );
-    region = within;
+    region = intersectKeep(
+      within,
+      (p) => !isMelee || Math.hypot(p.x - tankPos.x, p.y - tankPos.y) <= meleeTankTightPx
+    );
   }
 
   // 若仍在红圈意图下，确保目标安全且宁可选逃离点
@@ -1437,10 +1518,11 @@ function evaluateGroundFormationPositionCore(
       !hitPos ||
       canHitBoss(currentPos, hitPos, meleeRange);
     const healerOk =
+      isPullingApart ||
       !isRangedDps ||
       !isHealthy ||
-      !nearestHealerPos ||
-      Math.hypot(currentPos.x - nearestHealerPos.x, currentPos.y - nearestHealerPos.y) <=
+      !effectiveHealerPos ||
+      Math.hypot(currentPos.x - effectiveHealerPos.x, currentPos.y - effectiveHealerPos.y) <=
         HEALER_LEASH_PX;
     const tankOk =
       !tankPos ||

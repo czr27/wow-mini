@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { Buff, Unit } from '@cata-raid-sim/engine';
-import { SPELL_ICONS } from '../assets/pixelIcons.js';
+import { getSpellIcon } from '../assets/pixelIcons.js';
 import {
   formatAuraRemaining,
   getAuraCasterName,
@@ -58,7 +58,7 @@ interface AuraButtonProps {
 const AuraButton: React.FC<AuraButtonProps> = ({ buff, flashAlpha, onHover }) => {
   const isDebuff = buff.kind === 'DEBUFF';
   const debuffMeta = DEBUFF_REGISTRY[buff.spellId];
-  const svgIcon = SPELL_ICONS[buff.spellId];
+  const svgIcon = getSpellIcon(buff.spellId);
   const remainingSec = buff.remainingMs / 1000;
   const shouldFlash = !isPermanentAura(buff) && remainingSec < BUFF_WARNING_TIME_SEC;
   const durationText = isPermanentAura(buff) ? null : formatBuffDurationAbbrev(buff.remainingMs);

@@ -55,9 +55,15 @@ export const WaldenEncounter: BossEncounterModule = {
           for (const u of engine.friendlyUnits) {
             if (!(u.alive ?? u.isAlive)) continue;
             // Strip previous color toxin so move/stop rules stay exclusive
-            u.buffs = (u.buffs || []).filter(
-              b => b.spellId !== 'walden_green_toxin' && b.spellId !== 'walden_red_toxin' && b.spellId !== 'potion_catalyst'
-            );
+            for (const oldId of ['walden_green_toxin', 'walden_red_toxin', 'potion_catalyst']) {
+              if (u.buffs?.some(b => b.spellId === oldId)) {
+                if (engine.auraManager?.removeBuff) {
+                  engine.auraManager.removeBuff(u, oldId, boss.id);
+                } else {
+                  u.buffs = (u.buffs || []).filter(b => b.spellId !== oldId);
+                }
+              }
+            }
             engine.applyBuff(u, {
               id: `potion_${Date.now()}_${u.id}`,
               spellId,
@@ -155,7 +161,11 @@ export const WaldenEncounter: BossEncounterModule = {
         if (moved && (green.stacks || 1) > 0) {
           green.stacks = Math.max(0, (green.stacks || 1) - 1);
           if (green.stacks <= 0) {
-            u.buffs = u.buffs.filter(b => b.id !== green.id);
+            if (engine.auraManager?.removeBuff) {
+              engine.auraManager.removeBuff(u, 'walden_green_toxin', boss.id);
+            } else {
+              u.buffs = u.buffs.filter(b => b.id !== green.id);
+            }
             engine.effectsManager?.addFloatingText({
               targetId: u.id,
               text: '🟢 毒层已消除',

@@ -115,6 +115,21 @@ export const BalnazzarEncounter: BossEncounterModule = {
 
     if (ai.balPhase === 'human' && boss.maxHp > 0 && boss.hp / boss.maxHp <= 0.5) {
       ai.balPhase = 'demon';
+      const bPos = boss.position || { x: 500, y: 200 };
+      for (const ox of [-95, 95]) {
+        engine.effectsManager?.addGroundEffect({
+          kind: 'DAMAGE_ZONE',
+          spellId: 'sh_resonance_crystal',
+          ownerId: boss.id,
+          x: bPos.x + ox,
+          y: bPos.y - 30,
+          radius: 34,
+          colorHex: '#34D399',
+          remainingMs: 20_000,
+          tickIntervalMs: 5000,
+          tickValue: 0,
+        });
+      }
       engine.effectsManager?.addFloatingText({
         targetId: boss.id,
         text: '😈 达索汉变身巴纳扎尔！',

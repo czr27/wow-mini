@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { GroundEffect, NetworkCombatAction, Unit } from '@cata-raid-sim/engine';
+import { CombatEngine, type CombatEffect, type GroundEffect, type NetworkCombatAction, type Unit } from '@cata-raid-sim/engine';
 import { resolveUnitSelectionRingStyle } from '../unitSelectionRing.js';
 import { resolveAoeRingMotif, syncPersistentRingsFromGround } from '../aoeRingDraw.js';
 import {
@@ -14,6 +14,9 @@ import {
   ingestCombatActionsAsHitFx,
   resolveHitFxVisual,
 } from '../combatHitFx.js';
+import { resolveCombatActionPixelVfx } from '../vfxBindingResolver.js';
+import { applyCombatEffectToEngine } from '../applyCombatEffect.js';
+import { resolvePlayerCast } from '../resolvePlayerCast.js';
 
 function makeUnit(partial: Partial<Unit> & Pick<Unit, 'id' | 'name' | 'classId' | 'role'>): Unit {
   return {
@@ -137,5 +140,113 @@ describe('FX differentiation & network consistency', () => {
       assert.equal(hostFx.slashes[i].color, guestFx.slashes[i].color);
       assert.equal(hostFx.slashes[i].angle, guestFx.slashes[i].angle);
     }
+  });
+
+  it('治疗链与闪电链解析为像素 chain_bounce 且联机转发严格保留有序 chainTargetIds', () => {
+    const shaman = makeUnit({
+      id: 'shaman_1',
+      name: '恢复萨',
+      classId: 'SHAMAN',
+      role: 'HEALER',
+      isPlayer: true,
+      hp: 8000,
+      maxHp: 10000,
+      position: { x: 100, y: 100 },
+    });
+    const ally1 = makeUnit({
+      id: 'ally_1',
+      name: '队友1',
+      classId: 'WARRIOR',
+      role: 'TANK',
+      hp: 4000,
+      maxHp: 10000,
+      position: { x: 130, y: 100 },
+    });
+    const ally2 = makeUnit({
+      id: 'ally_2',
+      name: '队友2',
+      classId: 'MAGE',
+      role: 'DPS',
+      hp: 5000,
+      maxHp: 10000,
+      position: { x: 155, y: 105 },
+    });
+
+    const healVfx = resolveCombatActionPixelVfx({
+      action: {
+        actorId: shaman.id,
+        spellId: 'chain_heal',
+        spellName: '治疗链',
+        kind: 'CAST_LAND',
+        targetId: ally1.id,
+        visualTone: 'HEAL',
+        chainTargetIds: [ally1.id, ally2.id],
+      },
+      actorUnit: shaman,
+      targetUnit: ally1,
+      playerScale: 1,
+    });
+    assert.ok(healVfx);
+    assert.equal(healVfx.kind, 'chain_bounce');
+    assert.equal(healVfx.theme, 'nature');
+    assert.equal(healVfx.linkVariant, 'chain_heal');
+
+    const lightningVfx = resolveCombatActionPixelVfx({
+      action: {
+        actorId: shaman.id,
+        spellId: 'chain_lightning',
+        spellName: '闪电链',
+        kind: 'CAST_LAND',
+        targetId: 'boss',
+        visualTone: 'FRIENDLY',
+        chainTargetIds: ['boss', 'add_1'],
+      },
+      actorUnit: shaman,
+      playerScale: 1,
+    });
+    assert.ok(lightningVfx);
+    assert.equal(lightningVfx.kind, 'chain_bounce');
+    assert.equal(lightningVfx.theme, 'frost');
+    assert.equal(lightningVfx.linkVariant, 'chain_lightning');
+
+    // 本地玩家结算治疗链：记录的 CAST_LAND 必须携带完整有序 chainTargetIds
+    const localEngine = new CombatEngine();
+    localEngine.addUnit(shaman);
+    localEngine.addUnit(ally1);
+    localEngine.addUnit(ally2);
+    const localActions: NetworkCombatAction[] = [];
+    localEngine.onCombatAction = (ev) => localActions.push(ev);
+
+    const ok = resolvePlayerCast('chain_heal', 0, {
+      engine: localEngine,
+      selectedTargetId: ally1.id,
+      castTargetId: ally1.id,
+      onTriggerCooldown: () => {},
+      onScreenShake: () => {},
+      onFriendlyUnitsChanged: () => {},
+    });
+    assert.equal(ok, true);
+    const chainAction = localActions.find((a) => a.spellId === 'chain_heal' && a.kind === 'CAST_LAND');
+    assert.ok(chainAction, '玩家释放治疗链应记录 CAST_LAND 动作');
+    assert.deepEqual(chainAction.chainTargetIds, [ally1.id, ally2.id, shaman.id]);
+
+    // 远端客机接收 CAST_LAND CombatEffect：原样透传 chainTargetIds，不重算目标
+    const remoteEngine = new CombatEngine();
+    const remoteActions: NetworkCombatAction[] = [];
+    remoteEngine.onCombatAction = (ev) => remoteActions.push(ev);
+    const wireEffect: CombatEffect = {
+      effectId: 'eff_chain_1',
+      sourceId: shaman.id,
+      targetId: ally1.id,
+      spellId: 'chain_heal',
+      spellName: '治疗链',
+      kind: 'CAST_LAND',
+      visualTone: 'HEAL',
+      chainTargetIds: chainAction.chainTargetIds,
+      atMs: Date.now(),
+    };
+    applyCombatEffectToEngine(remoteEngine, wireEffect);
+    assert.equal(remoteActions.length, 1);
+    assert.deepEqual(remoteActions[0].chainTargetIds, chainAction.chainTargetIds);
   });
 });

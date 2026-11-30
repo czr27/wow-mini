@@ -332,6 +332,17 @@ export function executeAiNormalizedSpell(
           engine.healUnit(u, ally, amt, bCrit, sp.name);
           jumpAmt *= 0.85;
         });
+        if (chainTargets.length > 0) {
+          engine.logCombatAction({
+            actorId: u.id,
+            spellId: sp.shortId || 'chain_heal',
+            spellName: sp.name,
+            kind: 'CAST_LAND',
+            targetId: chainTargets[0].id,
+            chainTargetIds: chainTargets.map((a) => a.id),
+            visualTone: 'HEAL',
+          });
+        }
         return;
       }
 
@@ -549,12 +560,25 @@ export function executeAiNormalizedSpell(
     });
   }
 
+  const isAiRanged =
+    sp.school === 'NATURE' ||
+    sp.school === 'ARCANE' ||
+    sp.school === 'SHADOW' ||
+    sp.school === 'FROST' ||
+    sp.school === 'FIRE' ||
+    u.classId === 'HUNTER' ||
+    u.classId === 'MAGE' ||
+    u.classId === 'WARLOCK' ||
+    u.classId === 'PRIEST' ||
+    (u.classId === 'SHAMAN' && u.role !== 'TANK' && !/strike|lash|普攻|平砍/i.test(`${sp.shortId} ${sp.name}`));
+
   engine.logCombatAction({
     actorId: u.id,
     spellId: sp.shortId || sp.id,
     spellName: sp.name,
     kind: 'INSTANT',
     targetId: enemyTarget.id,
+    visualTone: isAiRanged ? 'FRIENDLY' : 'ENEMY',
   });
 }
 

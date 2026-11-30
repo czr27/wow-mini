@@ -1437,8 +1437,9 @@ export function drawHitFx(
       continue;
     }
 
-    // Single-target melee: forward-lunging thrust / pierce
-    const ease = 1 - Math.pow(1 - t, 3);
+    // Single-target melee: forward-lunging thrust / pierce (2.5x speed)
+    const thrustT = Math.min(1, t * 2.5);
+    const ease = 1 - Math.pow(1 - thrustT, 3);
     const lunge = -3 * sc + h * 0.42 * ease;
     const len = h * (0.45 + 0.68 * ease);
     ctx.translate(lunge, 0);

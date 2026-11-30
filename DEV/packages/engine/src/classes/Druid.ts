@@ -161,7 +161,7 @@ export const DRUID: ClassSpec = {
           type: 'GROUND_EFFECT',
           groundKind: 'HEAL_ZONE',
           groundColorHex: '#10B981',
-          groundRadius: 6,
+          groundRadius: 10,
           durationMs: 7_000,
           tickIntervalMs: 1_000,
           baseValue: 3800,

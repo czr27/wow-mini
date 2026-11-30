@@ -1,0 +1,839 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>wow-mini-main · 方案一细颗粒像素纸娃娃 · 分批美术审批中心</title>
+  <style>
+    :root {
+      --bg: #0a0e14;
+      --panel: #131924;
+      --panel-2: #1b2333;
+      --ink: #f1f5f9;
+      --muted: #94a3b8;
+      --gold: #f5c65c;
+      --jade: #4ade80;
+      --border: rgba(245, 198, 92, 0.28);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px 20px 36px;
+      background:
+        radial-gradient(circle at 16% 6%, rgba(74, 222, 128, 0.08), transparent 38%),
+        radial-gradient(circle at 84% 10%, rgba(245, 198, 92, 0.09), transparent 42%),
+        var(--bg);
+      color: var(--ink);
+      font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1420px; margin: 0 auto; }
+    header {
+      padding: 15px 20px;
+      border-radius: 12px;
+      background: linear-gradient(180deg, rgba(27, 35, 51, 0.96), rgba(16, 22, 32, 0.98));
+      border: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+    h1 { margin: 0 0 6px; font-size: 20px; color: var(--gold); letter-spacing: 0.03em; }
+    .sub { margin: 0; color: var(--muted); font-size: 13px; }
+    .roadmap-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .tab-pill {
+      padding: 7px 13px;
+      border-radius: 8px;
+      border: 1px solid rgba(245, 198, 92, 0.28);
+      background: var(--panel);
+      color: var(--muted);
+      font-size: 12.5px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .tab-pill.ready { color: var(--ink); }
+    .tab-pill.ready:hover { background: #1e283a; }
+    .tab-pill.active {
+      background: #a56a14;
+      color: #fffaf0;
+      border-color: var(--gold);
+      font-weight: 700;
+    }
+    .tab-pill.todo { opacity: 0.52; cursor: not-allowed; }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: #64748b;
+      display: inline-block;
+    }
+    .tab-pill.ready .dot { background: var(--jade); }
+    .tab-section { display: none; }
+    .tab-section.active { display: block; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 18px;
+      margin-bottom: 14px;
+    }
+    h2 {
+      margin: 0 0 10px;
+      font-size: 15.5px;
+      color: var(--jade);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(245, 198, 92, 0.15);
+      color: var(--gold);
+      border: 1px solid rgba(245, 198, 92, 0.35);
+    }
+    .ctrl-grid { display: flex; flex-direction: column; gap: 9px; }
+    .ctrl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .ctrl-lbl { width: 84px; font-size: 12.5px; color: var(--muted); flex-shrink: 0; }
+    button {
+      background: #232d40;
+      color: var(--ink);
+      border: 1px solid rgba(245, 198, 92, 0.32);
+      padding: 5px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 12.5px;
+    }
+    button:hover { background: #2f3d56; }
+    button.active {
+      background: #b47418;
+      color: #fffaf0;
+      border-color: var(--gold);
+      font-weight: 700;
+    }
+    button.primary {
+      background: #b47418;
+      color: #fffaf0;
+      border-color: var(--gold);
+      font-weight: 700;
+      padding: 8px 18px;
+    }
+    .chk-row { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: #dbe5f4; align-items: center; }
+    .chk-row label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+    input[type="range"] { accent-color: var(--gold); cursor: pointer; }
+    .telemetry {
+      padding: 7px 12px;
+      border-radius: 8px;
+      background: var(--panel-2);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 12px;
+      color: #cbd5e1;
+      font-family: Consolas, "Courier New", monospace;
+    }
+    .telemetry b { color: var(--gold); }
+
+    /* 全 10 职业像素纸娃娃网格 */
+    .class-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 12px;
+    }
+    @media (max-width: 1180px) { .class-grid { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 720px) { .class-grid { grid-template-columns: repeat(2, 1fr); } }
+
+    /* 8 类像素特效网格 */
+    .vfx-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+    @media (max-width: 1120px) { .vfx-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 680px) { .vfx-grid { grid-template-columns: 1fr; } }
+
+    .unit-card {
+      background: var(--panel-2);
+      border: 1.5px solid rgba(255, 255, 255, 0.09);
+      border-radius: 10px;
+      padding: 10px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+    .unit-card:hover {
+      border-color: rgba(245, 198, 92, 0.55);
+      transform: translateY(-1px);
+    }
+    .unit-card.selected {
+      border-color: var(--gold);
+      box-shadow: 0 0 0 1px rgba(245, 198, 92, 0.45), 0 8px 20px rgba(0, 0, 0, 0.35);
+    }
+    .unit-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .unit-tag {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.75);
+      color: var(--muted);
+    }
+    .unit-canvas-wrap {
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: #0d1118;
+      margin-bottom: 6px;
+    }
+    .unit-canvas-wrap canvas { width: 100%; height: auto; display: block; }
+    .unit-sig {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.38;
+    }
+
+    /* 特写与实战演示分栏 */
+    .detail-split {
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 960px) { .detail-split { grid-template-columns: 1fr; } }
+    .canvas-box {
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1.5px solid rgba(245, 198, 92, 0.35);
+      background: #0d1118;
+      position: relative;
+    }
+    .canvas-box canvas { width: 100%; height: auto; display: block; }
+    .arena-hint {
+      position: absolute;
+      left: 10px;
+      top: 8px;
+      font-size: 11.5px;
+      color: rgba(241, 245, 249, 0.88);
+      background: rgba(10, 14, 20, 0.76);
+      padding: 3px 10px;
+      border-radius: 999px;
+      pointer-events: none;
+    }
+
+    /* 全副本元素盘点网格 */
+    .audit-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+    }
+    @media (max-width: 980px) { .audit-grid { grid-template-columns: 1fr; } }
+    .audit-card {
+      background: var(--panel-2);
+      border: 1px solid rgba(245, 198, 92, 0.24);
+      border-radius: 10px;
+      padding: 13px 15px;
+    }
+    .audit-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--gold);
+    }
+    .swatch-row {
+      display: inline-flex;
+      gap: 4px;
+      align-items: center;
+    }
+    .swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+    }
+    .audit-theme { font-size: 12px; color: var(--jade); margin-bottom: 8px; }
+    .audit-row {
+      margin-bottom: 7px;
+      font-size: 12px;
+      color: #dbe5f4;
+    }
+    .audit-row b {
+      display: inline-block;
+      color: var(--gold);
+      margin-right: 4px;
+    }
+    .chip-list {
+      display: inline;
+      color: #cbd5e1;
+    }
+    textarea {
+      width: 100%;
+      min-height: 66px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: #0d1118;
+      color: var(--ink);
+      border: 1px solid var(--border);
+      font-family: inherit;
+      font-size: 13px;
+      margin-bottom: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>wow-mini-main · 方案一（64×80 细颗粒像素纸娃娃）分批美术审批中心</h1>
+      <p class="sub">所有资产均按正式模块编写在 <code>src/canvas/pixelPaperDoll/</code>，当前未侵入正式游戏渲染；待角色、战斗特效与各副本元素全部审批通过后，可下达命令一键迁移接入。</p>
+    </header>
+
+    <div class="roadmap-tabs">
+      <button type="button" class="tab-pill ready active" data-batch="audit"><span class="dot"></span>1. 全 6 副本元素盘点</button>
+      <button type="button" class="tab-pill ready" data-batch="classes"><span class="dot"></span>2. 全 10 职业角色</button>
+      <button type="button" class="tab-pill ready" data-batch="vfx"><span class="dot"></span>3. 像素战斗特效（10 类）</button>
+      <button type="button" class="tab-pill ready" data-batch="sfk"><span class="dot"></span>4. 影牙城堡（5 Boss）</button>
+      <button type="button" class="tab-pill ready" data-batch="dm"><span class="dot"></span>5. 死亡矿井（6 Boss）</button>
+      <button type="button" class="tab-pill ready" data-batch="zg"><span class="dot"></span>6. 祖尔格拉布（5 Boss）</button>
+      <button type="button" class="tab-pill ready" data-batch="sm"><span class="dot"></span>7. 血色修道院（7 Boss）</button>
+      <button type="button" class="tab-pill ready" data-batch="stratholme"><span class="dot"></span>8. 斯坦索姆（4 Boss）</button>
+      <button type="button" class="tab-pill ready" data-batch="dragonsoul"><span class="dot"></span>9. 巨龙之魂（8 Boss）</button>
+      <button type="button" class="tab-pill ready" data-batch="common"><span class="dot"></span>10. 通用物件 · 墓碑/图腾/圣光井/宠物</button>
+      <button type="button" class="tab-pill ready" data-batch="icons"><span class="dot"></span>11. 技能图标像素化审批（468 项）</button>
+    </div>
+
+    <!-- ==================== 页签 1：全 6 副本元素盘点 ==================== -->
+    <section class="tab-section active" id="section-audit">
+      <div class="card">
+        <h2>全 6 副本待重绘元素完整盘点（直接提取自引擎 Boss / 迷宫 / Canvas 源码） <span class="badge">34 位 Boss · 20+ 召唤 Add · 16+ 特殊地形/交互物</span></h2>
+        <p class="sub" style="margin-bottom:12px;">已识别所有副本的迷宫小怪、Boss 召唤物（如六色软泥、触须、冰墓、传导水晶、木虱、熔渣）、特殊地形交互物（如莫卓克碎石柱、共鸣水晶、赞吉尔三色大锅、曲奇好坏食物、火墙）及专属特效，后续按副本逐批重绘进本审批页。</p>
+        <div class="audit-grid" id="audit-grid"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 页签 2：全 10 职业角色 ==================== -->
+    <section class="tab-section" id="section-classes">
+      <div class="card">
+        <h2>全局姿态与 360° 朝向过渡联调台 <span class="badge">主手严格跟随右手 · 副手跟随左手</span></h2>
+        <div class="ctrl-grid">
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">战斗姿态</span>
+            <button type="button" data-action="idle">待机呼吸</button>
+            <button type="button" class="active" data-action="move">移动步态</button>
+            <button type="button" data-action="cast">读条施法</button>
+            <button type="button" data-action="hit">受击反馈</button>
+          </div>
+
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">8 方向过渡</span>
+            <button type="button" data-octant="0">E (0°)</button>
+            <button type="button" data-octant="1">SE (45°)</button>
+            <button type="button" class="active" data-octant="2">S 正面 (90°)</button>
+            <button type="button" data-octant="3">SW (135°)</button>
+            <button type="button" data-octant="4">W (180°)</button>
+            <button type="button" data-octant="5">NW (-135°)</button>
+            <button type="button" data-octant="6">N 背面 (-90°)</button>
+            <button type="button" data-octant="7">NE (-45°)</button>
+          </div>
+
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">360° 连续角</span>
+            <input type="range" id="slider-angle" min="-180" max="180" value="90" style="width:260px;" />
+            <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" id="chk-autospin" />自动 360° 环绕检视
+            </label>
+            <span style="font-size:12px;color:var(--muted);margin-left:8px;">转向速度</span>
+            <input type="range" id="slider-speed" min="60" max="540" value="260" style="width:120px;" />
+            <span id="lbl-speed" style="font-size:12px;color:var(--gold);min-width:48px;">260°/s</span>
+          </div>
+
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">纸娃娃分层</span>
+            <div class="chk-row">
+              <label><input type="checkbox" data-layer="shadow" checked />脚底阴影</label>
+              <label><input type="checkbox" data-layer="ring" checked />朝向底圈</label>
+              <label><input type="checkbox" data-layer="cloak" checked />披风层</label>
+              <label><input type="checkbox" data-layer="body" checked />躯干肩甲</label>
+              <label><input type="checkbox" data-layer="head" checked />头盔五官</label>
+              <label><input type="checkbox" data-layer="weapon" checked />主副武器</label>
+            </div>
+          </div>
+
+          <div class="telemetry" id="facing-telemetry">正在初始化朝向遥测…</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>全 10 职业 64×80 细颗粒像素纸娃娃总览 <span class="badge">点击任意卡片切入下方特写与走位实测</span></h2>
+        <div class="class-grid" id="class-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>单职业 2.8× 像素特写 & 实战走位朝向过渡测试 <span class="badge" id="selected-class-badge">战士</span></h2>
+        <div class="detail-split">
+          <div class="canvas-box">
+            <span class="arena-hint" id="closeup-label">2.8× 像素特写 · 64×80</span>
+            <canvas id="closeup-canvas" width="360" height="290"></canvas>
+          </div>
+          <div class="canvas-box" style="cursor:crosshair;">
+            <span class="arena-hint">点击石板任意位置走位，观察主手武器紧跟右手、副手紧跟左手的 360° 过渡</span>
+            <canvas id="arena-canvas" width="960" height="290"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 页签 3：像素战斗特效 ==================== -->
+    <section class="tab-section" id="section-vfx">
+      <div class="card">
+        <h2>像素战斗特效联调台 <span class="badge">与 64×80 纸娃娃同源近邻像素 + 1px 描边工艺</span></h2>
+        <div class="ctrl-grid">
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">特效色系</span>
+            <button type="button" class="active" data-vfx-theme="auto">各技能默认色</button>
+            <button type="button" data-vfx-theme="nature">翡翠自然</button>
+            <button type="button" data-vfx-theme="holy">圣光金焰</button>
+            <button type="button" data-vfx-theme="frost">寒冰奥术</button>
+            <button type="button" data-vfx-theme="fire">烈焰灼烧</button>
+            <button type="button" data-vfx-theme="shadow">暗影邪能</button>
+            <button type="button" data-vfx-theme="physical">物理刀锋</button>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">播放倍速</span>
+            <input type="range" id="slider-vfx-speed" min="40" max="200" value="100" style="width:180px;" />
+            <span id="lbl-vfx-speed" style="font-size:12px;color:var(--gold);">1.0×</span>
+            <span style="font-size:12px;color:var(--muted);margin-left:10px;">点击下方任意特效卡片，同步切入实战对打舞台演示</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>10 类像素战斗特效总览（治疗 / 近战·剑系 / 近战·枪系 / 远程 / Boss 机制）</h2>
+        <div class="vfx-grid" id="vfx-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>实战同框演武台（64×80 纸娃娃 + 像素战斗特效联动） <span class="badge" id="vfx-stage-badge">单体治疗</span></h2>
+        <div class="canvas-box" style="cursor:pointer;">
+          <span class="arena-hint">点击舞台可立即重播当前特效 · 左侧施法者与右侧目标同屏检验遮挡与读图清晰度</span>
+          <canvas id="vfx-arena-canvas" width="1340" height="290"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 页签 4：影牙城堡全套资产 ==================== -->
+    <section class="tab-section" id="section-sfk">
+      <div class="card">
+        <h2>影牙城堡 · 朝向与姿态联调台 <span class="badge">5 首领 (88×104 精雕) · 6 小怪 (64×76 精雕) · 3 场地元素 (已通过)</span></h2>
+        <div class="ctrl-grid">
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">首领姿态</span>
+            <button type="button" data-sfk-action="idle">待机呼吸</button>
+            <button type="button" class="active" data-sfk-action="move">移动步态</button>
+            <button type="button" data-sfk-action="cast">读条施法</button>
+            <button type="button" data-sfk-action="hit">受击反馈</button>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">360° 朝向</span>
+            <input type="range" id="slider-sfk-angle" min="-180" max="180" value="90" style="width:260px;" />
+            <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" id="chk-sfk-autospin" />自动 360° 环绕检视
+            </label>
+            <span style="font-size:12px;color:var(--muted);margin-left:8px;">点击下方任意 Boss 卡片切入影牙实战演武台</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>影牙城堡 · 5 位首领（88×104 细颗粒像素纸娃娃）</h2>
+        <div class="class-grid" id="sfk-boss-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>影牙城堡 · 6 种召唤 Add 与迷宫巡逻怪（64×76 精雕）</h2>
+        <div class="class-grid" id="sfk-add-grid" style="grid-template-columns:repeat(6,1fr);"></div>
+      </div>
+
+      <div class="card">
+        <h2>影牙城堡 · 3 种特色地形与建筑元素</h2>
+        <div class="vfx-grid" id="sfk-prop-grid" style="grid-template-columns:repeat(3,1fr);"></div>
+      </div>
+
+      <div class="card">
+        <h2>影牙城堡实战同框舞台 <span class="badge" id="sfk-stage-badge">沃登勋爵</span></h2>
+        <div class="canvas-box" style="cursor:crosshair;">
+          <span class="arena-hint">点击青石暗堡地面控制恢复德鲁伊走位 · 当前选中 Boss 平滑转向凝视并联动场地地形元素</span>
+          <canvas id="sfk-arena-canvas" width="1340" height="300"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 页签 5：死亡矿井全套资产 ==================== -->
+    <section class="tab-section" id="section-dm">
+      <div class="card">
+        <h2>死亡矿井 · 朝向与姿态联调台 <span class="badge">6 首领 (88×104) · 6 小怪 (64×76) · 4 地形/交互物</span></h2>
+        <div class="ctrl-grid">
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">首领姿态</span>
+            <button type="button" data-dm-action="idle">待机呼吸</button>
+            <button type="button" class="active" data-dm-action="move">移动步态</button>
+            <button type="button" data-dm-action="cast">读条施法/蓄力</button>
+            <button type="button" data-dm-action="hit">受击反馈</button>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">360° 朝向</span>
+            <input type="range" id="slider-dm-angle" min="-180" max="180" value="90" style="width:260px;" />
+            <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" id="chk-dm-autospin" />自动 360° 环绕检视
+            </label>
+            <span style="font-size:12px;color:var(--muted);margin-left:8px;">点击下方任意 Boss 卡片切入死亡矿井实战演武台</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>死亡矿井 · 6 位首领（88×104 细颗粒像素纸娃娃）</h2>
+        <div class="class-grid" id="dm-boss-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>死亡矿井 · 6 种召唤 Add 与迷宫小怪（64×76 精雕）</h2>
+        <div class="class-grid" id="dm-add-grid" style="grid-template-columns:repeat(6,1fr);"></div>
+      </div>
+
+      <div class="card">
+        <h2>死亡矿井 · 4 种特色地形与交互元素</h2>
+        <div class="vfx-grid" id="dm-prop-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>死亡矿井 · 副本机制专属特效 <span class="badge" id="dm-vfx-badge">全屏迷雾 · 撕心船长</span></h2>
+        <div class="vfx-grid" id="dm-vfx-grid" style="grid-template-columns:repeat(3,1fr);"></div>
+      </div>
+
+      <div class="card">
+        <h2>死亡矿井实战同框舞台 <span class="badge" id="dm-stage-badge">梵妮莎·范克里夫</span></h2>
+        <div class="canvas-box" style="cursor:crosshair;">
+          <span class="arena-hint">点击蒸汽矿道/铁甲舰地面走位 · 当前选中 Boss 平滑转向凝视并联动火墙/炸弹/食物地标</span>
+          <canvas id="dm-arena-canvas" width="1340" height="300"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 页签 6：祖尔格拉布 (ZUG) 全套资产 ==================== -->
+    <section class="tab-section" id="section-zg">
+      <div class="card">
+        <h2>祖尔格拉布 (ZUG) · 朝向与姿态联调台 <span class="badge">5 首领 (88×104) · 6 小怪 (64×76) · 6 地形/大锅/灵界</span></h2>
+        <div class="ctrl-grid">
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">首领姿态</span>
+            <button type="button" data-zg-action="idle">待机呼吸</button>
+            <button type="button" class="active" data-zg-action="move">移动步态</button>
+            <button type="button" data-zg-action="cast">读条施法/蓄力</button>
+            <button type="button" data-zg-action="hit">受击反馈</button>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">360° 朝向</span>
+            <input type="range" id="slider-zg-angle" min="-180" max="180" value="90" style="width:260px;" />
+            <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" id="chk-zg-autospin" />自动 360° 环绕检视
+            </label>
+            <span style="font-size:12px;color:var(--muted);margin-left:8px;">点击下方任意 Boss 卡片切入丛林神殿实战演武台</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>祖尔格拉布 · 5 位首领（88×104 细颗粒像素纸娃娃）</h2>
+        <div class="class-grid" id="zg-boss-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>祖尔格拉布 · 6 种召唤 Add 与迷宫小怪（64×76 精雕）</h2>
+        <div class="class-grid" id="zg-add-grid" style="grid-template-columns:repeat(6,1fr);"></div>
+      </div>
+
+      <div class="card">
+        <h2>祖尔格拉布 · 三色大锅、毒池与灵界锁链机关（6 种）</h2>
+        <div class="vfx-grid" id="zg-prop-grid" style="grid-template-columns:repeat(3,1fr);"></div>
+      </div>
+
+      <div class="card">
+        <h2>祖尔格拉布 · 副本机制专属特效 <span class="badge" id="zg-vfx-badge">全屏迷雾 · 哈卡之影灵界</span></h2>
+        <div class="vfx-grid" id="zg-vfx-grid" style="grid-template-columns:repeat(3,1fr);"></div>
+      </div>
+
+      <div class="card">
+        <h2>祖尔格拉布实战同框舞台 <span class="badge" id="zg-stage-badge">赞吉尔</span></h2>
+        <div class="canvas-box" style="cursor:crosshair;">
+          <span class="arena-hint">点击丛林神殿地面走位 · 当前选中 Boss 平滑转向凝视并联动三色大锅与灵界屏障</span>
+          <canvas id="zg-arena-canvas" width="1340" height="300"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 页签 7：血色修道院全套资产 ==================== -->
+    <section class="tab-section" id="section-sm">
+      <div class="card">
+        <h2>血色修道院 · 朝向与姿态联调台 <span class="badge">7 首领含大教堂双王 (88×104) · 6 小怪 (64×76) · 4 地形/机关</span></h2>
+        <div class="ctrl-grid">
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">首领姿态</span>
+            <button type="button" data-sm-action="idle">待机呼吸</button>
+            <button type="button" class="active" data-sm-action="move">移动步态</button>
+            <button type="button" data-sm-action="cast">读条施法/蓄力</button>
+            <button type="button" data-sm-action="hit">受击反馈</button>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">360° 朝向</span>
+            <input type="range" id="slider-sm-angle" min="-180" max="180" value="90" style="width:260px;" />
+            <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" id="chk-sm-autospin" />自动 360° 环绕检视
+            </label>
+            <span style="font-size:12px;color:var(--muted);margin-left:8px;">点击下方任意 Boss 卡片切入白石回廊实战演武台（选中莫格莱尼/怀特迈恩触发双王同框）</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>血色修道院 · 7 位首领（88×104 高度差异化面部/着装/武器）</h2>
+        <div class="class-grid" id="sm-boss-grid" style="grid-template-columns:repeat(7,1fr);"></div>
+      </div>
+
+      <div class="card">
+        <h2>血色修道院 · 6 种召唤 Add 与迷宫小怪（64×76 精雕）</h2>
+        <div class="class-grid" id="sm-add-grid" style="grid-template-columns:repeat(6,1fr);"></div>
+      </div>
+
+      <div class="card">
+        <h2>血色修道院 · 专属机制区与白石回廊地标（4 种）</h2>
+        <div class="vfx-grid" id="sm-prop-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>血色修道院 · 副本机制专属特效 <span class="badge" id="sm-vfx-badge">圣光复活光柱 · 怀特迈恩</span></h2>
+        <div class="vfx-grid" id="sm-vfx-grid" style="grid-template-columns:repeat(3,1fr);"></div>
+      </div>
+
+      <div class="card">
+        <h2>血色修道院白石回廊实战舞台 <span class="badge" id="sm-stage-badge">大检察官怀特迈恩</span></h2>
+        <div class="canvas-box" style="cursor:crosshair;">
+          <span class="arena-hint">点击红毯/白石回廊地面走位 · 选中莫格莱尼或怀特迈恩将同框联动圣光复活光柱</span>
+          <canvas id="sm-arena-canvas" width="1340" height="300"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 页签 8：斯坦索姆（待填模型框架） ==================== -->
+    <section class="tab-section" id="section-stratholme">
+      <div class="card">
+        <h2>斯坦索姆 · 朝向与姿态联调台 <span class="badge">4 首领 + 6 小怪/召唤物 + 3 地形机关</span></h2>
+        <div class="ctrl-grid">
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">首领姿态</span>
+            <button type="button" data-sh-action="idle">待机呼吸</button>
+            <button type="button" class="active" data-sh-action="move">移动步态</button>
+            <button type="button" data-sh-action="cast">读条施法/蓄力</button>
+            <button type="button" data-sh-action="hit">受击反馈</button>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">360° 朝向</span>
+            <input type="range" id="slider-sh-angle" min="-180" max="180" value="90" style="width:260px;" />
+            <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" id="chk-sh-autospin" />自动 360° 环绕检视
+            </label>
+            <span style="font-size:12px;color:var(--muted);margin-left:8px;" id="sh-status-text">斯坦索姆 4 位首领、6 类小怪/召唤物与 3 组焦土街区地形已全部接入，点击首领卡片切换舞台焦点</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>斯坦索姆 · 4 位首领模型 <span class="badge" id="sh-boss-badge">瑞文戴尔男爵 · 四号 · 天灾死骑领主</span></h2>
+        <div class="vfx-grid" id="sh-boss-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>斯坦索姆 · 6 类小怪 / 召唤物 <span class="badge">64×76 精雕像素</span></h2>
+        <div class="class-grid" id="sh-add-grid" style="grid-template-columns:repeat(6,1fr);"></div>
+      </div>
+
+      <div class="card">
+        <h2>斯坦索姆 · 3 组地形与机制机关 <span class="badge">焦土街巷 / 通灵塔 / 屠宰房地标</span></h2>
+        <div class="vfx-grid" id="sh-prop-grid" style="grid-template-columns:repeat(3,1fr);"></div>
+      </div>
+
+      <div class="card">
+        <h2>斯坦索姆 · 副本机制专属特效 <span class="badge" id="sh-vfx-badge">死亡契约光束 · 瑞文戴尔男爵</span></h2>
+        <div class="vfx-grid" id="sh-vfx-grid" style="grid-template-columns:repeat(3,1fr);"></div>
+      </div>
+
+      <div class="card">
+        <h2>斯坦索姆实战同框舞台 <span class="badge" id="sh-stage-badge">瑞文戴尔男爵 · 四号 · 天灾死骑领主</span></h2>
+        <div class="canvas-box" style="cursor:crosshair;">
+          <span class="arena-hint">点击焚城石板地面走位 · 圣骑士与当前选中首领、专属召唤物及街区地形实时同框</span>
+          <canvas id="sh-arena-canvas" width="1340" height="300"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 页签 9：巨龙之魂（8 Boss + 6 Add + 3 地形） ==================== -->
+    <section class="tab-section" id="section-dragonsoul">
+      <div class="card">
+        <h2>巨龙之魂 · 朝向与姿态联调台 <span class="badge">8 首领 + 6 小怪/召唤物 + 3 地形机关</span></h2>
+        <div class="ctrl-grid">
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">首领姿态</span>
+            <button type="button" data-ds-action="idle">待机呼吸</button>
+            <button type="button" class="active" data-ds-action="move">移动步态</button>
+            <button type="button" data-ds-action="cast">读条施法/蓄力</button>
+            <button type="button" data-ds-action="hit">受击反馈</button>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">360° 朝向</span>
+            <input type="range" id="slider-ds-angle" min="-180" max="180" value="90" style="width:260px;" />
+            <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" id="chk-ds-autospin" />自动 360° 环绕检视
+            </label>
+            <span style="font-size:12px;color:var(--muted);margin-left:8px;" id="ds-status-text">巨龙之魂 8 位首领、6 类小怪/召唤物与 3 组机制地形已全部接入，点击首领卡片切换舞台焦点</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>巨龙之魂 · 8 位首领模型 <span class="badge" id="ds-boss-badge">莫卓克 · 一号 · 腐化大地巨人</span></h2>
+        <div class="vfx-grid" id="ds-boss-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>巨龙之魂 · 6 类小怪 / 召唤物 <span class="badge">64×76 精雕像素</span></h2>
+        <div class="class-grid" id="ds-add-grid" style="grid-template-columns:repeat(6,1fr);"></div>
+      </div>
+
+      <div class="card">
+        <h2>巨龙之魂 · 3 组地形与机制机关 <span class="badge">龙眠神殿 / 飞艇 / 龙背地标</span></h2>
+        <div class="vfx-grid" id="ds-prop-grid" style="grid-template-columns:repeat(3,1fr);"></div>
+      </div>
+
+      <div class="card">
+        <h2>巨龙之魂 · 副本机制专属特效 <span class="badge" id="ds-vfx-badge">暮光压制 · 奥卓克希昂</span></h2>
+        <div class="vfx-grid" id="ds-vfx-grid" style="grid-template-columns:repeat(3,1fr);"></div>
+      </div>
+
+      <div class="card">
+        <h2>巨龙之魂实战同框舞台 <span class="badge" id="ds-stage-badge">莫卓克 · 一号 · 腐化大地巨人</span></h2>
+        <div class="canvas-box" style="cursor:crosshair;">
+          <span class="arena-hint">点击龙眠神殿/暮光熔岩平台走位 · 圣骑士与当前选中首领、专属召唤物及地形机关实时同框</span>
+          <canvas id="ds-arena-canvas" width="1340" height="300"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 页签 10：通用战斗物件 · 墓碑 / 图腾 / 圣光井 / 宠物 / 迷宫地标 ==================== -->
+    <section class="tab-section" id="section-common">
+      <div class="card">
+        <h2>通用物件与职业宠物 · 姿态与 360° 朝向联调台 <span class="badge">10 项机关/图腾/墓碑/圣光井/地标 · 5 类 360° 宠物</span></h2>
+        <div class="ctrl-grid">
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">宠物姿态</span>
+            <button type="button" data-common-action="idle">待机呼吸</button>
+            <button type="button" class="active" data-common-action="move">移动跟随</button>
+            <button type="button" data-common-action="cast">技能攻击/施法</button>
+            <button type="button" data-common-action="hit">受击反馈</button>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">360° 朝向</span>
+            <input type="range" id="slider-common-angle" min="-180" max="180" value="90" style="width:260px;" />
+            <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+              <input type="checkbox" id="chk-common-autospin" />自动 360° 环绕检视
+            </label>
+            <span style="font-size:12px;color:var(--muted);margin-left:8px;">点击下方宠物卡片可切换演武台当前跟随的职业召唤物</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>通用战场物件：墓碑 · 牧师圣光井 · 萨满四大图腾 · 迷宫地标（10 项）</h2>
+        <div class="class-grid" id="common-prop-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>职业常驻宠物 & 限时召唤物（5 类 · 64×76 360° 像素纸娃娃） <span class="badge" id="common-pet-badge">水元素 · 法师</span></h2>
+        <div class="class-grid" id="common-pet-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>通用物件 & 宠物同框实战舞台 <span class="badge" id="common-stage-badge">圣光井 + 四大图腾 + 墓碑 + 水元素</span></h2>
+        <div class="canvas-box" style="cursor:crosshair;">
+          <span class="arena-hint">点击地面移动牧师角色 · 宠物实时跟随转向，同屏检视圣光井、灵魂链接/法力之潮/治疗之潮/风怒图腾、英雄/魔物墓碑与传送门</span>
+          <canvas id="common-arena-canvas" width="1340" height="300"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 页签 11：技能图标像素化审批 ==================== -->
+    <section class="tab-section" id="section-icons">
+      <div id="icon-pixelize-root">
+        <div class="card">
+          <h2>技能 / 职业 / 机制图标 · 原图粗颗粒像素化联调台 <span class="badge" id="icon-pixelize-stats">等待加载 ART/resources...</span></h2>
+          <p class="sub" style="margin-bottom:12px;">保持原图构图不变，通过「粗颗粒网格降采样 + Median-Cut 色彩量化 + 最近邻无损放大」预览像素风格效果；审批确定最佳参数后，再由脚本一键批量生成 PNG 并同步上线。</p>
+          <div class="ctrl-grid">
+            <div class="ctrl-row">
+              <span class="ctrl-lbl">颗粒度网格</span>
+              <input type="range" id="slider-icon-grid" min="12" max="32" value="20" style="width:200px;" />
+              <span id="lbl-icon-grid" style="font-size:12px;color:var(--gold);min-width:56px;">20×20</span>
+              <button type="button" data-icon-grid-preset="16">16×16 粗颗粒</button>
+              <button type="button" data-icon-grid-preset="20">20×20 推荐</button>
+              <button type="button" data-icon-grid-preset="24">24×24 细颗粒</button>
+            </div>
+            <div class="ctrl-row">
+              <span class="ctrl-lbl">量化色数</span>
+              <input type="range" id="slider-icon-colors" min="0" max="48" step="4" value="24" style="width:200px;" />
+              <span id="lbl-icon-colors" style="font-size:12px;color:var(--gold);min-width:64px;">24 色</span>
+              <span class="ctrl-lbl" style="margin-left:12px;">对比度</span>
+              <input type="range" id="slider-icon-contrast" min="0.9" max="1.4" step="0.02" value="1.12" style="width:140px;" />
+              <span id="lbl-icon-contrast" style="font-size:12px;color:var(--gold);min-width:48px;">1.12×</span>
+            </div>
+            <div class="ctrl-row">
+              <span class="ctrl-lbl">筛选与搜索</span>
+              <button type="button" class="active" data-icon-ext="ALL">全部</button>
+              <button type="button" data-icon-ext="JPG">仅 JPG/PNG</button>
+              <button type="button" data-icon-ext="SVG">仅 SVG</button>
+              <input type="text" id="input-icon-search" placeholder="输入英文文件名筛选，如 fireball / druid..." style="background:#0a0e14;color:#f1f5f9;border:1px solid rgba(245,198,92,0.3);border-radius:6px;padding:5px 10px;font-size:12px;width:250px;" />
+              <button type="button" class="primary" id="btn-copy-icon-params" style="margin-left:auto;">复制当前转换参数</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>原图 vs 像素化效果对比（56px 大图 &amp; 36px 技能栏实寸）</h2>
+          <div class="class-grid" id="icon-pixelize-grid" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr));"></div>
+          <div style="margin-top:14px;text-align:center;">
+            <button type="button" class="primary" id="btn-icon-load-more" style="display:none;">加载更多</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="card">
+      <h2>本轮审批反馈</h2>
+      <textarea id="approval-note" placeholder="可备注对血色修道院 7 位首领差异化造型、面部着装或机关地标的调整意见；确认无误可直接回复「血色修道院通过，继续斯坦索姆」。"></textarea>
+      <button type="button" class="primary" id="btn-copy-approval">复制本轮审批意见</button>
+    </div>
+  </div>
+
+  <script type="module" src="/src/preview/wowPaperDollApproval.ts"></script>
+</body>
+</html>

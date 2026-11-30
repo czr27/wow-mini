@@ -246,6 +246,7 @@ export function App() {
   const [incomingHeals, setIncomingHeals] = useState<Record<string, number>>({});
   const [incomingCasts, setIncomingCasts] = useState<Record<string, IncomingHealCast[]>>({});
   const [travelRemainingMs, setTravelRemainingMs] = useState(15000);
+  const [totalTravelMsState, setTotalTravelMsState] = useState<number | null>(null);
   const [wipeVoteTimerMs, setWipeVoteTimerMs] = useState(15000);
   const [totalDurationSec, setTotalDurationSec] = useState(0);
   const [targetBossName, setTargetBossName] = useState('亚什布里男爵');
@@ -416,32 +417,6 @@ export function App() {
   dbmVoiceEnabledRef.current = displayPrefs.enableDbmVoice;
   bossTrashTalkVoiceEnabledRef.current = !!displayPrefs.enableBossTrashTalkVoice;
 
-  // Persisted Raid Target Marks per account character (新开本对同名称玩家的标记保存在账号角色中)
-  const [savedRaidMarks, setSavedRaidMarks] = useState<Record<string, string>>(() => {
-    return currentChar ? accountMgrRef.current.getSavedRaidMarks(currentChar.id) : {};
-  });
-
-  useEffect(() => {
-    if (currentChar) {
-      setSavedRaidMarks(accountMgrRef.current.getSavedRaidMarks(currentChar.id));
-    }
-  }, [currentChar?.id]);
-
-  const handleSetRaidMark = useCallback((targetUnitName: string, mark: string | null) => {
-    setSavedRaidMarks((prev) => {
-      const next = { ...prev };
-      if (mark) {
-        next[targetUnitName] = mark;
-      } else {
-        delete next[targetUnitName];
-      }
-      if (currentChar) {
-        accountMgrRef.current.saveRaidTargetMark(currentChar.id, targetUnitName, mark);
-      }
-      return next;
-    });
-  }, [currentChar]);
-
   // Initialize Run State Machine
   useEffect(() => {
     const engine = engineRef.current;
@@ -509,6 +484,10 @@ export function App() {
       rsm: rsmRef.current,
       onSyncHud: () => {
         const eng = engineRef.current;
+        if (rsmRef.current) {
+          setTravelRemainingMs(rsmRef.current.travelRemainingMs);
+          setTotalTravelMsState(rsmRef.current.totalTravelMs);
+        }
         setFriendlyUnits([...eng.friendlyUnits]);
         setBossUnit(eng.bossUnit ? { ...eng.bossUnit } : undefined);
         setGroundEffects([...(eng.effectsManager?.groundEffects || [])]);
@@ -573,6 +552,7 @@ export function App() {
     setPlayerGcdRemainingMs,
     setPlayerGcdTotalMs,
     setTravelRemainingMs,
+    setTotalTravelMs: setTotalTravelMsState,
     setTargetBossName,
     setWipeNetworkVote,
     setSkipTravelVote,
@@ -583,7 +563,14 @@ export function App() {
     setGuestBossCasting,
     setGuestExtraAction,
     onDbmAlerts: pushDbmAlerts,
-    onGmCommand: runGmCommand,
+    onGmCommand: (gmCmd) => {
+      runGmCommand(gmCmd);
+      if (rsmRef.current) {
+        setTravelRemainingMs(rsmRef.current.travelRemainingMs);
+        setTotalTravelMsState(rsmRef.current.totalTravelMs);
+        setRunPhase(rsmRef.current.phase);
+      }
+    },
   });
 
   // ── [Game Load] 启动：下载 ART 图标 + 拉取账号，显示加载进度界面 ──
@@ -980,28 +967,54 @@ export function App() {
     if (acc) setAccount({ ...acc });
   };
 
+  // Memoize current active character's base slots so render never synchronously hits localStorage/JSON.parse
+  const activeBaseSlots = useMemo((): ActionSlot[] => {
+    if (!currentChar) return [];
+    const spec = currentChar.lastSpec;
+    const layoutOwnsCurrent =
+      !!customSlotLayout &&
+      customSlotOwnerRef.current === slotOwnerKey(currentChar.id, spec);
+    return (
+      (layoutOwnsCurrent && customSlotLayout) ||
+      loadSpecCustomSlots(currentChar.id, spec, currentChar.classId) ||
+      getDefaultActionSlots(currentChar.classId, spec)
+    );
+  }, [currentChar?.id, currentChar?.lastSpec, currentChar?.classId, customSlotLayout]);
+
+  const activePlayerSlots = useMemo((): ActionSlot[] => {
+    return activeBaseSlots.map(s => {
+      const defaultCd = DEFAULT_SPELL_COOLDOWNS[s.spellId] || 0;
+      const totalCdMs = (s.totalCdMs && s.totalCdMs > 0) ? s.totalCdMs : defaultCd;
+      const cdRemainingMs = playerCooldowns[s.spellId]?.cdRemainingMs || 0;
+      return {
+        ...s,
+        totalCdMs: playerCooldowns[s.spellId]?.totalCdMs || totalCdMs,
+        cdRemainingMs,
+      };
+    });
+  }, [activeBaseSlots, playerCooldowns]);
+
   // Skill slot actions mapped to class AND active spec (Supports 3 Action Bars: 36 slots)
   const getPlayerSlots = (targetCharId?: string, targetSpecId?: string): ActionSlot[] => {
+    const isCurrentActive =
+      (!targetCharId || targetCharId === currentChar?.id) &&
+      (!targetSpecId || targetSpecId === currentChar?.lastSpec);
+    if (isCurrentActive) return activePlayerSlots;
     const char = targetCharId
       ? (accountMgrRef.current.getCharacters().find(c => c.id === targetCharId) || currentChar)
       : currentChar;
     if (!char) return [];
     const spec = targetSpecId || char.lastSpec;
-    const isCurrentActive = (!targetCharId || targetCharId === currentChar?.id) && (!targetSpecId || targetSpecId === currentChar?.lastSpec);
-    const layoutOwnsCurrent =
-      !!customSlotLayout &&
-      customSlotOwnerRef.current === slotOwnerKey(char.id, spec);
-    const baseSlots = (isCurrentActive && layoutOwnsCurrent && customSlotLayout)
-      || loadSpecCustomSlots(char.id, spec, char.classId)
-      || getDefaultActionSlots(char.classId, spec);
+    const baseSlots =
+      loadSpecCustomSlots(char.id, spec, char.classId) ||
+      getDefaultActionSlots(char.classId, spec);
     return baseSlots.map(s => {
       const defaultCd = DEFAULT_SPELL_COOLDOWNS[s.spellId] || 0;
       const totalCdMs = (s.totalCdMs && s.totalCdMs > 0) ? s.totalCdMs : defaultCd;
-      const cdRemainingMs = isCurrentActive ? (playerCooldowns[s.spellId]?.cdRemainingMs || 0) : 0;
       return {
         ...s,
-        totalCdMs: playerCooldowns[s.spellId]?.totalCdMs || totalCdMs,
-        cdRemainingMs,
+        totalCdMs,
+        cdRemainingMs: 0,
       };
     });
   };
@@ -1428,7 +1441,10 @@ export function App() {
       if (!inRealm) return null;
 
       const fadingBuff = player.buffs?.find((b) => b.spellId === 'fading_light');
-      const bossCast = isNetworkGuestRef.current
+      const isNetworkedRoom =
+        isNetworkGuestRef.current ||
+        (isNetworkHostRef.current && !!activeRoomIdRef.current && netClient.connected);
+      const bossCast = isNetworkedRoom
         ? guestBossCasting
         : bossAiRef.current?.currentCasting
         ? {
@@ -2639,7 +2655,7 @@ export function App() {
             targetBossName={targetBossName}
             currentBossIndex={rsmRef.current?.currentBossIndex || 0}
             travelRemainingMs={travelRemainingMs}
-            totalTravelMs={rsmRef.current?.totalTravelMs || (dungeonTier === '20man' ? 14000 : 7000)}
+            totalTravelMs={totalTravelMsState || rsmRef.current?.totalTravelMs || (dungeonTier === '20man' ? 28000 : 14000)}
             isCorpseRunning={isCorpseRunning}
             corpseRunTimerMs={corpseRunTimerMs}
             revivingUnitId={revivingUnitId}
@@ -2649,7 +2665,8 @@ export function App() {
             playerCast={playerCast}
             companionCasts={companionCasts}
             bossCasting={
-              isNetworkGuestRef.current
+              isNetworkGuestRef.current ||
+              (isNetworkHostRef.current && !!activeRoomIdRef.current && netClient.connected)
                 ? guestBossCasting
                 : bossAiRef.current?.currentCasting
                 ? {
@@ -2677,7 +2694,6 @@ export function App() {
             spellResourceErrors={spellResourceErrors}
             incomingHeals={incomingHeals}
             incomingCasts={incomingCasts}
-            savedRaidMarks={savedRaidMarks}
             skipTravelVote={skipTravelVote}
             mySkipVote={mySkipVote}
             currentChar={currentChar}
@@ -2717,7 +2733,6 @@ export function App() {
             }}
             onSkipTravelVote={handleSkipTravelVote}
             onDispelUnit={handleDispelUnit}
-            onSetRaidMark={handleSetRaidMark}
             onCastSlot={handleCastSlot}
             onSwapSlots={handleSwapSlots}
             onAssignSlot={handleAssignSlot}
@@ -2921,6 +2936,7 @@ export function App() {
           engine={engineRef.current}
           bossAi={bossAiRef.current}
           runPhase={runPhase}
+          dungeonId={rsmRef.current?.dungeon?.id || selectedDungeonId}
           initialPos={currentChar.uiLayout?.gmPanel ?? null}
           onSavePos={(pos) => {
             accountMgrRef.current.saveCharacterUiLayout(currentChar.id, { gmPanel: pos });

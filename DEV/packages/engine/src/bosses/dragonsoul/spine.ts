@@ -106,7 +106,7 @@ export const SpineEncounter: BossEncounterModule = {
         execute: (boss, engine) => {
           const bPos = boss.position || { x: 500, y: 200 };
           const n = living(engine).length >= 15 ? 4 : 2;
-          const hp = living(engine).length >= 15 ? 90_000 : 35_000;
+          const hp = living(engine).length >= 15 ? 300_000 : 100_000;
           for (let i = 0; i < n; i++) {
             spawnCombatUnit(engine, {
               id: `corr_${Date.now()}_${i}`,
@@ -171,8 +171,8 @@ export const SpineEncounter: BossEncounterModule = {
         unitKind: 'ADD',
         role: 'ENEMY',
         classId: 'NPC',
-        hp: living(engine).length >= 15 ? 200_000 : 70_000,
-        maxHp: living(engine).length >= 15 ? 200_000 : 70_000,
+        hp: living(engine).length >= 15 ? 650_000 : 200_000,
+        maxHp: living(engine).length >= 15 ? 650_000 : 200_000,
         position: { ...(e.position || bPos) },
         summonSpellId: RESIDUE_SUMMON,
       });
@@ -199,7 +199,7 @@ export const SpineEncounter: BossEncounterModule = {
         });
         // AI 自动抓稳；玩家需自行（测试可手动）
         for (const u of living(engine)) {
-          if (!u.isPlayer) applySpineGrip(engine, u);
+          if (!u.isPlayer && !u.isHumanControlled) applySpineGrip(engine, u);
         }
         engine.effectsManager?.addFloatingText({
           targetId: boss.id,
@@ -218,6 +218,19 @@ export const SpineEncounter: BossEncounterModule = {
         }
       }
       ai.spinePlatesRemoved = (ai.spinePlatesRemoved || 0) + 1;
+      const bPos = boss.position || { x: 500, y: 200 };
+      engine.effectsManager?.addGroundEffect({
+        kind: 'DAMAGE_ZONE',
+        spellId: 'ds_spine_plate',
+        ownerId: boss.id,
+        x: bPos.x - 30 + (ai.spinePlatesRemoved - 1) * 30,
+        y: bPos.y + 40,
+        radius: 36,
+        colorHex: '#94A3B8',
+        remainingMs: 12_000,
+        tickIntervalMs: 2000,
+        tickValue: 0,
+      });
       // 撕甲：对 Boss 造成真实进度伤害
       const plateDmg = Math.round(boss.maxHp * 0.08);
       boss.hp = Math.max(1, boss.hp - plateDmg);

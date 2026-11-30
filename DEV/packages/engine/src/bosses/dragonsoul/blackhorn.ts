@@ -98,14 +98,15 @@ export const BlackhornEncounter: BossEncounterModule = {
             resolveAtFightMs: (ai.blackhornFightMs || 0) + 3000,
           };
           engine.effectsManager?.addGroundEffect({
-            kind: 'HEAL_ZONE',
+            kind: 'UTILITY_ZONE',
             spellId: 'twilight_onslaught_soak',
             ownerId: boss.id,
             x: pos.x,
             y: pos.y,
             radius,
-            colorHex: '#A855F7',
+            colorHex: '#FACC15',
             remainingMs: 3000,
+            tickValue: 0,
           });
           engine.effectsManager?.addFloatingText({
             targetId: boss.id,
@@ -238,8 +239,8 @@ export const BlackhornEncounter: BossEncounterModule = {
           unitKind: 'ADD',
           role: 'ENEMY',
           classId: 'NPC',
-          hp: Math.round(120_000 * hpScale),
-          maxHp: Math.round(120_000 * hpScale),
+          hp: Math.round(500_000 * hpScale),
+          maxHp: Math.round(500_000 * hpScale),
           position: { x: bPos.x + 80, y: bPos.y - 60 },
           summonSpellId: SKYFIRE_DRAKE_SUMMON,
         });
@@ -250,8 +251,8 @@ export const BlackhornEncounter: BossEncounterModule = {
             unitKind: 'ADD',
             role: 'ENEMY',
             classId: 'NPC',
-            hp: Math.round(70_000 * hpScale),
-            maxHp: Math.round(70_000 * hpScale),
+            hp: Math.round(280_000 * hpScale),
+            maxHp: Math.round(280_000 * hpScale),
             position: { x: bPos.x - 40 + i * 50, y: bPos.y + 70 },
             summonSpellId: SKYFIRE_ASSAULT_SUMMON,
           });

@@ -128,8 +128,8 @@ export const MograineWhitemaneEncounter: BossEncounterModule = {
         unitKind: 'ADD',
         role: 'ENEMY',
         classId: 'NPC',
-        hp: 280_000,
-        maxHp: 280_000,
+        hp: 750_000,
+        maxHp: 750_000,
         position: { x: bPos.x + 80, y: bPos.y - 30 },
         summonSpellId: WHITEMANE_SUMMON,
       });
@@ -137,6 +137,18 @@ export const MograineWhitemaneEncounter: BossEncounterModule = {
       if (res && !ai.currentCasting) {
         ai.currentCasting = { skill: res, elapsedMs: 0 };
       }
+      engine.effectsManager?.addGroundEffect({
+        kind: 'DAMAGE_ZONE',
+        spellId: 'sm_resurrection_beam',
+        ownerId: boss.id,
+        x: bPos.x,
+        y: bPos.y,
+        radius: 40,
+        colorHex: '#FEF08A',
+        remainingMs: 6000,
+        tickIntervalMs: 1000,
+        tickValue: 0,
+      });
       engine.emitDbmAlert?.({
         title: '大检察官怀特迈恩进场',
         advice: '打断复活并先杀怀特迈恩',

@@ -48,6 +48,7 @@ export const ClearCertificateModal: React.FC<Props> = ({ certificate, onClose })
                   src={rewardUrl}
                   alt={certificate.dungeonName}
                   className="w-10 h-10 rounded-lg border border-amber-400/60 shadow-md object-cover bg-[#090B14]"
+                  style={{ imageRendering: 'pixelated' }}
                 />
               ) : (
                 <span className="text-3xl">📜</span>

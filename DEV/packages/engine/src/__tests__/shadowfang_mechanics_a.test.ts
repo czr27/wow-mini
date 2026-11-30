@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { CombatEngine } from '../engine/CombatEngine.js';
 import { createBossAI } from '../bosses/index.js';
+import { evaluateGroundFormationPosition } from '../ai/TankAI.js';
 import { makeUnit, makeBoss, makeTank } from './helpers/combatFixtures.js';
 
 function setupParty() {
@@ -171,5 +172,113 @@ describe('影牙迭代 A：受疗减免 / 沃登绿红 / 暂缓处决跳字', ()
       ai.tick(100, boss, engine);
     }
     assert.ok(tank.hp < hpBefore, '红药移动应引爆掉血');
+  });
+
+  it('6. 沃登魔药 AI 走位：绿药大步随机安全移动（避开红圈与边界），红药原地静止', () => {
+    const { boss, dps } = setupParty();
+    dps.position = { x: 320, y: 180 };
+    const hazard = {
+      id: 'hz_ice',
+      kind: 'DAMAGE_ZONE' as const,
+      spellId: 'ice_shards',
+      ownerId: boss.id,
+      x: 420,
+      y: 180,
+      radius: 45,
+      colorHex: '#7DD3FC',
+      remainingMs: 6000,
+      tickIntervalMs: 1000,
+      tickElapsedMs: 0,
+      tickValue: 9000,
+    };
+
+    // 绿药：大步幅安全目标点 (65~140px)，避开红圈与边界，0.9~1.4s 内保持，超时后重选
+    dps.buffs = [
+      {
+        id: 'g_ai',
+        spellId: 'walden_green_toxin',
+        name: '剧毒催化剂(绿药-必须走动)',
+        kind: 'DEBUFF',
+        tags: ['DEBUFF'],
+        sourceUnitId: boss.id,
+        targetUnitId: dps.id,
+        durationMs: 10000,
+        remainingMs: 10000,
+        stacks: 2,
+        maxStacks: 5,
+        school: 'NATURE',
+      },
+    ];
+    const r1 = evaluateGroundFormationPosition({
+      currentPos: { x: 320, y: 180 },
+      unit: dps,
+      groundEffects: [hazard],
+      defaultTarget: { x: 320, y: 180 },
+      bossPos: { x: 500, y: 180 },
+      nowMs: 1000,
+    });
+    const d1 = Math.hypot(r1.targetPos.x - 320, r1.targetPos.y - 180);
+    assert.ok(d1 >= 65 && d1 <= 145, `绿药首步幅应在 65~145px 之间，实际 ${d1.toFixed(1)}`);
+    assert.ok(
+      r1.targetPos.x >= 45 && r1.targetPos.x <= 735 && r1.targetPos.y >= 45 && r1.targetPos.y <= 315,
+      '绿药目标点必须在场地安全边界内'
+    );
+    assert.ok(
+      Math.hypot(r1.targetPos.x - hazard.x, r1.targetPos.y - hazard.y) > hazard.radius,
+      '绿药目标点必须避开红圈'
+    );
+
+    // 300ms 内沿同一随机目标点前进
+    const rHold = evaluateGroundFormationPosition({
+      currentPos: { x: 320, y: 180 },
+      unit: dps,
+      groundEffects: [hazard],
+      defaultTarget: { x: 320, y: 180 },
+      bossPos: { x: 500, y: 180 },
+      nowMs: 1300,
+    });
+    assert.deepEqual(rHold.targetPos, r1.targetPos, '周期内应保持同一随机大步目标点');
+
+    // 1500ms 后重新随机选点
+    const r2 = evaluateGroundFormationPosition({
+      currentPos: { x: 320, y: 180 },
+      unit: dps,
+      groundEffects: [hazard],
+      defaultTarget: { x: 320, y: 180 },
+      bossPos: { x: 500, y: 180 },
+      nowMs: 2600,
+    });
+    assert.ok(
+      r2.targetPos.x !== r1.targetPos.x || r2.targetPos.y !== r1.targetPos.y,
+      '超过 1.4s 应重新随机选取新目标点'
+    );
+
+    // 红药：强制原地静止
+    dps.buffs = [
+      {
+        id: 'r_ai',
+        spellId: 'walden_red_toxin',
+        name: '凝固毒素(红药-必须静止)',
+        kind: 'DEBUFF',
+        tags: ['DEBUFF'],
+        sourceUnitId: boss.id,
+        targetUnitId: dps.id,
+        durationMs: 10000,
+        remainingMs: 10000,
+        stacks: 1,
+        maxStacks: 1,
+        school: 'FIRE',
+      },
+    ];
+    const rRed = evaluateGroundFormationPosition({
+      currentPos: { x: 320, y: 180 },
+      unit: dps,
+      groundEffects: [],
+      defaultTarget: { x: 200, y: 200 },
+      bossPos: { x: 500, y: 180 },
+      nowMs: 3000,
+    });
+    assert.deepEqual(rRed.targetPos, { x: 320, y: 180 }, '红药不在红圈时必须保持原地静止');
+    assert.equal(rRed.allowFidget, false);
   });
 });

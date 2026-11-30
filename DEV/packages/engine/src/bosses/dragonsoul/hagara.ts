@@ -89,8 +89,8 @@ function enterFrostPhase(boss: Unit, engine: CombatEngine, ai: HagaraAiState) {
       unitKind: 'ADD',
       role: 'ENEMY',
       classId: 'NPC',
-      hp: living.length >= 15 ? 180_000 : 55_000,
-      maxHp: living.length >= 15 ? 180_000 : 55_000,
+      hp: living.length >= 15 ? 400_000 : 120_000,
+      maxHp: living.length >= 15 ? 400_000 : 120_000,
       position: { x: pos.x + 8, y: pos.y },
       summonSpellId: ICE_TOMB_ADD_SUMMON,
     });
@@ -135,7 +135,7 @@ function enterLightningPhase(boss: Unit, engine: CombatEngine, ai: HagaraAiState
 
   const bPos = boss.position || { x: 500, y: 200 };
   const living = livingFriendlies(engine);
-  const crystalHp = living.length >= 15 ? 220_000 : 70_000;
+  const crystalHp = living.length >= 15 ? 450_000 : 140_000;
   const offsets = [
     { x: -110, y: -40 },
     { x: 110, y: -40 },

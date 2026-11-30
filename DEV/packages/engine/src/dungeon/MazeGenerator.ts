@@ -74,8 +74,9 @@ export const MAZE_VIEWPORT_FRACTION = 1;
  * Rev 10: 迷宫宽度 +30% (scale 2.08) 且严格保持长宽比例，小怪按死胡同/阵型合理重布，烛台依内壁智能排布。
  * Rev 11: 迷宫有效范围居中铺满屏幕 70% 区域，移除非遭遇怪卡顿源并统一人物比例与Boss房一致。
  * Rev 12: 迷宫小怪（遭遇堆与氛围堆）改为四散分布，增大堆间与堆内间距避免模型重叠堆叠。
+ * Rev 13: 优化迷宫网格疏密与单格宽度（5人 19×13、20人 27×17），大幅拉宽走廊视觉空间并保留小怪/玩家尺寸。
  */
-export const MAZE_LAYOUT_REVISION = 12;
+export const MAZE_LAYOUT_REVISION = 13;
 
 /** Non-encounter packs must sit at least this many PATH cells off the main route. */
 export const MAZE_AMBIENT_MIN_PATH_DIST = 3;
@@ -272,11 +273,12 @@ export function scaleMazeParams(targetTravelMs: number, tier: '5man' | '20man'):
   spawnPackCount: number;
   cellSize: number;
 } {
-  const sec = Math.max(8, Math.min(30, targetTravelMs / 1000));
-  // odd dimensions for classic Prim cell carving — rev10: width +30%, aspect ratio strictly preserved
-  const base = tier === '20man' ? 29 : 21;
-  const boost = Math.round((sec - 10) * 0.8);
-  let cols = Math.round((base + boost) * MAZE_WIDTH_COMPLEXITY_SCALE);
+  // 默认倒计时已翻倍（5人 14s / 20人 28s），按 1/2000 归一化以维持原定疏密与长宽比（5人 19×13, 20人 27×17）
+  const sec = Math.max(8, Math.min(30, targetTravelMs / 2000));
+  // Rev 13: 减少过碎格子数、拉宽单格物理宽度（5人 ~19×13, 20人 ~27×17），严格保持长宽比例
+  const base = tier === '20man' ? 27 : 19;
+  const boost = Math.round((sec - 10) * (tier === '20man' ? 0.25 : 0.2));
+  let cols = base + boost;
   if (cols % 2 === 0) cols += 1;
   // 保持迷宫长宽比例不变：5人目标比 31/21 (≈1.476)，20人目标比 51/33 (≈1.545)
   const targetRatio = tier === '20man' ? 51 / 33 : 31 / 21;
@@ -284,9 +286,9 @@ export function scaleMazeParams(targetTravelMs: number, tier: '5man' | '20man'):
   if (rows % 2 === 0) {
     rows = Math.abs(cols / (rows - 1) - targetRatio) < Math.abs(cols / (rows + 1) - targetRatio) ? rows - 1 : rows + 1;
   }
-  rows = Math.max(15, rows);
-  cols = Math.max(15, Math.min(85, cols));
-  rows = Math.max(15, Math.min(55, rows));
+  rows = Math.max(11, rows);
+  cols = Math.max(15, Math.min(41, cols));
+  rows = Math.max(11, Math.min(27, rows));
   // 路径遭遇 2–3 堆；场景总刷新 5人 8 堆 / 20人 11 堆
   const packCount =
     tier === '20man' || sec >= 10 ? MAZE_ENCOUNTER_PACKS_MAX : MAZE_ENCOUNTER_PACKS_MIN;
@@ -294,8 +296,8 @@ export function scaleMazeParams(targetTravelMs: number, tier: '5man' | '20man'):
     MAZE_MIN_SPAWN_PACKS,
     tier === '20man' ? packCount + 8 : packCount + 5
   );
-  // 同画布内列更多 → 格子略小，通路仍能塞进 playfield
-  const cellSize = tier === '20man' ? 18 : 22;
+  // 格子更少更宽敞，通路清晰可容纳小队穿行
+  const cellSize = tier === '20man' ? 20 : 26;
   return { cols, rows, packCount, spawnPackCount, cellSize };
 }
 

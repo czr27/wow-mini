@@ -1531,6 +1531,24 @@ export class RoomWsHub {
           timeMs: now,
           payload: gmPayload,
         });
+        if (gmPayload.kind === 'ADD_MAZE_TIME_600S' && combatSession) {
+          this.applyCombatSnapMeta(msg.roomId, {
+            roomId: msg.roomId,
+            seq: 0,
+            timeMs: now,
+            runPhase: combatSession.rsm.phase,
+            travelRemainingMs: combatSession.rsm.travelRemainingMs,
+            totalTravelMs: combatSession.rsm.totalTravelMs,
+            currentBossIndex: combatSession.rsm.currentBossIndex,
+            isCleared: combatSession.rsm.isCleared,
+            units: [],
+            casts: [],
+            cooldowns: [],
+            gcds: [],
+            groundEffects: [],
+            floatingTexts: [],
+          });
+        }
         break;
       }
 

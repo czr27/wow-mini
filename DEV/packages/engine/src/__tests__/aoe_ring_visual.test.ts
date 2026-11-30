@@ -9,8 +9,10 @@ import {
   AOE_FADE_MS,
   AOE_INSTANT_HOLD_MS,
   emitAoePulse,
+  isHealFillGroundEffect,
   resolveAoeActorTier,
   resolveAoeAlphaByRadiusPx,
+  resolveAoeRingVisualTheme,
   resolveAoeTone,
 } from '../engine/AoeRingVisual.js';
 import { yardsToPx } from '../classes/ClassRegistry.js';
@@ -157,5 +159,74 @@ describe('AoE 光圈视觉规则', () => {
     assert.equal(engine.effectsManager.isPositionInHazard({ x: 180, y: 100 }), true);
     assert.equal(engine.effectsManager.isPositionInHazard({ x: 20, y: 100 }), false);
     assert.equal(engine.effectsManager.isPositionInHazard({ x: 160, y: 180 }), false);
+  });
+
+  it('6. 视觉配色与语义解耦：治愈绿 / 治疗之雨蓝特例 / 功能与Boss非直伤黄 / 伤害红；UTILITY_ZONE 不触发默认回血或伤害且协议完整同步', () => {
+    // 治愈类默认绿色
+    assert.equal(resolveAoeRingVisualTheme({ groundKind: 'HEAL_ZONE', spellId: 'efflorescence' }), 'nature');
+    assert.equal(resolveAoeRingVisualTheme({ groundKind: 'TOTEM', spellId: 'healing_tide' }), 'nature');
+    // 特例覆盖：治疗之雨使用蓝色系 (frost)，显式 visualTheme 可覆盖
+    assert.equal(resolveAoeRingVisualTheme({ groundKind: 'HEAL_ZONE', spellId: 'healing_rain' }), 'frost');
+    assert.equal(resolveAoeRingVisualTheme({ groundKind: 'HEAL_ZONE', spellId: 'shaman_healing_rain' }), 'frost');
+    assert.equal(
+      resolveAoeRingVisualTheme({ groundKind: 'HEAL_ZONE', spellId: 'efflorescence', visualTheme: 'frost' }),
+      'frost'
+    );
+    // 地形功能类 / Boss 非直接伤害特效：黄色 (holy)
+    assert.equal(resolveAoeTone({ groundKind: 'UTILITY_ZONE', spellId: 'morchok_pillar' }), 'FRIENDLY');
+    assert.equal(resolveAoeRingVisualTheme({ groundKind: 'UTILITY_ZONE', spellId: 'morchok_pillar' }), 'holy');
+    assert.equal(resolveAoeRingVisualTheme({ groundKind: 'UTILITY_ZONE', spellId: 'resonating_crystal' }), 'holy');
+    assert.equal(resolveAoeRingVisualTheme({ groundKind: 'TOTEM', spellId: 'spirit_link' }), 'holy');
+    // 伤害类：红色 (fire)
+    assert.equal(resolveAoeRingVisualTheme({ groundKind: 'DAMAGE_ZONE', spellId: 'desecration' }), 'fire');
+
+    // 语义结算不看颜色：UTILITY_ZONE 不是治疗区也不是直伤危险区，tick 不会回血或扣血
+    assert.equal(isHealFillGroundEffect({ kind: 'UTILITY_ZONE', spellId: 'morchok_pillar', remainingMs: 5000 }), false);
+    const engine = new CombatEngine();
+    const boss = makeUnit({ id: 'boss', name: 'Morchok', classId: 'BOSS', role: 'ENEMY', unitKind: 'BOSS' });
+    const player = makeUnit({ id: 'p1', name: 'P1', classId: 'WARRIOR', role: 'TANK', isPlayer: true, hp: 5000, maxHp: 10000 });
+    engine.addUnit(boss);
+    engine.addUnit(player);
+    engine.effectsManager.addGroundEffect({
+      id: 'pillar_1',
+      kind: 'UTILITY_ZONE',
+      spellId: 'morchok_pillar',
+      ownerId: boss.id,
+      x: 100,
+      y: 100,
+      radius: 55,
+      colorHex: '#10B981', // 即使 colorHex 写成绿色，语义仍为 UTILITY_ZONE
+      remainingMs: 12_000,
+    });
+    assert.equal(engine.effectsManager.isPositionInHazard({ x: 100, y: 100 }), false);
+    engine.effectsManager.tick(1000);
+    assert.equal(player.hp, 5000, 'UTILITY_ZONE 不得默认回血或扣血');
+
+    // 通信协议完整保留 UTILITY_ZONE 与 visualTheme
+    const snap: NetworkCombatSnapshot = {
+      roomId: 'r_util',
+      seq: 2,
+      timeMs: Date.now(),
+      runPhase: 'BOSS_COMBAT',
+      units: [],
+      groundEffects: [
+        {
+          id: 'pillar_1',
+          kind: 'UTILITY_ZONE',
+          spellId: 'morchok_pillar',
+          ownerId: 'boss',
+          x: 100,
+          y: 100,
+          radius: 55,
+          colorHex: '#FACC15',
+          visualTheme: 'holy',
+          remainingMs: 10_000,
+        },
+      ],
+    };
+    const decoded = decodeNetMessage(encodeNetMessage({ type: 'COMBAT_STATE', roomId: snap.roomId, payload: snap }))!
+      .payload as NetworkCombatSnapshot;
+    assert.equal(decoded.groundEffects![0].kind, 'UTILITY_ZONE');
+    assert.equal(decoded.groundEffects![0].visualTheme, 'holy');
   });
 });

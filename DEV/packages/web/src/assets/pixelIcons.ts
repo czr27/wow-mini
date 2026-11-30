@@ -7,1075 +7,51 @@ import {
   getHastedCastTimeMs,
   LEVEL_80_MAX_HASTE,
   type ClassId,
-  type NormalizedSpell,
 } from '@cata-raid-sim/engine';
+import {
+  getClassPaperDollAvatarHtml,
+  getSpellPaperDollIconHtml,
+} from '../canvas/pixelPaperDoll/pixelIconFallback.js';
+
+const ALL_CLASS_IDS: ClassId[] = [
+  'DK',
+  'DRUID',
+  'SHAMAN',
+  'MAGE',
+  'ROGUE',
+  'WARRIOR',
+  'PALADIN',
+  'HUNTER',
+  'PRIEST',
+  'WARLOCK',
+];
 
 /**
- * 经典职业像素头像 SVG 数据 (32x32 规范) — 手绘默认；运行时优先被 ART/resources/class_*.jpg 覆盖
+ * 经典职业纸娃娃像素头像 (24x24 像素兜底) — 运行时优先被 ART/resources/class_*.jpg 覆盖
  */
-export const DEFAULT_CLASS_PIXEL_AVATARS: Record<ClassId, string> = {
-  DK: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="100%" height="100%">
-    <rect width="32" height="32" rx="4" fill="#120407"/>
-    <!-- Outer Runic Steel Plate Frame -->
-    <rect x="1" y="1" width="30" height="30" rx="3" stroke="#881337" stroke-width="1.2" fill="none"/>
-    <!-- Horned Dark Helm of the Scourge -->
-    <path d="M4 6 L10 12 L10 20 L6 26 L4 26 Z" fill="#4a0f18"/>
-    <path d="M28 6 L22 12 L22 20 L26 26 L28 26 Z" fill="#4a0f18"/>
-    <path d="M10 7 L22 7 L24 16 L20 28 L12 28 L8 16 Z" fill="#2d0a11"/>
-    <!-- Iron Plate Visor & Runic Brow -->
-    <rect x="11" y="10" width="10" height="3" fill="#8b1c2b"/>
-    <rect x="10" y="14" width="12" height="2" fill="#4c0519"/>
-    <!-- Glowing Blue Eyes of the Lich King's champion -->
-    <rect x="11" y="17" width="3" height="2" fill="#00ffff"/>
-    <rect x="18" y="17" width="3" height="2" fill="#00ffff"/>
-    <rect x="12" y="18" width="1" height="1" fill="#ffffff"/>
-    <rect x="19" y="18" width="1" height="1" fill="#ffffff"/>
-    <!-- Faceguard & Frost/Blood Runes -->
-    <path d="M14 20 L18 20 L16 26 Z" fill="#c41f3b"/>
-    <rect x="15" y="22" width="2" height="3" fill="#ff4d6a"/>
-    <line x1="16" y1="21" x2="16" y2="25" stroke="#bae6fd" stroke-width="1"/>
-  </svg>`,
+export const DEFAULT_CLASS_PIXEL_AVATARS: Record<ClassId, string> = ALL_CLASS_IDS.reduce(
+  (acc, cid) => {
+    acc[cid] = getClassPaperDollAvatarHtml(cid);
+    return acc;
+  },
+  {} as Record<ClassId, string>
+);
 
-  DRUID: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="100%" height="100%">
-    <rect width="32" height="32" rx="4" fill="#0c170e"/>
-    <!-- Outer Emerald Wooden Frame -->
-    <rect x="1" y="1" width="30" height="30" rx="3" stroke="#166534" stroke-width="1.2" fill="none"/>
-    <!-- Emerald & Amber Antlers -->
-    <path d="M5 4 L9 8 L7 13 L10 10 L12 13 L10 7 Z" fill="#d97706"/>
-    <path d="M27 4 L23 8 L25 13 L22 10 L20 13 L22 7 Z" fill="#d97706"/>
-    <circle cx="5" cy="4" r="1.5" fill="#10b981"/>
-    <circle cx="27" cy="4" r="1.5" fill="#10b981"/>
-    <!-- Night Elf / Bear Mane & Fur -->
-    <path d="M8 12 L24 12 L26 22 L21 28 L11 28 L6 22 Z" fill="#78350f"/>
-    <path d="M10 14 L22 14 L23 20 L16 26 L9 20 Z" fill="#b45309"/>
-    <!-- Glowing Amber Nature Eyes -->
-    <rect x="11" y="17" width="3" height="2" fill="#fbbf24"/>
-    <rect x="18" y="17" width="3" height="2" fill="#fbbf24"/>
-    <circle cx="12.5" cy="18" r="0.8" fill="#ffffff"/>
-    <circle cx="19.5" cy="18" r="0.8" fill="#ffffff"/>
-    <!-- Snout & Whiskers -->
-    <rect x="14" y="21" width="4" height="3" fill="#451a03"/>
-    <!-- Emerald Leaf Forehead Gem -->
-    <polygon points="16,12 18,15 16,18 14,15" fill="#10b981"/>
-    <circle cx="16" cy="15" r="1" fill="#86efac"/>
-  </svg>`,
-
-  SHAMAN: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="100%" height="100%">
-    <rect width="32" height="32" rx="4" fill="#041226"/>
-    <!-- Outer Stormcaller Oceanic Frame -->
-    <rect x="1" y="1" width="30" height="30" rx="3" stroke="#0284c7" stroke-width="1.2" fill="none"/>
-    <!-- Wolf Headdress / Elemental Mask -->
-    <path d="M7 8 L11 3 L14 9 L18 9 L21 3 L25 8 L24 16 L8 16 Z" fill="#0369a1"/>
-    <!-- Pointed Wolf Ears -->
-    <polygon points="7,8 10,2 12,8" fill="#0284c7"/>
-    <polygon points="25,8 22,2 20,8" fill="#0284c7"/>
-    <!-- Face / Shamanic Beard & Fangs -->
-    <path d="M9 14 L23 14 L22 24 L16 29 L10 24 Z" fill="#075985"/>
-    <path d="M11 20 L21 20 L16 27 Z" fill="#0c4a6e"/>
-    <polygon points="12,19 13,22 14,19" fill="#ffffff"/>
-    <polygon points="20,19 19,22 18,19" fill="#ffffff"/>
-    <!-- Lightning Totem Eyes -->
-    <rect x="11" y="15" width="3" height="2" fill="#38bdf8"/>
-    <rect x="18" y="15" width="3" height="2" fill="#38bdf8"/>
-    <circle cx="12.5" cy="16" r="0.8" fill="#ffffff"/>
-    <circle cx="19.5" cy="16" r="0.8" fill="#ffffff"/>
-    <!-- Lightning Bolt Crest -->
-    <polygon points="16,7 18,11 15,11 17,15 13,10 16,10" fill="#facc15"/>
-  </svg>`,
-
-  MAGE: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="100%" height="100%">
-    <rect width="32" height="32" rx="4" fill="#0c0e24"/>
-    <!-- Outer Dalaran Kirin Tor Violet Frame -->
-    <rect x="1" y="1" width="30" height="30" rx="3" stroke="#7e22ce" stroke-width="1.2" fill="none"/>
-    <!-- Dalaran Arcane Hood & Cowl -->
-    <path d="M16 2 L26 12 L24 24 L20 29 L12 29 L8 24 L6 12 Z" fill="#1e3a5f"/>
-    <!-- Hood Shadow Depth -->
-    <path d="M16 6 L22 12 L21 21 L16 25 L11 21 L10 12 Z" fill="#0d1b2a"/>
-    <!-- Arcane Gold Filigree & Kirin Tor Eye -->
-    <path d="M16 4 L19 8 L16 10 L13 8 Z" fill="#e0a3ff"/>
-    <circle cx="16" cy="7" r="1.5" fill="#facc15"/>
-    <line x1="8" y1="14" x2="24" y2="14" stroke="#69ccf0" stroke-width="1"/>
-    <!-- Glowing Arcane Eyes -->
-    <rect x="12" y="16" width="3" height="2" fill="#93c5fd"/>
-    <rect x="17" y="16" width="3" height="2" fill="#93c5fd"/>
-    <circle cx="13.5" cy="17" r="0.8" fill="#ffffff"/>
-    <circle cx="18.5" cy="17" r="0.8" fill="#ffffff"/>
-    <!-- Floating Mana Sparkles -->
-    <rect x="4" y="8" width="2" height="2" fill="#60a5fa"/>
-    <rect x="26" y="20" width="2" height="2" fill="#c084fc"/>
-  </svg>`,
-
-  ROGUE: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="100%" height="100%">
-    <rect width="32" height="32" rx="4" fill="#121305"/>
-    <!-- Outer Shadowcraft Leather Frame -->
-    <rect x="1" y="1" width="30" height="30" rx="3" stroke="#a16207" stroke-width="1.2" fill="none"/>
-    <!-- Shadowstalker Leather Cowl -->
-    <path d="M7 6 L25 6 L26 18 L21 28 L11 28 L6 18 Z" fill="#2d2d0f"/>
-    <!-- Leather Bandana / Face Mask -->
-    <path d="M9 17 L23 17 L21 27 L11 27 Z" fill="#4d4d1a"/>
-    <!-- Sinister Eye Slits -->
-    <path d="M10 13 L15 15 L14 16 L9 14 Z" fill="#000000"/>
-    <path d="M22 13 L17 15 L18 16 L23 14 Z" fill="#000000"/>
-    <rect x="11" y="14" width="3" height="1.5" fill="#fde047"/>
-    <rect x="18" y="14" width="3" height="1.5" fill="#fde047"/>
-    <!-- Poison Droplet on Mask -->
-    <circle cx="16" cy="23" r="1.5" fill="#22c55e"/>
-    <circle cx="16" cy="22.5" r="0.7" fill="#86efac"/>
-  </svg>`,
-
-  WARRIOR: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="100%" height="100%">
-    <rect width="32" height="32" rx="4" fill="#1f140e"/>
-    <rect x="1" y="1" width="30" height="30" rx="3" stroke="#c79c6e" stroke-width="1.2" fill="none"/>
-    <path d="M6 10 L16 4 L26 10 L24 24 L16 28 L8 24 Z" fill="#78350f"/>
-    <polygon points="16,8 22,14 10,14" fill="#c79c6e"/>
-    <rect x="11" y="16" width="3" height="2" fill="#ef4444"/>
-    <rect x="18" y="16" width="3" height="2" fill="#ef4444"/>
-  </svg>`,
-
-  PALADIN: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="100%" height="100%">
-    <rect width="32" height="32" rx="4" fill="#260f1c"/>
-    <rect x="1" y="1" width="30" height="30" rx="3" stroke="#f58cba" stroke-width="1.2" fill="none"/>
-    <polygon points="16,4 20,12 28,12 21,17 24,25 16,20 8,25 11,17 4,12 12,12" fill="#fde047"/>
-    <rect x="11" y="15" width="3" height="2" fill="#67e8f9"/>
-    <rect x="18" y="15" width="3" height="2" fill="#67e8f9"/>
-  </svg>`,
-
-  HUNTER: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="100%" height="100%">
-    <rect width="32" height="32" rx="4" fill="#131e0b"/>
-    <rect x="1" y="1" width="30" height="30" rx="3" stroke="#abd473" stroke-width="1.2" fill="none"/>
-    <circle cx="16" cy="16" r="10" stroke="#abd473" stroke-width="2" fill="none"/>
-    <line x1="16" y1="4" x2="16" y2="28" stroke="#abd473" stroke-width="1.5"/>
-    <line x1="4" y1="16" x2="28" y2="16" stroke="#abd473" stroke-width="1.5"/>
-    <circle cx="16" cy="16" r="3" fill="#bef264"/>
-  </svg>`,
-
-  PRIEST: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="100%" height="100%">
-    <rect width="32" height="32" rx="4" fill="#1a1a24"/>
-    <rect x="1" y="1" width="30" height="30" rx="3" stroke="#e2e8f0" stroke-width="1.2" fill="none"/>
-    <circle cx="16" cy="12" r="6" stroke="#fef08a" stroke-width="2" fill="none"/>
-    <path d="M10 20 L22 20 L19 28 L13 28 Z" fill="#f8fafc"/>
-    <rect x="15" y="18" width="2" height="8" fill="#eab308"/>
-    <rect x="12" y="21" width="8" height="2" fill="#eab308"/>
-  </svg>`,
-
-  WARLOCK: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="100%" height="100%">
-    <rect width="32" height="32" rx="4" fill="#160d24"/>
-    <rect x="1" y="1" width="30" height="30" rx="3" stroke="#9482c9" stroke-width="1.2" fill="none"/>
-    <polygon points="16,6 24,24 8,24" stroke="#a855f7" stroke-width="1.5" fill="none"/>
-    <circle cx="16" cy="17" r="4" fill="#84cc16"/>
-    <circle cx="16" cy="17" r="2" fill="#facc15"/>
-  </svg>`,
-};
-
-/** 运行时可变：优先 ART/resources/class_*.jpg，否则手绘 DEFAULT */
+/** 运行时可变：优先 ART/resources/class_*.jpg，否则纸娃娃像素头像 */
 export const CLASS_PIXEL_AVATARS: Record<ClassId, string> = {
   ...DEFAULT_CLASS_PIXEL_AVATARS,
 };
 
 /**
- * 4.3 原版风格经典自绘技能图标 SVG 矢量图库 (统一 36x36 视口与立体暗色斜角边框)
+ * 技能纸娃娃像素图标兜底字典（不再绘制矢量 SVG，全部使用纸娃娃像素图标）
  */
-export const DEFAULT_SPELL_ICONS: Record<string, string> = {
-  // ── Death Knight ──────────────────────────────
-  death_strike: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#180407"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#881337" stroke-width="1.5"/>
-    <path d="M6 30 L28 8 M28 8 L22 8 M28 8 L28 14" stroke="#e11d48" stroke-width="3" stroke-linecap="round"/>
-    <circle cx="15" cy="21" r="5.5" fill="#4c0519" stroke="#fda4af" stroke-width="1.5"/>
-    <circle cx="13" cy="20" r="1" fill="#fff"/>
-    <circle cx="17" cy="20" r="1" fill="#fff"/>
-    <path d="M13 23 L17 23" stroke="#fff" stroke-width="1"/>
-    <!-- Blood Shield Crest -->
-    <path d="M22 16 Q28 20 25 28 Q20 27 18 20 Z" fill="#059669" opacity="0.9" stroke="#34d399" stroke-width="1"/>
-  </svg>`,
+export const DEFAULT_SPELL_ICONS: Record<string, string> = {};
 
-  heart_strike: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#220306"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#9f1239" stroke-width="1.5"/>
-    <!-- Beating Anatomical Heart Silhouette -->
-    <path d="M18 30 C9 22 5 15 9 9 C13 5 17 7 18 10 C19 7 23 5 27 9 C31 15 27 22 18 30 Z" fill="#be123c"/>
-    <path d="M18 11 C20 8 23 7 25 10 C27 14 24 19 18 25 C12 19 9 14 11 10 C13 7 16 8 18 11 Z" fill="#e11d48"/>
-    <!-- Cleaving Strike Slash -->
-    <path d="M5 18 L31 18" stroke="#fecdd3" stroke-width="2.5" stroke-linecap="round"/>
-    <path d="M12 6 L24 30" stroke="#f43f5e" stroke-width="2" stroke-linecap="round"/>
-  </svg>`,
-
-  death_and_decay: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#140205"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#4c0519" stroke-width="1.5"/>
-    <circle cx="18" cy="18" r="13" stroke="#881337" stroke-width="2" stroke-dasharray="3 2"/>
-    <circle cx="18" cy="18" r="7.5" fill="#4c0519" stroke="#be123c" stroke-width="1"/>
-    <!-- Defile Corrupted Runes -->
-    <path d="M18 5 L18 11 M18 25 L18 31 M5 18 L11 18 M25 18 L31 18 M9 9 L13 13 M23 23 L27 27 M9 27 L13 23 M23 9 L27 13" stroke="#f43f5e" stroke-width="1.8" stroke-linecap="round"/>
-    <circle cx="18" cy="18" r="2.5" fill="#fecdd3"/>
-  </svg>`,
-
-  rune_strike: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#1a0407"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#be123c" stroke-width="1.5"/>
-    <polygon points="18,4 25,14 21,14 27,28 17,28 20,17 14,17" fill="#fb7185" stroke="#ffe4e6" stroke-width="1"/>
-    <circle cx="18" cy="18" r="12" stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="2 2"/>
-    <line x1="8" y1="28" x2="28" y2="28" stroke="#f43f5e" stroke-width="2" stroke-linecap="round"/>
-  </svg>`,
-
-  mind_freeze: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#041226"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0284c7" stroke-width="1.5"/>
-    <!-- Glacial Snowflake Crystal -->
-    <polygon points="18,4 22,14 32,18 22,22 18,32 14,22 4,18 14,14" fill="#38bdf8"/>
-    <circle cx="18" cy="18" r="4.5" fill="#ffffff"/>
-    <!-- Interruption Clash -->
-    <path d="M9 9 L27 27 M27 9 L9 27" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round"/>
-  </svg>`,
-
-  dark_command: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#18051e"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#7e22ce" stroke-width="1.5"/>
-    <!-- Taunting Warhorn -->
-    <path d="M9 25 C9 15 15 9 24 7 L24 29 C15 27 9 25 9 25 Z" fill="#9333ea" stroke="#c084fc" stroke-width="1.2"/>
-    <circle cx="26" cy="18" r="3.5" fill="#facc15"/>
-    <!-- Shouting Waves -->
-    <path d="M6 13 Q2 18 6 23 M4 9 Q-1 18 4 27" stroke="#e9d5ff" stroke-width="2" stroke-linecap="round"/>
-  </svg>`,
-
-  bone_shield: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#141205"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#a16207" stroke-width="1.5"/>
-    <circle cx="18" cy="18" r="13" stroke="#ca8a04" stroke-width="2" stroke-dasharray="4 3"/>
-    <!-- Whirling Runic Bone Segments -->
-    <rect x="16" y="5" width="4" height="8" rx="2" fill="#fef08a" stroke="#ca8a04" stroke-width="0.8"/>
-    <rect x="23" y="16" width="8" height="4" rx="2" fill="#fef08a" stroke="#ca8a04" stroke-width="0.8"/>
-    <rect x="16" y="23" width="4" height="8" rx="2" fill="#fef08a" stroke="#ca8a04" stroke-width="0.8"/>
-    <rect x="5" y="16" width="8" height="4" rx="2" fill="#fef08a" stroke="#ca8a04" stroke-width="0.8"/>
-    <circle cx="18" cy="18" r="4" fill="#854d0e"/>
-  </svg>`,
-
-  vampiric_blood: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#250307"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#be123c" stroke-width="1.5"/>
-    <!-- Lifedrain Blood Droplet -->
-    <path d="M18 5 C18 5 9 15 9 23 C9 28 13 32 18 32 C23 32 27 28 27 23 C27 15 18 5 18 5 Z" fill="#e11d48"/>
-    <path d="M18 10 C18 10 12 17 12 23 C12 26 15 29 18 29 C21 29 24 26 24 23 C24 17 18 10 18 10 Z" fill="#f43f5e"/>
-    <circle cx="15" cy="22" r="2.5" fill="#fff" opacity="0.7"/>
-  </svg>`,
-
-  howling_blast: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#031628"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0284c7" stroke-width="1.5"/>
-    <!-- Screaming Frost Skull -->
-    <circle cx="18" cy="18" r="10" fill="#0c4a6e" stroke="#38bdf8" stroke-width="2"/>
-    <circle cx="14" cy="16" r="2" fill="#e0f2fe"/>
-    <circle cx="22" cy="16" r="2" fill="#e0f2fe"/>
-    <path d="M14 22 Q18 26 22 22" stroke="#bae6fd" stroke-width="2" fill="none"/>
-    <!-- Arctic Gale Winds -->
-    <path d="M5 9 Q18 3 31 9 M4 27 Q18 33 32 27" stroke="#7dd3fc" stroke-width="1.8" stroke-dasharray="4 2"/>
-  </svg>`,
-
-  frost_strike: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#021526"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0369a1" stroke-width="1.5"/>
-    <!-- Glacial Runeblade Blade -->
-    <path d="M7 29 L27 9 L29 11 L9 31 Z" fill="#38bdf8"/>
-    <path d="M27 9 L31 5 L29 3 L25 7 Z" fill="#e0f2fe"/>
-    <polygon points="17,17 22,12 28,14 23,20" fill="#0284c7"/>
-    <path d="M11 5 L29 23" stroke="#67e8f9" stroke-width="2" stroke-linecap="round"/>
-  </svg>`,
-
-  obliterate: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#1c0307"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#be123c" stroke-width="1.5"/>
-    <!-- DK Class Icon: Horned Skull Cleave -->
-    <path d="M5 5 L31 31 M31 5 L5 31" stroke="#f43f5e" stroke-width="4.5" stroke-linecap="round"/>
-    <path d="M5 5 L31 31 M31 5 L5 31" stroke="#fecdd3" stroke-width="2" stroke-linecap="round"/>
-    <circle cx="18" cy="18" r="6.5" fill="#881337" stroke="#fda4af" stroke-width="1.5"/>
-  </svg>`,
-
-  pillar_of_frost: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#02182b"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0284c7" stroke-width="1.5"/>
-    <!-- Rising Glacial Ice Obelisk -->
-    <polygon points="18,3 26,12 23,33 13,33 10,12" fill="#0284c7"/>
-    <polygon points="18,3 21,12 18,33 15,33 12,12" fill="#7dd3fc"/>
-    <line x1="5" y1="33" x2="31" y2="33" stroke="#bae6fd" stroke-width="2.5" stroke-linecap="round"/>
-    <polygon points="7,25 10,17 12,27" fill="#38bdf8"/>
-    <polygon points="29,25 26,17 24,27" fill="#38bdf8"/>
-  </svg>`,
-
-  horn_of_winter: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#041726"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0284c7" stroke-width="1.5"/>
-    <!-- Carved Warhorn with Freezing Wind -->
-    <path d="M9 27 C11 16 17 9 27 7 L27 15 C19 17 15 21 13 29 Z" fill="#67e8f9" stroke="#bae6fd" stroke-width="1"/>
-    <circle cx="27" cy="11" r="3.5" fill="#e0f2fe"/>
-    <path d="M5 17 Q1 22 5 27" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/>
-  </svg>`,
-
-  // ── Druid ─────────────────────────────────────
-  lifebloom: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#041c10"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#15803d" stroke-width="1.5"/>
-    <!-- Glowing Floral Bloom -->
-    <circle cx="18" cy="18" r="4.5" fill="#fef08a"/>
-    <ellipse cx="18" cy="9" rx="4" ry="6" fill="#10b981"/>
-    <ellipse cx="18" cy="27" rx="4" ry="6" fill="#10b981"/>
-    <ellipse cx="9" cy="18" rx="6" ry="4" fill="#10b981"/>
-    <ellipse cx="27" cy="18" rx="6" ry="4" fill="#10b981"/>
-    <circle cx="18" cy="18" r="9" stroke="#34d399" stroke-width="1.5" opacity="0.7"/>
-  </svg>`,
-
-  rejuvenation: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#041a0e"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#166534" stroke-width="1.5"/>
-    <!-- Curled Emerald Leaf with Life Dewdrop -->
-    <path d="M7 29 C7 15 15 7 29 7 C29 21 21 29 7 29 Z" fill="#059669"/>
-    <path d="M7 29 L29 7" stroke="#6ee7b7" stroke-width="2.2" stroke-linecap="round"/>
-    <circle cx="22" cy="14" r="3.5" fill="#a7f3d0"/>
-  </svg>`,
-
-  regrowth: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#031f12"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#15803d" stroke-width="1.5"/>
-    <!-- Sprouting Nature Fern -->
-    <path d="M18 31 L18 11 M18 21 Q11 16 9 23 M18 16 Q25 11 27 18 M18 11 Q13 7 18 3" stroke="#34d399" stroke-width="2.5" stroke-linecap="round"/>
-    <circle cx="18" cy="5" r="3.5" fill="#fde047"/>
-  </svg>`,
-
-  healing_touch: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#021c10"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#10b981" stroke-width="1.5"/>
-    <!-- Radiant Life Energy Core -->
-    <circle cx="18" cy="15" r="9" fill="#047857" opacity="0.6"/>
-    <circle cx="18" cy="15" r="5" fill="#34d399"/>
-    <circle cx="18" cy="15" r="2.5" fill="#fef08a"/>
-    <!-- Healing Hand Palm & Reaching Fingers -->
-    <path d="M11 29 C11 25 13 23 15 21 L15 15 C15 14 16 13 17 13 C18 13 19 14 19 15 L19 21 C20 21 21 16 22 16 C23 16 24 17 24 18 L24 22 C25 22 26 19 27 19 C28 19 29 20 29 21 L29 25 C28 29 24 31 18 31 C14 31 11 30 11 29 Z" fill="#6ee7b7"/>
-    <!-- Divine Nature Rays -->
-    <line x1="18" y1="3" x2="18" y2="7" stroke="#fde047" stroke-width="2" stroke-linecap="round"/>
-    <line x1="8" y1="8" x2="11" y2="11" stroke="#a7f3d0" stroke-width="1.5" stroke-linecap="round"/>
-    <line x1="28" y1="8" x2="25" y2="11" stroke="#a7f3d0" stroke-width="1.5" stroke-linecap="round"/>
-  </svg>`,
-
-  swiftmend: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#021c10"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#047857" stroke-width="1.5"/>
-    <!-- Idol of Rejuvenation Emblem -->
-    <circle cx="18" cy="18" r="11.5" fill="#047857"/>
-    <polygon points="18,5 23,13 31,18 23,23 18,31 13,23 5,18 13,13" fill="#6ee7b7"/>
-    <circle cx="18" cy="18" r="3.5" fill="#ffffff"/>
-  </svg>`,
-
-  wild_growth: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#031e0f"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#15803d" stroke-width="1.5"/>
-    <!-- Flourishing Leafy Canopies -->
-    <path d="M5 31 Q13 9 25 5 M11 31 Q17 13 31 11 M3 19 Q11 25 17 31" stroke="#10b981" stroke-width="2.2" stroke-linecap="round"/>
-    <circle cx="25" cy="5" r="3.5" fill="#a7f3d0"/>
-    <circle cx="31" cy="11" r="3" fill="#a7f3d0"/>
-  </svg>`,
-
-  natures_swiftness: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#022115"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#059669" stroke-width="1.5"/>
-    <!-- Emerald Wings of Swiftness & Nature Gust Trails -->
-    <path d="M6 24 C10 18 16 14 26 10 C20 16 16 22 10 28 Z" fill="#10b981"/>
-    <path d="M12 28 C16 22 22 17 31 13 C26 19 22 24 16 30 Z" fill="#34d399"/>
-    <!-- Radiant Golden Energy Feather Core -->
-    <path d="M18 10 C24 8 28 8 32 6 C30 11 28 15 24 18 Z" fill="#fbbf24"/>
-    <circle cx="20" cy="16" r="2.5" fill="#fef08a"/>
-    <line x1="8" y1="26" x2="28" y2="10" stroke="#a7f3d0" stroke-width="1.5" stroke-linecap="round"/>
-    <!-- Wind speed lines -->
-    <line x1="5" y1="12" x2="15" y2="7" stroke="#6ee7b7" stroke-width="1.2" stroke-linecap="round"/>
-    <line x1="14" y1="32" x2="26" y2="28" stroke="#34d399" stroke-width="1.2" stroke-linecap="round"/>
-  </svg>`,
-
-  tranquility: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <!-- Dark Beveled Stone Frame -->
-    <rect width="36" height="36" rx="3" fill="#031b0e"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#14532d" stroke-width="1.5"/>
-    <!-- Canopy of Emerald Leaves -->
-    <path d="M4 4 C10 12 14 6 18 10 C22 6 26 12 32 4 C32 14 26 16 18 14 C10 16 4 14 4 4 Z" fill="#15803d"/>
-    <path d="M8 6 C12 12 16 8 18 11 C20 8 24 12 28 6" stroke="#4ade80" stroke-width="1.2" fill="none"/>
-    <!-- Night Elf Druidess Face in Serene Meditation -->
-    <path d="M12 14 C12 10 24 10 24 14 C24 22 21 28 18 28 C15 28 12 22 12 14 Z" fill="#6b21a8"/>
-    <path d="M13 15 C13 12 23 12 23 15 C23 20 20 25 18 25 C16 25 13 20 13 15 Z" fill="#9333ea"/>
-    <!-- Gentle Closed Slanted Eyes -->
-    <path d="M14 17 L16 18" stroke="#fef08a" stroke-width="1.2" stroke-linecap="round"/>
-    <path d="M22 17 L20 18" stroke="#fef08a" stroke-width="1.2" stroke-linecap="round"/>
-    <!-- Long Night Elf Ears Arching Upward -->
-    <path d="M12 15 L5 11 L11 18 Z" fill="#7e22ce"/>
-    <path d="M24 15 L31 11 L25 18 Z" fill="#7e22ce"/>
-    <!-- Cascading Glowing Rain Droplets (Tranquility Rain) -->
-    <circle cx="8" cy="22" r="1.2" fill="#86efac"/>
-    <circle cx="10" cy="28" r="1.5" fill="#fef08a"/>
-    <circle cx="18" cy="31" r="1.8" fill="#4ade80"/>
-    <circle cx="26" cy="24" r="1.2" fill="#86efac"/>
-    <circle cx="28" cy="30" r="1.5" fill="#fef08a"/>
-    <!-- Downward Beams of Starlight -->
-    <line x1="8" y1="18" x2="8" y2="25" stroke="#bbf7d0" stroke-width="1" stroke-linecap="round"/>
-    <line x1="28" y1="19" x2="28" y2="26" stroke="#bbf7d0" stroke-width="1" stroke-linecap="round"/>
-    <line x1="18" y1="28" x2="18" y2="34" stroke="#fef08a" stroke-width="1.5" stroke-linecap="round"/>
-  </svg>`,
-
-  revive: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#1e1602"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#b45309" stroke-width="1.5"/>
-    <!-- Golden Ankh / Resurrect Sunbeam -->
-    <circle cx="18" cy="11" r="5.5" stroke="#facc15" stroke-width="2.5"/>
-    <line x1="18" y1="16.5" x2="18" y2="31" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
-    <line x1="11" y1="21" x2="25" y2="21" stroke="#facc15" stroke-width="3" stroke-linecap="round"/>
-    <circle cx="18" cy="11" r="2.5" fill="#fff"/>
-  </svg>`,
-
-  rebirth: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#022c16"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#16a34a" stroke-width="1.5"/>
-    <!-- Combat Rebirth Ankh & Sprouting Life Vine -->
-    <circle cx="18" cy="11" r="5.5" stroke="#4ade80" stroke-width="2.5"/>
-    <line x1="18" y1="16.5" x2="18" y2="31" stroke="#4ade80" stroke-width="3" stroke-linecap="round"/>
-    <line x1="11" y1="21" x2="25" y2="21" stroke="#4ade80" stroke-width="3" stroke-linecap="round"/>
-    <!-- Radiant Life Leaves -->
-    <path d="M11 15 C9 11 13 8 16 10 C15 13 13 15 11 15 Z" fill="#86efac"/>
-    <path d="M25 15 C27 11 23 8 20 10 C21 13 23 15 25 15 Z" fill="#86efac"/>
-    <circle cx="18" cy="11" r="2" fill="#fef08a"/>
-    <circle cx="9" cy="27" r="1.5" fill="#a7f3d0"/>
-    <circle cx="27" cy="27" r="1.5" fill="#a7f3d0"/>
-  </svg>`,
-
-  nourish: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#041d13"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#059669" stroke-width="1.5"/>
-    <!-- Sprouting Life Leaf -->
-    <path d="M18 29 C18 20 11 16 7 16 C7 25 13 29 18 29 Z" fill="#059669"/>
-    <path d="M18 29 C18 18 25 11 31 9 C31 21 23 29 18 29 Z" fill="#10b981"/>
-    <path d="M18 29 L18 11 C18 7 20 5 22 3" stroke="#6ee7b7" stroke-width="2.2" stroke-linecap="round"/>
-    <circle cx="22" cy="5" r="2" fill="#d1fae5"/>
-    <circle cx="11" cy="18" r="1.5" fill="#a7f3d0"/>
-  </svg>`,
-
-  natures_cure: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#02211a"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0f766e" stroke-width="1.5"/>
-    <!-- Purifying Dewdrop & Emerald Sparkle -->
-    <path d="M18 3 C18 3 8 16 8 24 C8 29 12 33 18 33 C24 33 28 29 28 24 C28 16 18 3 18 3 Z" fill="#0d9488" stroke="#5eead4" stroke-width="1.5"/>
-    <path d="M15 18 C15 13 18 9 18 9 C18 9 21 13 21 18 C21 21 19 23 18 23 C17 23 15 21 15 18 Z" fill="#99f6e4"/>
-    <polygon points="18,11 20,16 25,18 20,20 18,25 16,20 11,18 16,16" fill="#fef08a"/>
-  </svg>`,
-
-  remove_corruption: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#082110"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#15803d" stroke-width="1.5"/>
-    <!-- Emerald Leaf Dispel -->
-    <path d="M18 5 C25 9 29 16 29 23 C29 29 23 31 18 31 C13 31 7 29 7 23 C7 16 11 9 18 5 Z" fill="#15803d" stroke="#86efac" stroke-width="1.5"/>
-    <path d="M18 11 L18 26 M13 18 L18 23 M23 15 L18 20" stroke="#fef08a" stroke-width="1.8" stroke-linecap="round"/>
-  </svg>`,
-
-  starsurge: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#0d0924"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#6366f1" stroke-width="1.5"/>
-    <!-- Celestial Astral Surge -->
-    <circle cx="18" cy="18" r="10.5" fill="#6366f1"/>
-    <polygon points="18,2 22,14 34,18 22,22 18,34 14,22 2,18 14,14" fill="#facc15"/>
-    <circle cx="18" cy="18" r="5" fill="#fef08a"/>
-  </svg>`,
-
-  wrath: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#051a0d"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#16a34a" stroke-width="1.5"/>
-    <!-- Emerald Nature Orb -->
-    <circle cx="18" cy="18" r="10.5" fill="#10b981"/>
-    <circle cx="18" cy="18" r="6" fill="#a7f3d0"/>
-    <path d="M7 7 Q18 12 29 7 M7 29 Q18 24 29 29" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
-  </svg>`,
-
-  starfire: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#130826"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#9333ea" stroke-width="1.5"/>
-    <!-- Pillar of Moon & Star Light -->
-    <path d="M13 3 L23 3 L21 33 L15 33 Z" fill="#c084fc"/>
-    <circle cx="18" cy="18" r="8.5" fill="#e9d5ff" opacity="0.6"/>
-    <polygon points="18,7 21,14 29,18 21,22 18,29 15,22 7,18 15,14" fill="#fef08a"/>
-  </svg>`,
-
-  moonfire: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#080e26"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#2563eb" stroke-width="1.5"/>
-    <!-- Crescent Moon & Silvery Beam -->
-    <path d="M23 5 C14 5 9 13 9 22 C9 26 11 29 13 31 C9 26 11 17 18 13 C23 10 27 11 29 13 C27 8 25 5 23 5 Z" fill="#60a5fa"/>
-    <circle cx="20" cy="18" r="3.5" fill="#ffffff"/>
-  </svg>`,
-
-  sunfire: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#240a02"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#d97706" stroke-width="1.5"/>
-    <!-- Solar Flare -->
-    <circle cx="18" cy="18" r="8.5" fill="#f97316"/>
-    <circle cx="18" cy="18" r="4.5" fill="#fef08a"/>
-    <path d="M18 3 L18 8 M18 28 L18 33 M3 18 L8 18 M28 18 L33 18" stroke="#facc15" stroke-width="2.5" stroke-linecap="round"/>
-  </svg>`,
-
-  innervate: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#041c18"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0891b2" stroke-width="1.5"/>
-    <!-- Font of Blue/Green Mana -->
-    <path d="M18 5 C11 13 7 20 11 27 C15 31 21 31 25 27 C29 20 25 13 18 5 Z" fill="#06b6d4"/>
-    <circle cx="18" cy="20" r="3.5" fill="#67e8f9"/>
-    <path d="M13 16 L23 16" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>
-  </svg>`,
-
-  // ── Shaman ────────────────────────────────────
-  riptide: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#03162b"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0284c7" stroke-width="1.5"/>
-    <path d="M5 27 C11 13 20 13 25 17 C29 21 29 9 25 7 C18 5 9 17 5 27 Z" fill="#0284c7"/>
-    <path d="M7 29 C15 20 24 20 31 13" stroke="#7dd3fc" stroke-width="2.8" stroke-linecap="round"/>
-  </svg>`,
-
-  healing_wave: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#021a30"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0369a1" stroke-width="1.5"/>
-    <path d="M3 23 C10 16 14 24 20 18 C26 12 30 20 35 15" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round"/>
-    <circle cx="18" cy="11" r="4.5" fill="#7dd3fc"/>
-  </svg>`,
-
-  healing_surge: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#042036"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0284c7" stroke-width="1.5"/>
-    <!-- Surging Wave Crest -->
-    <path d="M3 29 Q10 20 18 22 Q26 24 33 13 L33 33 L3 33 Z" fill="#0284c7"/>
-    <path d="M5 25 Q14 14 22 16 Q28 18 33 7 L33 21 Q24 25 5 25 Z" fill="#38bdf8"/>
-    <path d="M22 13 C26 11 30 5 33 3 C30 9 26 13 20 15 Z" fill="#bae6fd"/>
-    <circle cx="14" cy="11" r="2.2" fill="#e0f2fe"/>
-    <circle cx="21" cy="7" r="1.8" fill="#ffffff"/>
-  </svg>`,
-
-  greater_healing_wave: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#021b33"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0369a1" stroke-width="1.5"/>
-    <!-- Massive Oceanic Healing Wave -->
-    <path d="M3 31 Q12 18 20 20 Q28 22 33 9 L33 33 L3 33 Z" fill="#0369a1"/>
-    <path d="M7 27 Q16 12 24 14 Q30 16 33 5 L33 17 Q24 23 7 27 Z" fill="#0284c7"/>
-    <path d="M16 13 Q22 5 31 3 Q27 11 18 15 Z" fill="#38bdf8"/>
-    <circle cx="29" cy="5" r="3" fill="#fde047"/>
-    <polygon points="29,1 31,5 35,7 31,9 29,13 27,9 23,7 27,5" fill="#ffffff"/>
-  </svg>`,
-
-  chain_heal: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#031e36"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0284c7" stroke-width="1.5"/>
-    <!-- Chain linking 3 nodes -->
-    <circle cx="8" cy="25" r="4.5" fill="#38bdf8"/>
-    <circle cx="18" cy="11" r="5.5" fill="#7dd3fc"/>
-    <circle cx="28" cy="23" r="4.5" fill="#38bdf8"/>
-    <line x1="10" y1="22" x2="15" y2="14" stroke="#bae6fd" stroke-width="3" stroke-linecap="round"/>
-    <line x1="21" y1="14" x2="26" y2="21" stroke="#bae6fd" stroke-width="3" stroke-linecap="round"/>
-  </svg>`,
-
-  healing_rain: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#031c2e"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0284c7" stroke-width="1.5"/>
-    <ellipse cx="18" cy="28" rx="13" ry="4.5" stroke="#38bdf8" stroke-width="1.8"/>
-    <line x1="11" y1="7" x2="10" y2="18" stroke="#7dd3fc" stroke-width="2.2" stroke-linecap="round"/>
-    <line x1="18" y1="5" x2="17" y2="21" stroke="#7dd3fc" stroke-width="2.2" stroke-linecap="round"/>
-    <line x1="25" y1="9" x2="24" y2="20" stroke="#7dd3fc" stroke-width="2.2" stroke-linecap="round"/>
-  </svg>`,
-
-  spirit_link: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#022121"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0d9488" stroke-width="1.5"/>
-    <circle cx="18" cy="18" r="12.5" stroke="#2dd4bf" stroke-width="2" stroke-dasharray="4 2"/>
-    <rect x="16" y="9" width="4" height="18" fill="#14b8a6"/>
-    <rect x="12" y="9" width="12" height="4" fill="#facc15"/>
-  </svg>`,
-
-  cleanse_spirit: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#032626"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0f766e" stroke-width="1.5"/>
-    <path d="M18 3 C13 9 9 15 9 22 C9 29 13 33 18 33 C23 33 27 29 27 22 C27 15 23 9 18 3 Z" fill="#0f766e" stroke="#2dd4bf" stroke-width="1.5"/>
-    <path d="M18 9 C15 14 12 18 12 22 C12 26 15 29 18 29 C21 29 24 26 24 22 C24 18 21 14 18 9 Z" fill="#14b8a6"/>
-    <polygon points="18,13 20,17 25,18 20,20 18,25 16,20 11,18 16,17" fill="#e0e7ff"/>
-  </svg>`,
-
-  wind_shear: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#061a29"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0284c7" stroke-width="1.5"/>
-    <path d="M5 9 C18 5 22 17 31 13" stroke="#e0f2fe" stroke-width="3" stroke-linecap="round"/>
-    <path d="M7 25 C16 21 22 31 31 23" stroke="#93c5fd" stroke-width="2.5" stroke-linecap="round"/>
-    <path d="M13 11 L23 25 M23 11 L13 25" stroke="#ef4444" stroke-width="2.2" stroke-linecap="round"/>
-  </svg>`,
-
-  bloodlust: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#2d0303"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#991b1b" stroke-width="1.5"/>
-    <!-- Orc Roaring Silhouette with Flaming Eyes -->
-    <path d="M9 29 L13 16 L18 9 L23 16 L27 29 Z" fill="#991b1b"/>
-    <circle cx="13" cy="18" r="2.2" fill="#facc15"/>
-    <circle cx="23" cy="18" r="2.2" fill="#facc15"/>
-    <path d="M13 25 L18 23 L23 25 L18 27 Z" fill="#ffffff"/>
-  </svg>`,
-
-  ancestral_spirit: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#032024"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0d9488" stroke-width="1.5"/>
-    <path d="M18 5 C11 5 9 13 9 20 C9 27 13 31 18 31 C23 31 27 27 27 20 C27 13 25 5 18 5 Z" fill="#5eead4" opacity="0.85"/>
-    <circle cx="14.5" cy="16" r="1.8" fill="#042f2e"/>
-    <circle cx="21.5" cy="16" r="1.8" fill="#042f2e"/>
-  </svg>`,
-
-  lightning_bolt: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#041226"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0284c7" stroke-width="1.5"/>
-    <!-- Yellow/Cyan Lightning Zigzag -->
-    <polygon points="21,3 11,18 18,18 14,33 26,16 19,16" fill="#facc15" stroke="#38bdf8" stroke-width="1"/>
-  </svg>`,
-
-  lava_burst: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#2d0505"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#b91c1c" stroke-width="1.5"/>
-    <!-- Molten Magma Boulder -->
-    <circle cx="18" cy="18" r="10.5" fill="#dc2626"/>
-    <circle cx="18" cy="18" r="6.5" fill="#f97316"/>
-    <circle cx="18" cy="18" r="3" fill="#fef08a"/>
-    <path d="M11 13 Q18 7 25 13 M11 23 Q18 29 25 23" stroke="#ea580c" stroke-width="2.2" stroke-linecap="round"/>
-  </svg>`,
-
-  chain_lightning: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="4" fill="#041226"/>
-    <!-- Classic Beveled Dark Border -->
-    <rect x="1" y="1" width="34" height="34" rx="3" stroke="#2563eb" stroke-width="1.5"/>
-    <!-- Branching Blue/White Forked Lightning -->
-    <path d="M18 4 L13 15 L20 15 L14 26 L23 18 L17 18 L24 4 Z" fill="#38bdf8" stroke="#bae6fd" stroke-width="1"/>
-    <path d="M20 15 L28 22 M14 26 L8 32 M17 18 L26 28" stroke="#e0f2fe" stroke-width="2" stroke-linecap="round"/>
-    <circle cx="18" cy="16" r="3" fill="#ffffff"/>
-  </svg>`,
-
-  flame_shock: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#260606"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#dc2626" stroke-width="1.5"/>
-    <!-- Flame Tongue / Shockwave -->
-    <path d="M18 5 C13 12 11 16 14 23 C15 26 18 29 22 29 C25 29 27 25 25 21 C23 17 25 12 18 5 Z" fill="#ef4444"/>
-    <path d="M18 11 Q21 18 18 25" stroke="#fde047" stroke-width="2.2" stroke-linecap="round"/>
-  </svg>`,
-
-  earth_shock: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#1c1106"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#b45309" stroke-width="1.5"/>
-    <!-- Shattered Earth Stone -->
-    <polygon points="18,5 29,13 25,29 11,29 7,13" fill="#b45309"/>
-    <line x1="18" y1="5" x2="18" y2="29" stroke="#fde68a" stroke-width="1.8"/>
-    <line x1="7" y1="13" x2="29" y2="13" stroke="#fde68a" stroke-width="1.8"/>
-  </svg>`,
-
-  // ── Mage ──────────────────────────────────────
-  fireball: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#290702"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#c2410c" stroke-width="1.5"/>
-    <!-- Flaming Meteor -->
-    <circle cx="21" cy="15" r="8.5" fill="#ea580c"/>
-    <circle cx="22" cy="14" r="5" fill="#facc15"/>
-    <circle cx="23" cy="13" r="2.2" fill="#ffffff"/>
-    <path d="M13 19 C7 25 5 29 7 31 C11 31 15 27 17 23" fill="#c2410c"/>
-    <path d="M9 13 C3 18 3 24 6 27" stroke="#fb923c" stroke-width="2.2" stroke-linecap="round"/>
-  </svg>`,
-
-  living_bomb: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#260402"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#b91c1c" stroke-width="1.5"/>
-    <circle cx="18" cy="21" r="10.5" fill="#dc2626"/>
-    <rect x="16" y="8" width="4" height="4" fill="#451a03"/>
-    <path d="M18 8 Q24 3 29 5" stroke="#fbbf24" stroke-width="2.2" stroke-linecap="round"/>
-    <circle cx="29" cy="5" r="2.5" fill="#f97316"/>
-  </svg>`,
-
-  pyroblast: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#300302"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#dc2626" stroke-width="1.5"/>
-    <circle cx="18" cy="18" r="13.5" fill="#b91c1c"/>
-    <circle cx="18" cy="18" r="9.5" fill="#f97316"/>
-    <circle cx="18" cy="18" r="5.5" fill="#fde047"/>
-    <circle cx="18" cy="18" r="2.5" fill="#ffffff"/>
-  </svg>`,
-
-  combustion: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#240402"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#ea580c" stroke-width="1.5"/>
-    <polygon points="18,2 24,13 34,18 26,24 29,35 18,27 7,35 10,24 2,18 12,13" fill="#f97316"/>
-    <circle cx="18" cy="18" r="5.5" fill="#fef08a"/>
-  </svg>`,
-
-  counterspell: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#061426"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0284c7" stroke-width="1.5"/>
-    <polygon points="18,5 29,11 29,25 18,31 7,25 7,11" stroke="#38bdf8" stroke-width="2.2" fill="none"/>
-    <line x1="7" y1="7" x2="29" y2="29" stroke="#ef4444" stroke-width="3.2" stroke-linecap="round"/>
-  </svg>`,
-
-  time_warp: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#180726"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#7e22ce" stroke-width="1.5"/>
-    <!-- Hourglass of Time -->
-    <path d="M9 7 L27 7 L18 18 L27 29 L9 29 L18 18 Z" fill="#c084fc" stroke="#f3e8ff" stroke-width="1.8"/>
-    <circle cx="18" cy="18" r="2.5" fill="#ffffff"/>
-  </svg>`,
-
-  arcane_blast: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#140526"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#9333ea" stroke-width="1.5"/>
-    <polygon points="18,3 25,13 35,18 25,23 18,33 11,23 1,18 11,13" fill="#c084fc"/>
-    <circle cx="18" cy="18" r="5.5" fill="#fdf4ff"/>
-  </svg>`,
-
-  arcane_missiles: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#120424"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#a855f7" stroke-width="1.5"/>
-    <!-- 3 Tracking Arcane Darts -->
-    <polygon points="9,7 14,14 7,14" fill="#e879f9"/>
-    <polygon points="27,9 29,16 23,16" fill="#e879f9"/>
-    <polygon points="18,19 23,29 13,29" fill="#c084fc"/>
-  </svg>`,
-
-  arcane_barrage: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#160329"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#7e22ce" stroke-width="1.5"/>
-    <circle cx="18" cy="18" r="9.5" fill="#a855f7"/>
-    <circle cx="18" cy="18" r="4.5" fill="#ffffff"/>
-    <line x1="5" y1="5" x2="31" y2="31" stroke="#f0abfc" stroke-width="2.2" stroke-linecap="round"/>
-  </svg>`,
-
-  arcane_power: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#1c0533"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#a855f7" stroke-width="1.5"/>
-    <circle cx="18" cy="18" r="11.5" stroke="#e879f9" stroke-width="2"/>
-    <polygon points="18,7 27,25 9,25" stroke="#c084fc" stroke-width="2" fill="none"/>
-  </svg>`,
-
-  frostbolt: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#021426"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0284c7" stroke-width="1.5"/>
-    <!-- Frost Arrow / Spear -->
-    <polygon points="18,3 24,15 20,15 20,33 16,33 16,15 12,15" fill="#38bdf8"/>
-    <circle cx="18" cy="9" r="3.5" fill="#ffffff"/>
-  </svg>`,
-
-  ice_lance: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#031629"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#38bdf8" stroke-width="1.5"/>
-    <!-- Quick Ice Shard -->
-    <polygon points="7,29 29,7 25,5 5,25" fill="#7dd3fc"/>
-    <line x1="9" y1="27" x2="27" y2="9" stroke="#ffffff" stroke-width="1.8"/>
-  </svg>`,
-
-  deep_freeze: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#021121"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0369a1" stroke-width="1.5"/>
-    <!-- Frozen Block with Glacial Cracks -->
-    <rect x="7" y="7" width="22" height="22" rx="2" fill="#0284c7" stroke="#bae6fd" stroke-width="2"/>
-    <line x1="7" y1="7" x2="29" y2="29" stroke="#ffffff" stroke-width="1.8"/>
-  </svg>`,
-
-  frozen_orb: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#03182b"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#0284c7" stroke-width="1.5"/>
-    <!-- Whirling Blizzard Orb -->
-    <circle cx="18" cy="18" r="10.5" fill="#0284c7" stroke="#38bdf8" stroke-width="2"/>
-    <path d="M9 18 Q18 9 27 18 Q18 27 9 18" stroke="#ffffff" stroke-width="2.2" fill="none"/>
-  </svg>`,
-
-  remove_curse: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#1b1236"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#7c3aed" stroke-width="1.5"/>
-    <!-- Arcane Dispel Rune -->
-    <circle cx="18" cy="18" r="12.5" stroke="#a855f7" stroke-width="2" stroke-dasharray="4 2"/>
-    <path d="M11 11 L25 25 M25 11 L11 25" stroke="#c084fc" stroke-width="2.8" stroke-linecap="round"/>
-    <polygon points="18,7 20,13 27,15 21,17 19,25 17,19 11,17 17,15" fill="#facc15"/>
-  </svg>`,
-
-  arcane_brilliance: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="4" fill="#13082b"/>
-    <rect x="1" y="1" width="34" height="34" rx="3" stroke="#9333ea" stroke-width="1.5"/>
-    <!-- Dalaran Arcane Eye of Kirin Tor -->
-    <path d="M6 18 Q18 6 30 18 Q18 30 6 18 Z" fill="#3b0764" stroke="#c084fc" stroke-width="2"/>
-    <circle cx="18" cy="18" r="6" fill="#facc15" stroke="#fef08a" stroke-width="1"/>
-    <circle cx="18" cy="18" r="2.5" fill="#581c87"/>
-    <!-- Radiant Sunburst Rays -->
-    <line x1="18" y1="3" x2="18" y2="7" stroke="#fde047" stroke-width="2"/>
-    <line x1="18" y1="29" x2="18" y2="33" stroke="#fde047" stroke-width="2"/>
-    <line x1="3" y1="18" x2="7" y2="18" stroke="#fde047" stroke-width="2"/>
-    <line x1="29" y1="18" x2="33" y2="18" stroke="#fde047" stroke-width="2"/>
-  </svg>`,
-
-  // ── Rogue ─────────────────────────────────────
-  sinister_strike: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#1e1803"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#ca8a04" stroke-width="1.5"/>
-    <!-- Crossed Sinister Daggers -->
-    <path d="M7 29 L29 7 M29 7 L23 7 M29 7 L29 13" stroke="#eab308" stroke-width="3" stroke-linecap="round"/>
-    <path d="M29 29 L7 7 M7 7 L13 7 M7 7 L7 13" stroke="#ca8a04" stroke-width="2.5" stroke-linecap="round"/>
-    <circle cx="18" cy="18" r="3.5" fill="#facc15"/>
-  </svg>`,
-
-  slice_and_dice: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#1c1602"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#eab308" stroke-width="1.5"/>
-    <!-- Speed Slices -->
-    <path d="M5 11 Q20 7 31 9 M5 18 Q20 18 31 18 M5 25 Q20 29 31 27" stroke="#facc15" stroke-width="2.8" stroke-linecap="round"/>
-  </svg>`,
-
-  eviscerate: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#290305"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#dc2626" stroke-width="1.5"/>
-    <polygon points="18,3 23,15 35,18 25,24 28,35 18,27 8,35 11,24 1,18 13,15" fill="#ef4444"/>
-    <circle cx="18" cy="18" r="4.5" fill="#fef08a"/>
-  </svg>`,
-
-  kick: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#210f03"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#d97706" stroke-width="1.5"/>
-    <!-- Striking Boot with Impact Stars -->
-    <path d="M7 7 L13 21 L24 23 L26 27 L9 27 Z" fill="#d97706"/>
-    <polygon points="26,11 28,15 33,15 29,18 30,22 26,19 22,22 23,18 19,15 24,15" fill="#facc15"/>
-  </svg>`,
-
-  adrenaline_rush: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#290505"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#ef4444" stroke-width="1.5"/>
-    <!-- Rushing Adrenaline Heart / Speed Waves -->
-    <path d="M18 29 C11 23 7 16 11 10 C14 6 18 9 18 9 C18 9 22 6 25 10 C29 16 25 23 18 29 Z" fill="#f87171"/>
-    <polygon points="18,5 20,13 27,13 22,17 24,25 18,20 12,25 14,17 9,13 16,13" fill="#fbbf24"/>
-  </svg>`,
-
-  mutilate: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#1a0407"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#991b1b" stroke-width="1.5"/>
-    <!-- Dual Crossed Poison Daggers -->
-    <path d="M7 7 L25 25 L23 29 L5 11 Z" fill="#22c55e"/>
-    <path d="M29 7 L11 25 L13 29 L31 11 Z" fill="#ef4444"/>
-    <circle cx="18" cy="18" r="3.5" fill="#facc15"/>
-  </svg>`,
-
-  envenom: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#041a08"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#15803d" stroke-width="1.5"/>
-    <!-- Dripping Green Venom Skull -->
-    <circle cx="18" cy="15" r="8.5" fill="#15803d"/>
-    <circle cx="15" cy="14" r="1.8" fill="#4ade80"/>
-    <circle cx="21" cy="14" r="1.8" fill="#4ade80"/>
-    <path d="M18 23 L18 33 M15 25 L15 31" stroke="#86efac" stroke-width="2.2" stroke-linecap="round"/>
-  </svg>`,
-
-  rupture: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#240305"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#b91c1c" stroke-width="1.5"/>
-    <!-- Deep Bleeding Gash -->
-    <path d="M7 7 C13 16 17 24 29 29" stroke="#dc2626" stroke-width="4.5" stroke-linecap="round"/>
-    <circle cx="13" cy="22" r="2.5" fill="#ef4444"/>
-    <circle cx="22" cy="26" r="3" fill="#ef4444"/>
-  </svg>`,
-
-  vendetta: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#1a0306"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#991b1b" stroke-width="1.5"/>
-    <!-- Death Mark Eye -->
-    <path d="M5 18 Q18 7 31 18 Q18 29 5 18 Z" fill="#991b1b" stroke="#fca5a5" stroke-width="1.8"/>
-    <circle cx="18" cy="18" r="5.5" fill="#fef08a"/>
-    <circle cx="18" cy="18" r="2.5" fill="#000000"/>
-  </svg>`,
-
-  feint: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#141f05"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#65a30d" stroke-width="1.5"/>
-    <!-- Crossed Daggers Parry / Feint -->
-    <path d="M7 9 L27 29 M9 29 L29 9" stroke="#a3e635" stroke-width="3.2" stroke-linecap="round"/>
-    <circle cx="18" cy="18" r="8.5" stroke="#facc15" stroke-width="1.8" stroke-dasharray="3 2"/>
-    <path d="M13 5 L23 5 L18 11 Z" fill="#bef264"/>
-  </svg>`,
-
-  // ── Boss Debuffs & Special Buffs ───────────────
-  asphyxiate: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#0f0c24"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#3b82f6" stroke-width="1.5"/>
-    <path d="M18 4 C13 4 11 9 11 15 C11 21 14 26 18 31 C22 26 25 21 25 15 C25 9 23 4 18 4 Z" fill="#1e1b4b"/>
-    <path d="M6 14 C10 14 14 17 22 17" stroke="#60a5fa" stroke-width="2.5" stroke-linecap="round"/>
-    <path d="M5 19 C10 19 14 21 21 21" stroke="#93c5fd" stroke-width="2.2" stroke-linecap="round"/>
-    <path d="M7 24 C11 24 14 25 20 25" stroke="#3b82f6" stroke-width="2" stroke-linecap="round"/>
-    <circle cx="18" cy="11" r="2.5" fill="#ef4444"/>
-  </svg>`,
-
-  toxic_catalyst: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#021a08"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#22c55e" stroke-width="1.5"/>
-    <path d="M15 4 L21 4 L21 11 L28 26 C30 30 27 33 22 33 L14 33 C9 33 6 30 8 26 L15 11 Z" fill="#14532d" stroke="#4ade80" stroke-width="1.2"/>
-    <path d="M10 24 Q18 20 26 24 L24 30 Q18 32 12 30 Z" fill="#22c55e"/>
-    <circle cx="18" cy="23" r="2" fill="#bbf7d0"/>
-    <circle cx="15" cy="27" r="1.5" fill="#bbf7d0"/>
-    <circle cx="21" cy="28" r="1.2" fill="#bbf7d0"/>
-  </svg>`,
-
-  potion_catalyst: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#260404"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#ef4444" stroke-width="1.5"/>
-    <path d="M15 4 L21 4 L21 11 L28 26 C30 30 27 33 22 33 L14 33 C9 33 6 30 8 26 L15 11 Z" fill="#7f1d1d" stroke="#f87171" stroke-width="1.2"/>
-    <path d="M10 24 Q18 19 26 24 L24 30 Q18 32 12 30 Z" fill="#ef4444"/>
-    <circle cx="18" cy="22" r="2.2" fill="#fef08a"/>
-    <circle cx="14" cy="27" r="1.5" fill="#fef08a"/>
-  </svg>`,
-
-  toxic_coagulant: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#041829"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#16a34a" stroke-width="1.5"/>
-    <polygon points="18,4 27,15 23,32 13,32 9,15" fill="#065f46" stroke="#34d399" stroke-width="1.2"/>
-    <polygon points="18,8 24,16 20,28 16,28 12,16" fill="#10b981"/>
-    <circle cx="18" cy="18" r="3" fill="#67e8f9"/>
-  </svg>`,
-
-  cursed_veins: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#180424"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#a855f7" stroke-width="1.5"/>
-    <circle cx="18" cy="18" r="9" fill="#3b0764"/>
-    <circle cx="15" cy="16" r="2" fill="#c084fc"/>
-    <circle cx="21" cy="16" r="2" fill="#c084fc"/>
-    <path d="M18 5 L18 12 M18 24 L18 31 M6 18 L12 18 M24 18 L30 18" stroke="#e879f9" stroke-width="2" stroke-linecap="round"/>
-    <path d="M9 9 L14 13 M22 22 L27 27 M9 27 L13 23 M23 13 L27 9" stroke="#c084fc" stroke-width="1.5" stroke-linecap="round"/>
-  </svg>`,
-
-  cursed_bullets: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#1a0426"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#9333ea" stroke-width="1.5"/>
-    <path d="M7 29 L27 9 M9 31 L29 11" stroke="#c084fc" stroke-width="3" stroke-linecap="round"/>
-    <path d="M29 29 L9 9 M31 31 L11 11" stroke="#7e22ce" stroke-width="2" stroke-linecap="round"/>
-    <circle cx="27" cy="9" r="2.5" fill="#facc15"/>
-  </svg>`,
-
-  shadow_prison: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#0d0926"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#818cf8" stroke-width="1.5"/>
-    <rect x="7" y="6" width="22" height="24" rx="2" fill="#1e1b4b" stroke="#6366f1" stroke-width="1.2"/>
-    <line x1="12" y1="6" x2="12" y2="30" stroke="#a5b4fc" stroke-width="2"/>
-    <line x1="18" y1="6" x2="18" y2="30" stroke="#a5b4fc" stroke-width="2"/>
-    <line x1="24" y1="6" x2="24" y2="30" stroke="#a5b4fc" stroke-width="2"/>
-    <circle cx="18" cy="18" r="3" fill="#c084fc"/>
-  </svg>`,
-
-  desecration: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#021c1f"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#38bdf8" stroke-width="1.5"/>
-    <ellipse cx="18" cy="20" rx="13" ry="8" fill="#0e7490" stroke="#38bdf8" stroke-width="1.5"/>
-    <ellipse cx="18" cy="20" rx="7" ry="4" fill="#06b6d4"/>
-    <circle cx="14" cy="17" r="1.5" fill="#a5f3fc"/>
-    <circle cx="21" cy="22" r="1.2" fill="#a5f3fc"/>
-  </svg>`,
-
-  ice_chains: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#021626"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#38bdf8" stroke-width="1.5"/>
-    <ellipse cx="13" cy="13" rx="6" ry="4" fill="none" stroke="#7dd3fc" stroke-width="2.2" transform="rotate(-30 13 13)"/>
-    <ellipse cx="23" cy="23" rx="6" ry="4" fill="none" stroke="#7dd3fc" stroke-width="2.2" transform="rotate(-30 23 23)"/>
-    <line x1="15" y1="15" x2="21" y2="21" stroke="#e0f2fe" stroke-width="2.5"/>
-  </svg>`,
-
-  mortal_wound: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#240404"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#ef4444" stroke-width="1.5"/>
-    <path d="M8 8 L28 28 M28 8 L8 28" stroke="#dc2626" stroke-width="3.5" stroke-linecap="round"/>
-    <circle cx="18" cy="18" r="3" fill="#f87171"/>
-  </svg>`,
-
-  mark_of_the_wild: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#1c1303"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#f59e0b" stroke-width="1.5"/>
-    <ellipse cx="18" cy="23" rx="7" ry="5.5" fill="#f59e0b"/>
-    <circle cx="10" cy="14" r="2.5" fill="#fbbf24"/>
-    <circle cx="15" cy="10" r="2.8" fill="#fbbf24"/>
-    <circle cx="21" cy="10" r="2.8" fill="#fbbf24"/>
-    <circle cx="26" cy="14" r="2.5" fill="#fbbf24"/>
-  </svg>`,
-
-  exhaustion: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="#1c0505"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="#dc2626" stroke-width="1.5"/>
-    <path d="M10 8 L26 8 L18 18 L26 28 L10 28 L18 18 Z" fill="#7f1d1d" stroke="#f87171" stroke-width="1.5"/>
-    <circle cx="18" cy="24" r="2" fill="#fca5a5"/>
-  </svg>`,
-};
-
-/**
- * 为全量 10 职业 30 专精新增法术生成高辨识度的经典像素风 SVG 图标（按学派、定位与机制区分造型）
- */
-function generateThemedSpellSvg(sp: NormalizedSpell): string {
-  const paletteBySchool: Record<string, { bg: string; border: string; primary: string; accent: string }> = {
-    PHYSICAL: { bg: '#21140b', border: '#c79c6e', primary: '#d97706', accent: '#fde68a' },
-    HOLY: { bg: '#241a04', border: '#facc15', primary: '#f59e0b', accent: '#fef9c3' },
-    FIRE: { bg: '#290702', border: '#ea580c', primary: '#ef4444', accent: '#fde047' },
-    FROST: { bg: '#031729', border: '#38bdf8', primary: '#0284c7', accent: '#e0f2fe' },
-    SHADOW: { bg: '#160726', border: '#a855f7', primary: '#7e22ce', accent: '#e9d5ff' },
-    NATURE: { bg: '#041f12', border: '#22c55e', primary: '#16a34a', accent: '#bbf7d0' },
-    ARCANE: { bg: '#130729', border: '#c084fc', primary: '#9333ea', accent: '#f3e8ff' },
-  };
-  const pal = paletteBySchool[sp.school] || paletteBySchool.PHYSICAL;
-
-  // Choose iconic silhouette by spell role/mechanics
-  let glyph = '';
-  if (sp.isTaunt) {
-    glyph = `<path d="M9 24 C9 15 15 9 25 7 L25 29 C15 27 9 24 9 24 Z" fill="${pal.primary}" stroke="${pal.accent}" stroke-width="1.3"/>
-      <circle cx="26" cy="18" r="3" fill="${pal.accent}"/>
-      <path d="M5 13 Q2 18 5 23" stroke="${pal.accent}" stroke-width="2" stroke-linecap="round"/>`;
-  } else if (sp.isInterrupt) {
-    glyph = `<polygon points="18,5 29,12 29,24 18,31 7,24 7,12" stroke="${pal.primary}" stroke-width="2" fill="none"/>
-      <line x1="8" y1="8" x2="28" y2="28" stroke="#ef4444" stroke-width="3" stroke-linecap="round"/>
-      <line x1="28" y1="8" x2="8" y2="28" stroke="${pal.accent}" stroke-width="1.8" stroke-linecap="round"/>`;
-  } else if (sp.isDefensive || sp.isShield) {
-    glyph = `<path d="M18 4 L30 9 V19 C30 26 24 30 18 33 C12 30 6 26 6 19 V9 Z" fill="${pal.primary}" stroke="${pal.accent}" stroke-width="1.6"/>
-      <path d="M18 9 L18 28 M11 16 L25 16" stroke="${pal.accent}" stroke-width="2" stroke-linecap="round"/>`;
-  } else if (sp.isResurrect) {
-    glyph = `<circle cx="18" cy="11" r="5" stroke="${pal.accent}" stroke-width="2.4"/>
-      <line x1="18" y1="16" x2="18" y2="31" stroke="${pal.accent}" stroke-width="2.8" stroke-linecap="round"/>
-      <line x1="11" y1="21" x2="25" y2="21" stroke="${pal.accent}" stroke-width="2.8" stroke-linecap="round"/>`;
-  } else if (sp.isDispel) {
-    glyph = `<path d="M18 4 C13 11 9 16 9 22 C9 28 13 32 18 32 C23 32 27 28 27 22 C27 16 23 11 18 4 Z" fill="${pal.primary}" stroke="${pal.accent}" stroke-width="1.4"/>
-      <polygon points="18,12 20,17 25,19 20,21 18,26 16,21 11,19 16,17" fill="${pal.accent}"/>`;
-  } else if (sp.isResourceRestore) {
-    glyph = `<polygon points="18,4 28,18 18,32 8,18" fill="${pal.primary}" stroke="${pal.accent}" stroke-width="1.5"/>
-      <circle cx="18" cy="18" r="4" fill="${pal.accent}"/>`;
-  } else if (sp.isHeal && sp.isAOE) {
-    glyph = `<circle cx="18" cy="18" r="12" stroke="${pal.accent}" stroke-width="1.8" stroke-dasharray="3 2"/>
-      <rect x="15.5" y="8" width="5" height="20" rx="1.5" fill="${pal.accent}"/>
-      <rect x="8" y="15.5" width="20" height="5" rx="1.5" fill="${pal.accent}"/>
-      <circle cx="18" cy="18" r="3" fill="${pal.primary}"/>`;
-  } else if (sp.isHeal) {
-    glyph = `<circle cx="18" cy="18" r="10" fill="${pal.primary}" opacity="0.45"/>
-      <rect x="15.5" y="9" width="5" height="18" rx="1.5" fill="${pal.accent}"/>
-      <rect x="9" y="15.5" width="18" height="5" rx="1.5" fill="${pal.accent}"/>`;
-  } else if (sp.isAOE) {
-    glyph = `<circle cx="18" cy="18" r="12.5" stroke="${pal.primary}" stroke-width="2" stroke-dasharray="4 2"/>
-      <polygon points="18,5 22,14 31,18 22,22 18,31 14,22 5,18 14,14" fill="${pal.primary}" stroke="${pal.accent}" stroke-width="1.2"/>
-      <circle cx="18" cy="18" r="3.5" fill="${pal.accent}"/>`;
-  } else if (sp.classId === 'HUNTER') {
-    glyph = `<path d="M11 7 C22 10 22 26 11 29" stroke="${pal.border}" stroke-width="2.4" fill="none"/>
-      <line x1="11" y1="7" x2="11" y2="29" stroke="#e2e8f0" stroke-width="1"/>
-      <line x1="7" y1="18" x2="29" y2="18" stroke="${pal.accent}" stroke-width="2.2" stroke-linecap="round"/>
-      <polygon points="31,18 24,14 24,22" fill="${pal.accent}"/>`;
-  } else if (sp.school === 'PHYSICAL') {
-    glyph = `<path d="M8 28 L27 9" stroke="${pal.accent}" stroke-width="3.5" stroke-linecap="round"/>
-      <path d="M27 9 L30 6 L24 6 Z" fill="${pal.accent}"/>
-      <line x1="10" y1="21" x2="15" y2="26" stroke="${pal.primary}" stroke-width="3" stroke-linecap="round"/>
-      <path d="M6 12 Q18 6 29 22" stroke="${pal.primary}" stroke-width="1.8" fill="none" stroke-dasharray="3 2"/>`;
-  } else {
-    glyph = `<circle cx="18" cy="18" r="9.5" fill="${pal.primary}" stroke="${pal.accent}" stroke-width="1.5"/>
-      <circle cx="18" cy="18" r="4.5" fill="${pal.accent}"/>
-      <path d="M6 18 Q18 6 30 18 Q18 30 6 18 Z" stroke="${pal.accent}" stroke-width="1.2" fill="none" opacity="0.7"/>`;
-  }
-
-  return `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect width="36" height="36" rx="3" fill="${pal.bg}"/>
-    <rect x="1" y="1" width="34" height="34" rx="2" stroke="${pal.border}" stroke-width="1.5"/>
-    ${glyph}
-  </svg>`;
-}
-
-// Auto-populate missing icons for ALL 10 classes & 30 specs so zero slots are ever blank
 for (const cls of Object.values(ALL_CLASSES_NORMALIZED)) {
   for (const sp of cls.allSpells) {
+    const iconHtml = getSpellPaperDollIconHtml(sp.shortId, sp);
     if (!DEFAULT_SPELL_ICONS[sp.shortId]) {
-      DEFAULT_SPELL_ICONS[sp.shortId] = generateThemedSpellSvg(sp);
+      DEFAULT_SPELL_ICONS[sp.shortId] = iconHtml;
     }
     if (!DEFAULT_SPELL_ICONS[sp.id]) {
       DEFAULT_SPELL_ICONS[sp.id] = DEFAULT_SPELL_ICONS[sp.shortId];
@@ -1083,13 +59,37 @@ for (const cls of Object.values(ALL_CLASSES_NORMALIZED)) {
   }
 }
 
+for (const extraId of [
+  'spine_grip',
+  'heroic_will',
+  'mortal_wound',
+  'exhaustion',
+  'black_blood_ball_impact',
+  'ds_scorched_pit',
+  'ds_spine_plate',
+  'generic_strike',
+  'ice_chains',
+  'madness_limbs_shield',
+  'sh_necrotic_rune',
+  'sh_resonance_crystal',
+  'sh_ruined_pillar',
+  'sh_slaughter_gate',
+  'shadow_prison',
+  'sm_resurrection_beam',
+  'spine_roll',
+  'temporal_displacement',
+  'toxic_catalyst',
+  'toxic_coagulant',
+]) {
+  if (!DEFAULT_SPELL_ICONS[extraId]) {
+    DEFAULT_SPELL_ICONS[extraId] = getSpellPaperDollIconHtml(extraId);
+  }
+}
+
 /**
  * 实时生效的技能/Buff 图标字典。
- * 在游戏加载时，优先使用 \ART\resources\ 中发现的文件（如 Tranquility.jpg）；若无则使用 DEFAULT_SPELL_ICONS 中的自绘矢量图。
+ * 在游戏加载时，优先使用 \ART\resources\ 中发现并缓存的像素资源（如 Tranquility.jpg）；否则直接挂载纸娃娃像素图标。
  */
-DEFAULT_SPELL_ICONS['spine_grip'] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36"><rect width="36" height="36" rx="4" fill="#18120a"/><rect x="2" y="2" width="32" height="32" rx="3" fill="#2a1d0d" stroke="#f59e0b" stroke-width="1.5"/><path d="M18 6v14M13 11l5-5 5 5" stroke="#fbbf24" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 19c0 6 4 10 9 10s9-4 9-10" stroke="#38bdf8" stroke-width="2.4" fill="none" stroke-linecap="round"/><circle cx="18" cy="20" r="3" fill="#fbbf24"/></svg>`;
-DEFAULT_SPELL_ICONS['heroic_will'] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36"><rect width="36" height="36" rx="4" fill="#1a1608"/><rect x="2" y="2" width="32" height="32" rx="3" fill="#2e260c" stroke="#fde047" stroke-width="1.5"/><circle cx="18" cy="18" r="7" fill="#fbbf24" opacity="0.9"/><path d="M18 5v5M18 26v5M5 18h5M26 18h5M9 9l3.5 3.5M23.5 23.5L27 27M27 9l-3.5 3.5M12.5 23.5L9 27" stroke="#fef08a" stroke-width="2" stroke-linecap="round"/></svg>`;
-
 export const SPELL_ICONS: Record<string, string> = { ...DEFAULT_SPELL_ICONS };
 
 /**
@@ -1976,6 +976,14 @@ export const SPELL_TOOLTIPS: Record<string, SpellTooltipInfo> = {
   },
 };
 
+for (const tooltipId of Object.keys(SPELL_TOOLTIPS)) {
+  if (!DEFAULT_SPELL_ICONS[tooltipId]) {
+    const iconHtml = getSpellPaperDollIconHtml(tooltipId);
+    DEFAULT_SPELL_ICONS[tooltipId] = iconHtml;
+    SPELL_ICONS[tooltipId] = iconHtml;
+  }
+}
+
 // Auto-populate Lv.80 max-haste tooltips for all spells across all 10 Cataclysm classes
 const _schoolCn: Record<string, string> = {
   PHYSICAL: '物理',
@@ -2017,21 +1025,27 @@ for (const cls of Object.values(ALL_CLASSES_NORMALIZED)) {
   }
 }
 
+for (const tooltipId of Object.keys(SPELL_TOOLTIPS)) {
+  if (!DEFAULT_SPELL_ICONS[tooltipId]) {
+    const iconHtml = getSpellPaperDollIconHtml(tooltipId);
+    DEFAULT_SPELL_ICONS[tooltipId] = iconHtml;
+    SPELL_ICONS[tooltipId] = iconHtml;
+  }
+}
+
 // ============================================================
 // 外部美术资源 (\ART\resources\) 图标加载与同步机制
 // 优先从 \ART\resources\ 寻找图片（如宁静技能存在 Tranquility.jpg 就用它，否则用自绘画）
 // ============================================================
 
 import {
-  getInitialArtFiles,
-  applyArtResourcesToIcons,
-  applyArtResourcesToClassAvatars,
-  initArtResourceIcons as initArtLoader,
   CUSTOM_ART_URLS,
   CUSTOM_CLASS_ART_URLS,
+  initArtResourceIcons as loadArtResourceIcons,
   subscribeToIconChanges,
   findMatchingArtFile,
 } from './iconLoader.js';
+import { getDungeonCertificatePixelDataUrl } from '../canvas/pixelPaperDoll/dungeonCertificateIcons.js';
 
 export {
   CUSTOM_ART_URLS,
@@ -2041,12 +1055,13 @@ export {
 };
 
 /**
- * 游戏加载时：技能/Buff/职业图标优先 ART/resources，缺失回退手绘；可回调下载进度
+ * 浏览器启动进游戏前下载并校验 ART/resources 像素图标：
+ * 命中本地 IndexedDB Hash 缓存直接复用，未命中或 Hash 变更时从服务端下载。
  */
 export async function initArtResourceIcons(
   onProgress?: import('./iconLoader.js').ArtLoadProgressCallback
 ) {
-  return initArtLoader(
+  return loadArtResourceIcons(
     SPELL_ICONS,
     DEFAULT_SPELL_ICONS,
     SPELL_TOOLTIPS,
@@ -2057,11 +1072,25 @@ export async function initArtResourceIcons(
 }
 
 /**
- * 获取技能/Buff 图标 HTML
- * 优先使用 \ART\resources\ 中的美术资源，未找到则回退到自绘画
+ * 获取技能/Buff 图标 HTML（统一缓存管理）：
+ * 优先使用已下载并缓存的 \ART\resources\ 像素资源；否则生成纸娃娃像素图标并写入同一套缓存字典。
  */
 export function getSpellIcon(spellId: string, fallback?: string): string {
-  return SPELL_ICONS[spellId] || fallback || DEFAULT_SPELL_ICONS[spellId] || '';
+  if (!spellId) return fallback || '';
+  const existing = SPELL_ICONS[spellId];
+  if (existing) return existing;
+  if (fallback) return fallback;
+  const def = DEFAULT_SPELL_ICONS[spellId];
+  if (def) {
+    SPELL_ICONS[spellId] = def;
+    return def;
+  }
+  const generated = getSpellPaperDollIconHtml(spellId);
+  if (generated) {
+    DEFAULT_SPELL_ICONS[spellId] = generated;
+    SPELL_ICONS[spellId] = generated;
+  }
+  return generated;
 }
 
 /** 职业头像 HTML：优先资源图，否则手绘 */
@@ -2084,21 +1113,11 @@ export function getClassAvatarUrl(classId: string): string | null {
   return CUSTOM_CLASS_ART_URLS[classId] || null;
 }
 
-const DUNGEON_NAME_TO_ID: Record<string, string> = {
-  影牙城堡: 'shadowfang_keep',
-  死亡矿井: 'deadmines',
-  血色修道院: 'scarlet_monastery',
-  斯坦索姆: 'stratholme',
-  祖尔格拉布: 'zulgurub',
-  巨龙之魂: 'dragon_soul',
-};
-
-/** 获取副本通关奖励保底徽章图标 URL（支持 dungeonId 或中文副本名） */
+/** 获取副本通关奖励保底徽章图标 URL（纸娃娃像素风格，支持 dungeonId 或中文副本名） */
 export function getDungeonRewardIconUrl(dungeonIdOrName: string): string | null {
   const raw = (dungeonIdOrName || '').trim();
   if (!raw) return null;
-  const mapped = DUNGEON_NAME_TO_ID[raw] || raw.toLowerCase();
-  return CUSTOM_ART_URLS[`dungeon_${mapped}`] || CUSTOM_ART_URLS[mapped] || null;
+  return getDungeonCertificatePixelDataUrl(raw);
 }
 
 /**
@@ -2111,13 +1130,4 @@ export function isArtResourceIcon(spellId: string): boolean {
 export function isClassArtResourceIcon(classId: string): boolean {
   return Boolean(CUSTOM_CLASS_ART_URLS[classId]);
 }
-
-// 模块加载：技能 + 职业头像优先匹配 ART/resources
-const _initialArtFiles = getInitialArtFiles();
-applyArtResourcesToIcons(_initialArtFiles, SPELL_ICONS, DEFAULT_SPELL_ICONS, SPELL_TOOLTIPS);
-applyArtResourcesToClassAvatars(
-  _initialArtFiles,
-  CLASS_PIXEL_AVATARS,
-  DEFAULT_CLASS_PIXEL_AVATARS
-);
 

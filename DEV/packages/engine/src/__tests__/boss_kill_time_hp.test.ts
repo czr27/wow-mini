@@ -19,6 +19,7 @@ import {
   DRAGON_SOUL_CONFIG,
 } from '../engine/RunStateMachine.js';
 import { CombatEngine } from '../engine/CombatEngine.js';
+import { spawnCombatUnit } from '../engine/UnitSpawn.js';
 
 describe('Boss 击杀时长血量预算（AI 队伍 DPS）', () => {
   it('1. 单人 5000；5 人 = T0.8+3DPS = 19000；20 人显著更高', () => {
@@ -106,5 +107,35 @@ describe('Boss 击杀时长血量预算（AI 队伍 DPS）', () => {
       DRAGON_SOUL_CONFIG.bosses.map(b => b.hp),
       buildDungeonBossHpList('20man', 8, 'HEROIC'),
     );
+  });
+
+  it('8. spawnCombatUnit(ADD) 血量随难度缩放：英雄 1×、普通 /1.5、自定义 ×bossHpCoeff；skipDifficultyScale 跳过', () => {
+    const baseHp = 600_000;
+
+    const heroic = new CombatEngine();
+    heroic.difficulty = 'HEROIC';
+    const hAdd = spawnCombatUnit(heroic, { id: 'a1', name: '血滴', unitKind: 'ADD', hp: baseHp, maxHp: baseHp });
+    assert.equal(hAdd.maxHp, baseHp);
+
+    const normal = new CombatEngine();
+    normal.difficulty = 'NORMAL';
+    const nAdd = spawnCombatUnit(normal, { id: 'a2', name: '血滴', unitKind: 'ADD', hp: baseHp, maxHp: baseHp });
+    assert.equal(nAdd.maxHp, Math.round(baseHp / HEROIC_DIFFICULTY_MULT));
+
+    const custom = new CombatEngine();
+    custom.difficulty = 'CUSTOM';
+    custom.customDifficulty = { ...custom.customDifficulty, bossHpCoeff: 0.5 };
+    const cAdd = spawnCombatUnit(custom, { id: 'a3', name: '血滴', unitKind: 'ADD', hp: baseHp, maxHp: baseHp });
+    assert.equal(cAdd.maxHp, 300_000);
+
+    const skipped = spawnCombatUnit(normal, {
+      id: 'a4',
+      name: '野怪',
+      unitKind: 'ADD',
+      hp: 30_000,
+      maxHp: 30_000,
+      skipDifficultyScale: true,
+    });
+    assert.equal(skipped.maxHp, 30_000);
   });
 });

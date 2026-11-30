@@ -144,6 +144,53 @@ describe('DBM 双向必要性校验（正向覆盖 + 反向反做惩罚）', () 
     assert.ok(d1.hp < hpBeforeTick, '毒性链接未按 DBM 拉开必须持续掉血');
   });
 
+  it('反向 3b（温诺希斯 毒性链接 AI 走位规则）：仅双 AI 时自己拉开；含真人时 AI 不替跑，由玩家自己跑', async () => {
+    const { computeDungeonPriorityZone } = await import('../ai/TankAI.js');
+    const makeUnit = (id: string, isHuman: boolean): any => ({
+      id,
+      name: id,
+      role: 'DPS',
+      classId: 'MAGE',
+      spec: 'FIRE',
+      isPlayer: isHuman,
+      isHumanControlled: isHuman,
+      isAlive: true,
+      alive: true,
+      hp: 50000,
+      maxHp: 50000,
+      position: { x: 300, y: 200 },
+      buffs: [{ id: 'tl', spellId: 'toxic_link', name: '毒性链接', kind: 'DEBUFF', tags: ['DEBUFF'], durationMs: 12000, remainingMs: 12000, stacks: 1, maxStacks: 1 }],
+    });
+
+    const ai1 = makeUnit('ai_1', false);
+    const ai2 = makeUnit('ai_2', false);
+    const human = makeUnit('human_1', true);
+
+    // 情况 1：两个都是 AI -> AI 1 收到 SPREAD 指令拉开
+    const mvBothAi = computeDungeonPriorityZone({
+      unit: ai1,
+      selfPos: { x: 300, y: 200 },
+      bossPos: { x: 500, y: 200 },
+      allies: [
+        { id: 'ai_1', x: 300, y: 200, unit: ai1 },
+        { id: 'ai_2', x: 310, y: 200, unit: ai2 },
+      ],
+    });
+    assert.equal(mvBothAi?.mode, 'SPREAD', '双 AI 中毒链接时应主动 SPREAD 拉开');
+
+    // 情况 2：AI + 真人玩家 -> AI 不替玩家跑（不触发 toxic_link SPREAD）
+    const mvWithHuman = computeDungeonPriorityZone({
+      unit: ai1,
+      selfPos: { x: 300, y: 200 },
+      bossPos: { x: 500, y: 200 },
+      allies: [
+        { id: 'ai_1', x: 300, y: 200, unit: ai1 },
+        { id: 'human_1', x: 310, y: 200, unit: human },
+      ],
+    });
+    assert.notEqual(mvWithHuman?.label, '保命机制：拉开扯断毒性链接', '含真人玩家时 AI 不应替跑，应让玩家自己跑');
+  });
+
   it('反向 4（赫洛德 & 莫卓克）：旋风斩不远离 / 黑血不躲柱子均受严重伤害，按 DBM 走位则安全', () => {
     // 赫洛德旋风斩
     const e1 = new CombatEngine();

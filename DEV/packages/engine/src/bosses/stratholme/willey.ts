@@ -1,6 +1,6 @@
 import type { BossEncounterModule, BossSkill } from '../core/BossTypes.js';
 import { spawnCombatUnit } from '../../engine/UnitSpawn.js';
-import { pickWeightedBossTarget } from '../core/BossTargetPicker.js';
+import { isHumanTargetUnit, pickWeightedBossTarget } from '../core/BossTargetPicker.js';
 
 export const RIFLEMAN_SUMMON = 'willey_scarlet_rifleman';
 
@@ -104,7 +104,7 @@ export const WilleyEncounter: BossEncounterModule = {
         });
       }
       // AI 自动开炮（玩家需手动）；非玩家队伍视为有人开炮
-      const hasPlayer = living(engine).some((u: any) => u.isPlayer);
+      const hasPlayer = living(engine).some(isHumanTargetUnit);
       if (!hasPlayer) {
         fireWilleyCannon(engine, ai);
       } else {
