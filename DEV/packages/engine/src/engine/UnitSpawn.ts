@@ -160,6 +160,29 @@ export function spawnCombatUnit(engine: CombatEngine, opts: SpawnUnitOpts): Unit
   }
   const unit = createSpawnedUnit(effectiveOpts);
   engine.addUnit(unit);
+  // 敌方小怪出生瞬间主动锁定最近存活友方并写入初始仇恨（便于服务端权威追击与坦克嘲讽）
+  if (unit.unitKind === 'ADD' && unit.role === 'ENEMY') {
+    const livingFriendlies = engine.friendlyUnits.filter(
+      (u) => (u.isAlive ?? u.alive) && u.hp > 0
+    );
+    const nonPets = livingFriendlies.filter((u) => !u.isPet && u.unitKind !== 'PET');
+    const pool = nonPets.length > 0 ? nonPets : livingFriendlies;
+    if (pool.length > 0) {
+      const aPos = unit.position || { x: 400, y: 200 };
+      let nearest = pool[0];
+      let bestDist = Infinity;
+      for (const f of pool) {
+        const fp = f.position || { x: 0, y: 0 };
+        const d = Math.hypot(fp.x - aPos.x, fp.y - aPos.y);
+        if (d < bestDist) {
+          bestDist = d;
+          nearest = f;
+        }
+      }
+      unit.targetId = nearest.id;
+      engine.threatManager.addThreat(unit.id, nearest.id, 1);
+    }
+  }
   return unit;
 }
 

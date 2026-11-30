@@ -985,6 +985,7 @@ export class RoomCombatSession {
           (targetId ? this.engine.getUnit(targetId) : undefined) ||
           this.engine.friendlyUnits.find((u) => (u.isAlive || u.alive) && u.hp > 0 && u.role === 'TANK') ||
           this.engine.friendlyUnits.find((u) => (u.isAlive || u.alive) && u.hp > 0);
+        boss.targetId = target?.id ?? null;
 
         // Server-authoritative Boss pursuit toward top threat target (when not casting)
         if (!isBossGrace && !this.bossAi?.currentCasting && target?.position && boss.position) {
@@ -1048,6 +1049,9 @@ export class RoomCombatSession {
 
         // Tick server-owned AI teammates (lightweight role AI)
         this.tickServerAiTeammates(boss);
+      } else {
+        // Boss 倒下后若场上仍有存活小怪，服务端仍权威驱动小怪仇恨追击与普攻
+        tickEnemyAdds(this.engine, undefined, deltaMs, this.addLastAttackMs);
       }
     } else {
       this.approachedBossId = null;

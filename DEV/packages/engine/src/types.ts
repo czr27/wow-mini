@@ -616,6 +616,9 @@ export interface CombatDisplayPrefs {
   /** 焦点血条 / 名称 */
   showFocusHp: boolean;
   showFocusName: boolean;
+  /** 目标的目标 / 焦点的目标（默认开启，可在首页游戏设置中关闭） */
+  showTargetOfTarget: boolean;
+  showFocusTarget: boolean;
   /** 友方投掷物 / 近战切割 */
   showFriendlyProjectiles: boolean;
   showFriendlySlash: boolean;
@@ -736,6 +739,8 @@ export const DEFAULT_COMBAT_DISPLAY_PREFS: CombatDisplayPrefs = {
   showTargetName: true,
   showFocusHp: true,
   showFocusName: true,
+  showTargetOfTarget: true,
+  showFocusTarget: true,
   showFriendlyProjectiles: true,
   showFriendlySlash: true,
   showEnemyProjectiles: true,

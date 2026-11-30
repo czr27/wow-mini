@@ -283,7 +283,8 @@ export function CombatHudScreen(props: CombatHudScreenProps) {
     onNetworkMoveReport,
     dbmAlerts = [],
   } = props;
-  const dbmEnabled = resolveCombatDisplayPrefs(currentChar?.uiLayout?.combatDisplay).enableDbm;
+  const displayPrefs = resolveCombatDisplayPrefs(currentChar?.uiLayout?.combatDisplay);
+  const dbmEnabled = displayPrefs.enableDbm;
   const [bossDefeatedBanner, setBossDefeatedBanner] = useState<BossDefeatedBannerInfo | null>(null);
   const prevPhaseRef = useRef<CombatHudRunPhase>(runPhase);
   const lastCombatBossRef = useRef<{ id: string; name: string; index: number } | null>(null);
@@ -423,6 +424,7 @@ export function CombatHudScreen(props: CombatHudScreenProps) {
               unit={targetUnit}
               allUnits={allUnits}
               castState={resolveUnitCastState(targetUnit, bossUnit, bossCasting, companionCasts)}
+              showTargetOfTarget={displayPrefs.showTargetOfTarget}
               onClearTarget={onClearTarget}
               onSelectTarget={onSelectUnit}
               onSetFocus={onSetFocus}
@@ -434,6 +436,7 @@ export function CombatHudScreen(props: CombatHudScreenProps) {
               unit={focusUnit}
               allUnits={allUnits}
               castState={resolveUnitCastState(focusUnit, bossUnit, bossCasting, companionCasts)}
+              showFocusTarget={displayPrefs.showFocusTarget}
               onClearFocus={onClearFocus}
               onSelectTarget={onSelectUnit}
               onSetFocus={onSetFocus}

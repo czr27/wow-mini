@@ -17,6 +17,7 @@ import {
   type AoeVisualTone,
 } from '@cata-raid-sim/engine';
 import {
+  computeProjectileDurationMs,
   resolveProjectileFlightStyle,
   sampleProjectileFlight,
   type ProjectileFlightStyle,
@@ -135,10 +136,13 @@ function clamp(n: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, n));
 }
 
-/** Throw duration scales with distance; local placements get 0. */
-export function resolveAoeThrowMs(distPx: number): number {
+/** Throw duration scales with distance using shared projectile speed config (5yd/s arc, 8yd/s straight). */
+export function resolveAoeThrowMs(
+  distPx: number,
+  flight: ProjectileFlightStyle = 'arc'
+): number {
   if (distPx < AOE_REMOTE_THROW_MIN_DIST_PX) return 0;
-  return Math.round(clamp(160 + distPx * 0.55, 220, 480));
+  return computeProjectileDurationMs(distPx, flight);
 }
 
 export function resolveAoeRingPose(

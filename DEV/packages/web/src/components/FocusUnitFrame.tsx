@@ -9,6 +9,7 @@ export interface FocusUnitFrameProps {
   unit: Unit;
   allUnits?: Unit[];
   castState?: UnitFrameCastState | null;
+  showFocusTarget?: boolean;
   onClearFocus?: () => void;
   onSelectTarget?: (id: string) => void;
   onSetFocus?: (id: string) => void;
@@ -42,6 +43,7 @@ export const FocusUnitFrame: React.FC<FocusUnitFrameProps> = ({
   unit,
   allUnits = [],
   castState = null,
+  showFocusTarget = true,
   onClearFocus,
   onSelectTarget,
   onSetFocus,
@@ -399,6 +401,60 @@ export const FocusUnitFrame: React.FC<FocusUnitFrameProps> = ({
             </CastBarSpellHover>
           </div>
         )}
+        {/* ── Focus Target (焦点的目标，原味魔兽风格子框体) ───────── */}
+        {showFocusTarget &&
+          (() => {
+            const ftUnit = unit.targetId
+              ? allUnits.find((u) => u.id === unit.targetId) ?? null
+              : null;
+            if (!ftUnit) return null;
+            const ftIsEnemy = ftUnit.role === 'ENEMY' || ftUnit.classId === 'BOSS';
+            const ftAlive = (ftUnit.isAlive ?? ftUnit.alive) && ftUnit.hp > 0;
+            const ftHpPct =
+              ftUnit.maxHp > 0
+                ? Math.max(0, Math.min(100, Math.round((ftUnit.hp / ftUnit.maxHp) * 100)))
+                : 0;
+            const ftColor = ftIsEnemy
+              ? '#EF4444'
+              : CLASS_COLORS_CATA[ftUnit.classId] || '#38BDF8';
+            return (
+              <div
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (e.shiftKey) onSetFocus?.(ftUnit.id);
+                  else onSelectTarget?.(ftUnit.id);
+                }}
+                title="左键选中焦点的目标 · Shift+左键设为焦点"
+                className="mt-1.5 pt-1 border-t border-[#2d2d44]/70 flex items-center justify-between gap-1.5 cursor-pointer hover:bg-white/5 rounded px-1 py-0.5 transition"
+              >
+                <span className="text-[8.5px] font-bold text-purple-300/90 flex-shrink-0">
+                  ↪ 焦点的目标
+                </span>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between text-[9px] leading-tight">
+                    <span
+                      className="font-bold truncate"
+                      style={{ color: ftAlive ? ftColor : '#94A3B8' }}
+                    >
+                      {ftUnit.name}
+                    </span>
+                    <span className="text-[8px] font-mono text-gray-300 ml-1 flex-shrink-0">
+                      {ftAlive ? `${ftHpPct}%` : '💀'}
+                    </span>
+                  </div>
+                  <div className="h-[5px] mt-0.5 rounded bg-[#0a0a14] border border-[#1e1e2d] overflow-hidden">
+                    <div
+                      className="h-full transition-all duration-150"
+                      style={{
+                        width: `${ftAlive ? ftHpPct : 0}%`,
+                        backgroundColor: ftColor,
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
       </div>
     </div>
   );

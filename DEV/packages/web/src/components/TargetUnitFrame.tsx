@@ -9,6 +9,7 @@ export interface TargetUnitFrameProps {
   unit: Unit;
   allUnits?: Unit[];
   castState?: UnitFrameCastState | null;
+  showTargetOfTarget?: boolean;
   onClearTarget?: () => void;
   onSelectTarget?: (id: string) => void;
   onSetFocus?: (id: string) => void;
@@ -42,6 +43,7 @@ export const TargetUnitFrame: React.FC<TargetUnitFrameProps> = ({
   unit,
   allUnits = [],
   castState = null,
+  showTargetOfTarget = true,
   onClearTarget,
   onSelectTarget,
   onSetFocus,
@@ -399,6 +401,60 @@ export const TargetUnitFrame: React.FC<TargetUnitFrameProps> = ({
             </CastBarSpellHover>
           </div>
         )}
+        {/* ── Target of Target (目标的目标，原味魔兽风格子框体) ───────── */}
+        {showTargetOfTarget &&
+          (() => {
+            const totUnit = unit.targetId
+              ? allUnits.find((u) => u.id === unit.targetId) ?? null
+              : null;
+            if (!totUnit) return null;
+            const totIsEnemy = totUnit.role === 'ENEMY' || totUnit.classId === 'BOSS';
+            const totAlive = (totUnit.isAlive ?? totUnit.alive) && totUnit.hp > 0;
+            const totHpPct =
+              totUnit.maxHp > 0
+                ? Math.max(0, Math.min(100, Math.round((totUnit.hp / totUnit.maxHp) * 100)))
+                : 0;
+            const totColor = totIsEnemy
+              ? '#EF4444'
+              : CLASS_COLORS_CATA[totUnit.classId] || '#38BDF8';
+            return (
+              <div
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (e.shiftKey) onSetFocus?.(totUnit.id);
+                  else onSelectTarget?.(totUnit.id);
+                }}
+                title="左键选中目标的目标 · Shift+左键设为焦点"
+                className="mt-1.5 pt-1 border-t border-[#2d2d44]/70 flex items-center justify-between gap-1.5 cursor-pointer hover:bg-white/5 rounded px-1 py-0.5 transition"
+              >
+                <span className="text-[8.5px] font-bold text-amber-300/90 flex-shrink-0">
+                  ↪ 目标的目标
+                </span>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between text-[9px] leading-tight">
+                    <span
+                      className="font-bold truncate"
+                      style={{ color: totAlive ? totColor : '#94A3B8' }}
+                    >
+                      {totUnit.name}
+                    </span>
+                    <span className="text-[8px] font-mono text-gray-300 ml-1 flex-shrink-0">
+                      {totAlive ? `${totHpPct}%` : '💀'}
+                    </span>
+                  </div>
+                  <div className="h-[5px] mt-0.5 rounded bg-[#0a0a14] border border-[#1e1e2d] overflow-hidden">
+                    <div
+                      className="h-full transition-all duration-150"
+                      style={{
+                        width: `${totAlive ? totHpPct : 0}%`,
+                        backgroundColor: totColor,
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
       </div>
     </div>
   );

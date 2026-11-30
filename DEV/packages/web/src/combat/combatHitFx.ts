@@ -53,6 +53,69 @@ export type HitFxSide = 'FRIENDLY' | 'ENEMY';
 /** Magic casters lob on an arc; physical (hunter etc.) fly straight. */
 export type ProjectileFlightStyle = 'arc' | 'straight';
 
+/**
+ * 投掷物飞行速度配置（可调）：
+ * - 抛物线投掷物（法术/火球/暗影箭/投掷光圈等）：5 码/秒
+ * - 箭/弩/炮/枪等直线弹道：8 码/秒
+ * （1 码 = 8 世界像素，与引擎 yardsToPx 对齐）
+ */
+export interface ProjectileSpeedConfig {
+  arcYardsPerSec: number;
+  straightYardsPerSec: number;
+  pxPerYard: number;
+  minDurationMs: number;
+  maxDurationMs: number;
+}
+
+export const DEFAULT_PROJECTILE_SPEED_CONFIG: ProjectileSpeedConfig = {
+  arcYardsPerSec: 5,
+  straightYardsPerSec: 8,
+  pxPerYard: 8,
+  minDurationMs: 120,
+  maxDurationMs: 8000,
+};
+
+let activeProjectileSpeedConfig: ProjectileSpeedConfig = {
+  ...DEFAULT_PROJECTILE_SPEED_CONFIG,
+};
+
+/** 运行时可调投掷物飞行速度参数（传入部分字段覆盖） */
+export function configureProjectileSpeed(
+  patch: Partial<ProjectileSpeedConfig>
+): ProjectileSpeedConfig {
+  activeProjectileSpeedConfig = {
+    ...activeProjectileSpeedConfig,
+    ...patch,
+  };
+  return { ...activeProjectileSpeedConfig };
+}
+
+export function getProjectileSpeedConfig(): ProjectileSpeedConfig {
+  return { ...activeProjectileSpeedConfig };
+}
+
+/** 按轨迹类型解析投掷物速度（码/秒）：抛物线 5 码/秒，箭弩炮直线 8 码/秒 */
+export function resolveProjectileSpeedYardsPerSec(
+  style: ProjectileFlightStyle,
+  override?: Partial<ProjectileSpeedConfig>
+): number {
+  const cfg = override ? { ...activeProjectileSpeedConfig, ...override } : activeProjectileSpeedConfig;
+  return style === 'straight' ? cfg.straightYardsPerSec : cfg.arcYardsPerSec;
+}
+
+/** 按起点到终点的世界像素距离与轨迹类型计算飞行时长（ms） */
+export function computeProjectileDurationMs(
+  distPx: number,
+  style: ProjectileFlightStyle,
+  override?: Partial<ProjectileSpeedConfig>
+): number {
+  const cfg = override ? { ...activeProjectileSpeedConfig, ...override } : activeProjectileSpeedConfig;
+  const ydPerSec = resolveProjectileSpeedYardsPerSec(style, cfg);
+  const pxPerSec = Math.max(1, ydPerSec * cfg.pxPerYard);
+  const rawMs = (Math.max(0, distPx) / pxPerSec) * 1000;
+  return Math.round(Math.max(cfg.minDurationMs, Math.min(cfg.maxDurationMs, rawMs)));
+}
+
 export interface HitProjectile {
   id: string;
   actorId?: string;
@@ -921,6 +984,8 @@ export function ingestCombatActionsAsHitFx(state: HitFxState, opts: IngestHitFxO
       const flight = isEnemy
         ? resolveProjectileFlightStyle('BOSS')
         : resolveProjectileFlightStyle(actor?.classId);
+      const flightDistPx = Math.hypot(tPos.x - aPos.x, tPos.y - aPos.y);
+      const projDurationMs = computeProjectileDurationMs(flightDistPx, flight);
       pushImpactCopies(
         state.projectiles,
         (i, bornAt) => ({
@@ -936,7 +1001,7 @@ export function ingestCombatActionsAsHitFx(state: HitFxState, opts: IngestHitFxO
           side,
           flight,
           bornAt,
-          durationMs: isEnemy ? BOSS_PROJ_MS : PROJ_MS,
+          durationMs: projDurationMs,
         }),
         MAX_PROJECTILES,
         now,
@@ -977,6 +1042,8 @@ export function spawnHitProjectile(
       opts.color === BOSS_HIT_FX_COLOR || opts.color === BOSS_COLOR ? 'BOSS' : opts.classId
     );
   const baseId = opts.id || `proj_${now}_${Math.random().toString(36).slice(2, 6)}`;
+  const flightDistPx = Math.hypot(opts.toX - opts.fromX, opts.toY - opts.fromY);
+  const projDurationMs = computeProjectileDurationMs(flightDistPx, flight);
   pushImpactCopies(
     state.projectiles,
     (i, bornAt) => ({
@@ -991,7 +1058,7 @@ export function spawnHitProjectile(
       side,
       flight,
       bornAt,
-      durationMs: PROJ_MS,
+      durationMs: projDurationMs,
     }),
     MAX_PROJECTILES,
     now

@@ -118,6 +118,7 @@ import {
   spawnHitSlash,
   spawnHealSnowBurst,
   meleeHandPose,
+  computeProjectileDurationMs,
   BOSS_HIT_FX_COLOR,
   HIT_FX_BOSS_SIZE_MULT,
   type HitFxState,
@@ -1479,10 +1480,11 @@ function drawBossModel(
 
   ctx.restore();
 
-  // Overhead UI in unscaled upright space (aligned with drawBossHpBar above boss head,
-  // scaled cleanly so skill prompts & cast bar stay crisp and non-overlapping at any bossScale)
+  // Overhead UI in unscaled upright space (aligned with drawBossHpBar above boss head:
+  // HP bar sits at y <= hpBarBottom, cast bar & skill prompt sit cleanly below HP bar and above boss body)
   const bossPromptScale = 0.65 * Math.max(0.85, Math.min(1.35, scale / 0.627));
-  const bossSpriteTopY = -52 * scale;
+  const bossSpriteTopY = (-52 - resolveBossFootCenterOffsetY(1.05)) * scale;
+  const hpBarBottomY = (bossSpriteTopY - 14) / bossPromptScale;
   ctx.save();
   ctx.translate(pos.x, pos.y);
   ctx.scale(bossPromptScale, bossPromptScale);
@@ -1492,7 +1494,7 @@ function drawBossModel(
     const barH = 13;
     const fontPx = Math.max(8, Math.round(barH * 0.8));
     const label = `💀 ${bossUnit.name}`;
-    const y = (bossSpriteTopY - 14) / bossPromptScale - barH;
+    const y = hpBarBottomY - barH;
     ctx.fillStyle = '#FFE08A';
     ctx.font = `bold ${fontPx}px sans-serif`;
     ctx.textAlign = 'center';
@@ -1510,12 +1512,11 @@ function drawBossModel(
     (isCasting ? castingSpellName : null)) as string | null | undefined;
   const castProgress = (bossUnit as any)?.castProgress || 0;
 
-  // Cast bar: skill name centered on the bar (classic nameplate). Non-cast
-  // overhead announces (e.g. 践踏) still float below HP bar when not casting.
+  // Cast bar & skill prompt: placed directly below Boss HP bar so they never occlude Boss body
   if (isCasting && castingSpellName) {
     const barW = 92;
     const barH = 12;
-    const barY = (bossSpriteTopY - 3) / bossPromptScale - barH;
+    const barY = hpBarBottomY + 4;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.82)';
     ctx.fillRect(-barW / 2 - 1, barY - 1, barW + 2, barH + 2);
     ctx.fillStyle = '#EAB308';
@@ -1536,12 +1537,12 @@ function drawBossModel(
     ctx.fillStyle = '#FDE68A';
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(overheadSkillName, 0, (bossSpriteTopY - 3) / bossPromptScale - 3);
+    ctx.fillText(overheadSkillName, 0, hpBarBottomY + 13);
   } else if (isMoving) {
     ctx.fillStyle = '#F87171';
     ctx.font = 'bold 10px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('🏃 追击目标中...', 0, (bossSpriteTopY - 3) / bossPromptScale - 3);
+    ctx.fillText('🏃 追击目标中...', 0, hpBarBottomY + 13);
   }
 
   ctx.restore();
@@ -3488,9 +3489,10 @@ const PLAYER_COMBAT_MOVE_SPEED = 3.0;
 const PLAYER_MAZE_MOVE_SPEED = PLAYER_COMBAT_MOVE_SPEED * MAZE_TRAVERSE_SPEED_SCALE;
 
 /**
- * 视角默认倍率与 ±50% 浮动上限：
- * - Boss 战视角：默认 1.8x（711×608 世界视野，兼顾 Boss/坦克/远程/柱体与像素细节），范围 [0.9, 2.7]
- * - 迷宫视角：默认相对倍率 1.0x（叠加 getMazeBaseZoom 2.25/2.75/1.32），范围 [0.5, 1.5]
+ * 视角默认倍率与 ±40% 浮动上限：
+ * 以旧版最大视距（Boss 0.9 / 迷宫 0.5）作为新的舒适中心，上下各 40% 可调：
+ * - Boss 战视角：默认 0.9x，范围 [0.54, 1.26]
+ * - 迷宫视角：默认相对倍率 0.5x，范围 [0.30, 0.70]
  */
 export interface CameraZoomBounds {
   readonly defaultZoom: number;
@@ -3500,17 +3502,17 @@ export interface CameraZoomBounds {
 }
 
 export const BOSS_ZOOM_BOUNDS: CameraZoomBounds = {
-  defaultZoom: 1.8,
-  minZoom: 1.8 * 0.5, // 0.9 (-50%)
-  maxZoom: 1.8 * 1.5, // 2.7 (+50%)
-  step: 0.09,
+  defaultZoom: 0.9,
+  minZoom: 0.9 * 0.6, // 0.54 (-40%)
+  maxZoom: 0.9 * 1.4, // 1.26 (+40%)
+  step: 0.045,
 };
 
 export const MAZE_ZOOM_BOUNDS: CameraZoomBounds = {
-  defaultZoom: 1.0,
-  minZoom: 1.0 * 0.5, // 0.5 (-50%)
-  maxZoom: 1.0 * 1.5, // 1.5 (+50%)
-  step: 0.05,
+  defaultZoom: 0.5,
+  minZoom: 0.5 * 0.6, // 0.30 (-40%)
+  maxZoom: 0.5 * 1.4, // 0.70 (+40%)
+  step: 0.025,
 };
 
 /** 迷宫视角基准倍率（放大迷宫走廊空间，同时按比例补偿小怪/玩家尺寸使屏幕视觉大小不变） */
@@ -3527,8 +3529,8 @@ function getMazeBaseZoom(mode: 'ISO' | 'TOPDOWN', is20ManMode: boolean): number 
     : MAZE_TOPDOWN_BASE_ZOOM;
 }
 
-const MAZE_CAMERA_STORAGE_KEY = 'cata_maze_camera_v2';
-const BOSS_CAMERA_STORAGE_KEY = 'cata_boss_camera_v5';
+const MAZE_CAMERA_STORAGE_KEY = 'cata_maze_camera_v3';
+const BOSS_CAMERA_STORAGE_KEY = 'cata_boss_camera_v6';
 
 interface SavedCameraState {
   zoom: number;
@@ -4283,6 +4285,19 @@ export const CombatCanvas: React.FC<Props> = ({
           const isTerrainOrigin = !opts.actorId || act.kind === 'GROUND_PLACE';
           const hitJitterX = (Math.random() - 0.5) * 0.3;
           const hitJitterY = (Math.random() - 0.5) * 0.3;
+          const vfxKindStr = String(opts.kind || '');
+          const isStraightProjVfx =
+            vfxKindStr === 'ranged_arrow' ||
+            /arrow|crossbow|cannon|bullet|gun|shot/i.test(vfxKindStr);
+          const isArcProjVfx =
+            !isStraightProjVfx && (/^ranged_|projectile/i.test(vfxKindStr));
+          const computedDurationMs =
+            isStraightProjVfx || isArcProjVfx
+              ? computeProjectileDurationMs(
+                  Math.hypot(toPos.x - fromPos.x, toPos.y - fromPos.y),
+                  isStraightProjVfx ? 'straight' : 'arc'
+                )
+              : opts.durationMs;
           vfxList.push({
             id: `${opts.prefix}_${Date.now()}_${Math.random()}`,
             kind: opts.kind,
@@ -4298,7 +4313,7 @@ export const CombatCanvas: React.FC<Props> = ({
             hitJitterY,
             linkVariant: opts.linkVariant,
             startedAtMs: performance.now() + Math.max(0, opts.delayMs ?? 0),
-            durationMs: opts.durationMs,
+            durationMs: computedDurationMs,
             loop: Boolean(opts.loop),
             scale: opts.scale,
             groundRadiusPx: opts.groundRadiusPx,
@@ -6308,7 +6323,10 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
           cache.height === height &&
           cache.themeId === themeId
         ) {
+          ctx.save();
+          ctx.imageSmoothingEnabled = true;
           ctx.drawImage(cache.canvas, 0, 0, width, height);
+          ctx.restore();
           return;
         }
 
@@ -6633,6 +6651,7 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
 
         for (const candle of mazeCandles) {
           const sp = worldToView(candle.x, candle.y, viewCam);
+          if (sp.x < -80 || sp.x > width + 80 || sp.y < -80 || sp.y > height + 80) continue;
           mazeDepthItems.push({
             depth: sp.y,
             paint: () => {
@@ -6653,6 +6672,7 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
 
         for (const decor of mazeDecors) {
           const sp = worldToView(decor.x, decor.y, viewCam);
+          if (sp.x < -100 || sp.x > width + 100 || sp.y < -100 || sp.y > height + 100) continue;
           const decorScale = (decor.screenScale * (is20Man ? 0.85 : 1)) / mazeBaseZoom;
           mazeDepthItems.push({
             depth: decor.anchor === 'center' ? sp.y - 1000 : sp.y,
@@ -6978,6 +6998,13 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         // Restore context to screen coordinates and apply radial vignette to fade edges naturally
         ctx.restore();
         drawMazeCavernVignetteScreen(ctx, width, height);
+        const mazeRenderEndPerf = performance.now();
+        const mazeFrameGap = Math.max(1, mazeRenderEndPerf - lastRenderEndPerfMs);
+        lastRenderEndPerfMs = mazeRenderEndPerf;
+        combatCanvasDebugTelemetry.fps = Math.min(
+          120,
+          Math.max(1, Math.round(combatCanvasDebugTelemetry.fps * 0.8 + (1000 / mazeFrameGap) * 0.2))
+        );
         combatCanvasDebugTelemetry.runPhase = runPhase;
         combatCanvasDebugTelemetry.viewMode = viewCam.mode;
         combatCanvasDebugTelemetry.viewZoom = Number(

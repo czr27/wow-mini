@@ -1660,6 +1660,8 @@ export const AuthAndCharacterModal: React.FC<Props> = ({
                               <Check label="目标名称" k="showTargetName" />
                               <Check label="焦点血条" k="showFocusHp" />
                               <Check label="焦点名称" k="showFocusName" />
+                              <Check label="目标的目标" k="showTargetOfTarget" />
+                              <Check label="焦点的目标" k="showFocusTarget" />
                             </div>
                           </div>
 

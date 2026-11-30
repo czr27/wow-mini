@@ -107,6 +107,12 @@ export function tickEnemyAdds(
         x: aPos.x + (dx / dist) * move,
         y: aPos.y + (dy / dist) * move,
       };
+      (add as { isMoving?: boolean }).isMoving = true;
+    } else {
+      (add as { isMoving?: boolean }).isMoving = false;
+    }
+    if (dist > 1) {
+      (add as { facingRad?: number }).facingRad = Math.atan2(dy, dx);
     }
 
     const updatedDist = Math.hypot(
@@ -196,6 +202,10 @@ export function spawnGmWildPack(
       skipDifficultyScale: true,
     });
     (mob as { gmBaseAttackDmg?: number }).gmBaseAttackDmg = mobBaseDmg;
+    const initTarget = resolveAddThreatTarget(mob, engine);
+    if (initTarget) {
+      mob.targetId = initTarget.id;
+    }
     spawned.push(mob);
   }
   return spawned;

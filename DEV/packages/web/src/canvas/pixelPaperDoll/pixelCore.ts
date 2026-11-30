@@ -239,11 +239,12 @@ export function displayBucketedSprite(opts: BucketedSpriteDisplayOpts): HTMLCanv
     return sprite;
   }
 
-  const dw = Math.round(opts.width * opts.scale);
-  const dh = Math.round(opts.height * opts.scale);
-  const dx = Math.round(opts.cx - dw / 2);
+  // 保留亚像素浮点定位，避免视角缩放跟随移动时精灵相对地形按整像素跳动抽搐
+  const dw = opts.width * opts.scale;
+  const dh = opts.height * opts.scale;
+  const dx = opts.cx - dw / 2;
   const baseDy = opts.anchor === 'bottom-center' ? opts.cy - dh : opts.cy - dh / 2;
-  const dy = Math.round(baseDy + (opts.offsetY ?? 0));
+  const dy = baseDy + (opts.offsetY ?? 0);
 
   opts.ctx.save();
   opts.ctx.imageSmoothingEnabled = false;

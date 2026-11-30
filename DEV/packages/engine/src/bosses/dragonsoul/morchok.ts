@@ -1,13 +1,102 @@
 import type { BossEncounterModule, BossSkill } from '../core/BossTypes.js';
 import { isHumanTargetUnit } from '../core/BossTargetPicker.js';
 import type { CombatEngine } from '../../engine/CombatEngine.js';
+import { yardsToPx } from '../../classes/ClassRegistry.js';
 import type { Unit } from '../../types.js';
 
 export const CRUSH_ARMOR_SPELL_ID = 'crush_armor';
 export const RESONATING_CRYSTAL_SPELL_ID = 'resonating_crystal';
 export const RESONATING_CRYSTAL_LINK_ID = 'resonating_crystal_link';
 export const RESONATING_CRYSTAL_RADIUS_PX = 36;
+export const RESONATING_CRYSTAL_MIN_TANK_DIST_PX = yardsToPx(30); // 30码 = 240px
 export const MORCHOK_PILLAR_SPELL_ID = 'morchok_pillar';
+
+const ARENA_MIN_X = 60;
+const ARENA_MAX_X = 740;
+const ARENA_MIN_Y = 60;
+const ARENA_MAX_Y = 380;
+
+function clampArenaPos(p: { x: number; y: number }): { x: number; y: number } {
+  return {
+    x: Math.max(ARENA_MIN_X, Math.min(ARENA_MAX_X, Math.round(p.x))),
+    y: Math.max(ARENA_MIN_Y, Math.min(ARENA_MAX_Y, Math.round(p.y))),
+  };
+}
+
+/**
+ * 为莫卓克「共鸣水晶」选择刷新点：严格保证距离存活主/副坦克 ≥ 30 码（240px），
+ * 并尽量靠近远程集群且保持在场地边界内。
+ */
+export function pickMorchokCrystalPosition(
+  living: Unit[],
+  minTankDistPx = RESONATING_CRYSTAL_MIN_TANK_DIST_PX
+): { x: number; y: number } {
+  const tanks = living.filter((u) => u.role === 'TANK' && u.position);
+  const ranged =
+    living.find((u) => u.role === 'HEALER' || u.role === 'DPS') || living[living.length - 1];
+  const preferred = clampArenaPos({
+    x: (ranged?.position?.x ?? 300) + 40,
+    y: (ranged?.position?.y ?? 220) - 20,
+  });
+
+  const minDistToTanks = (p: { x: number; y: number }): number => {
+    if (tanks.length === 0) return Infinity;
+    let best = Infinity;
+    for (const t of tanks) {
+      const tp = t.position!;
+      const d = Math.hypot(p.x - tp.x, p.y - tp.y);
+      if (d < best) best = d;
+    }
+    return best;
+  };
+
+  if (minDistToTanks(preferred) >= minTankDistPx) {
+    return preferred;
+  }
+
+  const primaryTank = tanks[0]?.position ?? { x: 400, y: 200 };
+  const candidates: Array<{ x: number; y: number }> = [
+    { x: ARENA_MIN_X, y: ARENA_MIN_Y },
+    { x: ARENA_MAX_X, y: ARENA_MIN_Y },
+    { x: ARENA_MIN_X, y: ARENA_MAX_Y },
+    { x: ARENA_MAX_X, y: ARENA_MAX_Y },
+    { x: ARENA_MIN_X, y: 220 },
+    { x: ARENA_MAX_X, y: 220 },
+  ];
+  for (const r of [minTankDistPx + 12, minTankDistPx + 48, minTankDistPx + 96]) {
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2;
+      candidates.push(
+        clampArenaPos({
+          x: primaryTank.x + Math.cos(ang) * r,
+          y: primaryTank.y + Math.sin(ang) * r,
+        })
+      );
+    }
+  }
+
+  let bestValid: { x: number; y: number } | null = null;
+  let bestValidPrefDist = Infinity;
+  let farthestFallback = preferred;
+  let farthestDist = minDistToTanks(preferred);
+
+  for (const cand of candidates) {
+    const td = minDistToTanks(cand);
+    if (td > farthestDist) {
+      farthestDist = td;
+      farthestFallback = cand;
+    }
+    if (td >= minTankDistPx) {
+      const pd = Math.hypot(cand.x - preferred.x, cand.y - preferred.y);
+      if (pd < bestValidPrefDist) {
+        bestValidPrefDist = pd;
+        bestValid = cand;
+      }
+    }
+  }
+
+  return bestValid ?? farthestFallback;
+}
 
 export type MorchokCrystal = {
   x: number;
@@ -162,11 +251,8 @@ export const MorchokEncounter: BossEncounterModule = {
           if (ai.morchokPhase === 'black_blood') return;
           const living = livingFriendlies(engine);
           if (living.length === 0) return;
-          // 落在偏远程位置
-          const ranged =
-            living.find(u => u.role === 'HEALER' || u.role === 'DPS') || living[living.length - 1];
-          const cx = (ranged.position?.x ?? 300) + 40;
-          const cy = (ranged.position?.y ?? 220) - 20;
+          // 落在偏远程位置，且距离坦克严格 ≥ 30 码（240px）
+          const { x: cx, y: cy } = pickMorchokCrystalPosition(living);
           const linkCount = living.length >= 15 ? 7 : Math.min(3, living.length);
           const sorted = [...living].sort((a, b) => {
             const ha = isHumanTargetUnit(a) ? 0 : 1;
