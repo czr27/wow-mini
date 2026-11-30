@@ -258,6 +258,7 @@ interface Props {
   corpseRunRemainingMs?: number;
   groundTargetState?: GroundTargetState | null;
   onConfirmGroundTarget?: (slotIdx: number, spellId: string, x: number, y: number) => void;
+  isGmMode?: boolean;
   onCancelGroundTarget?: () => void;
   /** When true, remote humans/AI/boss lerp to unit.position from host snapshot */
   syncRemotePositions?: boolean;
@@ -1129,6 +1130,9 @@ export interface CombatCanvasDebugTelemetry {
   floatingTextsCount: number;
   distant2FpsCount: number;
   viewZoom: number;
+  viewZoomRaw: number;
+  viewZoomMin: number;
+  viewZoomMax: number;
   viewMode: string;
   runPhase: string;
   mazeMobNames: string[];
@@ -1173,6 +1177,9 @@ const combatCanvasDebugTelemetry: CombatCanvasDebugTelemetry = {
   floatingTextsCount: 0,
   distant2FpsCount: 0,
   viewZoom: 1,
+  viewZoomRaw: 0.9,
+  viewZoomMin: 0.54,
+  viewZoomMax: 1.26,
   viewMode: 'TOPDOWN',
   runPhase: 'LOBBY',
   mazeMobNames: [],
@@ -3528,6 +3535,24 @@ export const MAZE_ZOOM_BOUNDS: CameraZoomBounds = {
   step: 0.025,
 };
 
+/** GM 模式下统一开放视角范围 [0.3, 4]（迷宫与 Boss 房通用） */
+export const GM_CAMERA_ZOOM_MIN = 0.3;
+export const GM_CAMERA_ZOOM_MAX = 4;
+
+export function resolveActiveZoomBounds(
+  isMaze: boolean,
+  isGmMode: boolean
+): CameraZoomBounds {
+  const base = isMaze ? MAZE_ZOOM_BOUNDS : BOSS_ZOOM_BOUNDS;
+  if (!isGmMode) return base;
+  return {
+    defaultZoom: base.defaultZoom,
+    minZoom: GM_CAMERA_ZOOM_MIN,
+    maxZoom: GM_CAMERA_ZOOM_MAX,
+    step: isMaze ? 0.05 : 0.08,
+  };
+}
+
 /** 迷宫视角基准倍率（放大迷宫走廊空间，同时按比例补偿小怪/玩家尺寸使屏幕视觉大小不变） */
 const MAZE_BASELINE_ZOOM = 0.8;
 const MAZE_ISO_BASE_ZOOM_5MAN = 2.25;
@@ -3656,8 +3681,11 @@ export const CombatCanvas: React.FC<Props> = ({
   autoNavActive = true,
   onAutoNavChange,
   combatDisplayPrefs = null,
+  isGmMode = false,
   enemyUnits,
 }) => {
+  const isGmModeRef = useRef(isGmMode);
+  isGmModeRef.current = isGmMode;
   const displayPrefs = resolveCombatDisplayPrefs(combatDisplayPrefs);
   const displayPrefsRef = useRef(displayPrefs);
   displayPrefsRef.current = displayPrefs;
@@ -3690,15 +3718,18 @@ export const CombatCanvas: React.FC<Props> = ({
   const mazePitchDegRef = useRef(initialMazeCam.pitchDeg);
 
   const saveActiveCamera = () => {
+    const gm = isGmModeRef.current;
     if (runPhaseRef.current === 'TRAVEL_RECOVERY') {
-      persistCameraState(MAZE_CAMERA_STORAGE_KEY, MAZE_ZOOM_BOUNDS, {
+      const bounds = resolveActiveZoomBounds(true, gm);
+      persistCameraState(MAZE_CAMERA_STORAGE_KEY, bounds, {
         zoom: mazeZoomRef.current,
-        zoomRatio: zoomToRatio(mazeZoomRef.current, MAZE_ZOOM_BOUNDS),
+        zoomRatio: zoomToRatio(mazeZoomRef.current, bounds),
         yawRad: mazeYawRadRef.current,
         pitchDeg: mazePitchDegRef.current,
       });
     } else {
-      persistCameraState(BOSS_CAMERA_STORAGE_KEY, BOSS_ZOOM_BOUNDS, {
+      const bounds = resolveActiveZoomBounds(false, gm);
+      persistCameraState(BOSS_CAMERA_STORAGE_KEY, bounds, {
         zoom: bossZoomRef.current,
         zoomRatio: bossZoomRatioRef.current,
         yawRad: bossYawRadRef.current,
@@ -3797,7 +3828,11 @@ export const CombatCanvas: React.FC<Props> = ({
     let screenX = width / 2;
     let screenY = height / 2;
     if (!isMaze) {
-      bossZoomRef.current = ratioToZoom(bossZoomRatioRef.current, BOSS_ZOOM_BOUNDS);
+      const activeBossBounds = resolveActiveZoomBounds(false, isGmModeRef.current);
+      bossZoomRef.current = Math.min(
+        activeBossBounds.maxZoom,
+        Math.max(activeBossBounds.minZoom, bossZoomRef.current)
+      );
     }
     const is20ManCam = dungeonTierRef.current === '20man';
     let zoom = isMaze ? mazeZoomRef.current : bossZoomRef.current;
@@ -5006,7 +5041,7 @@ export const CombatCanvas: React.FC<Props> = ({
       const dir = e.deltaY < 0 ? 1 : e.deltaY > 0 ? -1 : 0;
       if (!dir) return;
       const isMaze = runPhaseRef.current === 'TRAVEL_RECOVERY';
-      const bounds = isMaze ? MAZE_ZOOM_BOUNDS : BOSS_ZOOM_BOUNDS;
+      const bounds = resolveActiveZoomBounds(isMaze, isGmModeRef.current);
       const curZoom = isMaze ? mazeZoomRef.current : bossZoomRef.current;
       const z = Math.min(
         bounds.maxZoom,
@@ -5016,7 +5051,7 @@ export const CombatCanvas: React.FC<Props> = ({
         mazeZoomRef.current = z;
       } else {
         bossZoomRef.current = z;
-        bossZoomRatioRef.current = zoomToRatio(z, BOSS_ZOOM_BOUNDS);
+        bossZoomRatioRef.current = zoomToRatio(z, bounds);
       }
       saveActiveCamera();
     };
@@ -7032,9 +7067,13 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         );
         combatCanvasDebugTelemetry.runPhase = runPhase;
         combatCanvasDebugTelemetry.viewMode = viewCam.mode;
+        const mazeBounds = resolveActiveZoomBounds(true, isGmModeRef.current);
         combatCanvasDebugTelemetry.viewZoom = Number(
           (viewCam.zoom && viewCam.zoom > 0 ? viewCam.zoom : 1).toFixed(2)
         );
+        combatCanvasDebugTelemetry.viewZoomRaw = Number(mazeZoomRef.current.toFixed(2));
+        combatCanvasDebugTelemetry.viewZoomMin = Number(mazeBounds.minZoom.toFixed(2));
+        combatCanvasDebugTelemetry.viewZoomMax = Number(mazeBounds.maxZoom.toFixed(2));
         const activeMazeMobs =
           currentEncounterPack > 0
             ? (trashMobsRef.current || []).filter(
@@ -9672,9 +9711,13 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         combatCanvasDebugTelemetry.floatingTextsCount = floatingTexts?.length ?? 0;
         combatCanvasDebugTelemetry.distant2FpsCount =
           runPhase === 'BOSS_COMBAT' && units.length > 16 ? Math.min(15, units.length - 1) : 0;
+        const bossBounds = resolveActiveZoomBounds(false, isGmModeRef.current);
         combatCanvasDebugTelemetry.viewZoom = Number(
           (viewCam.zoom && viewCam.zoom > 0 ? viewCam.zoom : 1).toFixed(2)
         );
+        combatCanvasDebugTelemetry.viewZoomRaw = Number(bossZoomRef.current.toFixed(2));
+        combatCanvasDebugTelemetry.viewZoomMin = Number(bossBounds.minZoom.toFixed(2));
+        combatCanvasDebugTelemetry.viewZoomMax = Number(bossBounds.maxZoom.toFixed(2));
         combatCanvasDebugTelemetry.viewMode = viewCam.mode;
         combatCanvasDebugTelemetry.runPhase = runPhase;
         combatCanvasDebugTelemetry.mazeMobNames =

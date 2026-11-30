@@ -675,6 +675,12 @@ export const GmPanel: React.FC<Props> = ({
                     <span>缩放: {canvasTelemetry.viewZoom}x</span>
                     <span>阶段: {canvasTelemetry.runPhase}</span>
                   </div>
+                  <div className="text-[9px] text-indigo-200/90 flex items-center justify-between">
+                    <span>
+                      视角范围: [{canvasTelemetry.viewZoomMin}, {canvasTelemetry.viewZoomMax}]
+                    </span>
+                    <span>倍率: {canvasTelemetry.viewZoomRaw}x</span>
+                  </div>
                   <div className="text-[9px] text-amber-300/95 border-t border-white/10 pt-1 break-words">
                     <span>
                       水晶黄圈次数: {canvasTelemetry.crystalHalfRingDrawCount ?? 0} (

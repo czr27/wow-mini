@@ -393,6 +393,7 @@ export function CombatHudScreen(props: CombatHudScreenProps) {
           isNetworkGuest={isNetworkGuest}
           onNetworkMoveReport={onNetworkMoveReport}
           combatDisplayPrefs={currentChar?.uiLayout?.combatDisplay ?? null}
+          isGmMode={Boolean(currentChar?.isGm)}
         />
       </div>
 
