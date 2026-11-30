@@ -55,8 +55,8 @@ export type ProjectileFlightStyle = 'arc' | 'straight';
 
 /**
  * 投掷物飞行速度配置（可调）：
- * - 抛物线投掷物（法术/火球/暗影箭/投掷光圈等）：5 码/秒
- * - 箭/弩/炮/枪等直线弹道：8 码/秒
+ * - 抛物线投掷物（法术/火球/暗影箭/投掷光圈等）：3 码/秒（原 5 × 0.6）
+ * - 箭/弩/炮/枪等直线弹道：4.8 码/秒（原 8 × 0.6）
  * （1 码 = 8 世界像素，与引擎 yardsToPx 对齐）
  */
 export interface ProjectileSpeedConfig {
@@ -68,11 +68,11 @@ export interface ProjectileSpeedConfig {
 }
 
 export const DEFAULT_PROJECTILE_SPEED_CONFIG: ProjectileSpeedConfig = {
-  arcYardsPerSec: 5,
-  straightYardsPerSec: 8,
+  arcYardsPerSec: 3,
+  straightYardsPerSec: 4.8,
   pxPerYard: 8,
   minDurationMs: 120,
-  maxDurationMs: 8000,
+  maxDurationMs: 14000,
 };
 
 let activeProjectileSpeedConfig: ProjectileSpeedConfig = {

@@ -103,13 +103,13 @@ describe('canvasViewMath', () => {
     }
   });
 
-  it('pitch drag: mouse down → 80°, mouse up → 10°, clamped', () => {
-    assert.equal(clampIsoPitchDeg(5), ISO_PITCH_DEG_MIN);
+  it('pitch drag: mouse down → 90°, mouse up → 3°, clamped', () => {
+    assert.equal(clampIsoPitchDeg(1), ISO_PITCH_DEG_MIN);
     assert.equal(clampIsoPitchDeg(100), ISO_PITCH_DEG_MAX);
-    assert.ok(Math.abs(pitchDegToSin(80) - 1) < 1e-9);
-    assert.ok(Math.abs(pitchDegToSin(10) - 0.4) < 1e-9);
+    assert.ok(Math.abs(pitchDegToSin(90) - 1) < 1e-9);
+    assert.ok(Math.abs(pitchDegToSin(3) - 0.4) < 1e-9);
     const span = ISO_PITCH_DEG_MAX - ISO_PITCH_DEG_MIN;
-    assert.ok(Math.abs(pitchDegToSin(60) - (0.4 + ((60 - 10) / span) * 0.6)) < 1e-9);
+    assert.ok(Math.abs(pitchDegToSin(60) - (0.4 + ((60 - 3) / span) * 0.6)) < 1e-9);
     assert.equal(pitchDegFromOrbitDrag(60, 10_000), ISO_PITCH_DEG_MAX);
     assert.equal(pitchDegFromOrbitDrag(60, -10_000), ISO_PITCH_DEG_MIN);
   });

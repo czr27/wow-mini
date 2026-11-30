@@ -92,6 +92,7 @@ export function trashSpawnsToMobs(
   y: number;
   maxHp: number;
   isEncounter: boolean;
+  facingRad: number;
 }> {
   const nonEncounterIndices = new Set<number>();
   let nonEncSeen = 0;
@@ -150,6 +151,7 @@ export function trashSpawnsToMobs(
       y: baseY + spreadY,
       maxHp: s.maxHp,
       isEncounter: s.isEncounter !== false,
+      facingRad: typeof s.facingRad === 'number' && Number.isFinite(s.facingRad) ? s.facingRad : Math.random() * Math.PI * 2,
     };
   });
 }

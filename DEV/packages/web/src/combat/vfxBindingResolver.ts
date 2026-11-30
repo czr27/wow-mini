@@ -688,7 +688,9 @@ export function resolveCombatVfxDepth(opts: {
 
 /**
  * Resolve dynamic visual scale ratio for a combat unit (player / add / boss)
- * relative to a baseline 5-man player (scale = 0.384).
+ * relative to the player character scale:
+ * - Player & Add: 2x player scale
+ * - Boss: 4x player scale
  */
 export function resolveVfxEntityScaleFactor(opts: {
   unit?: Unit | null;
@@ -698,20 +700,16 @@ export function resolveVfxEntityScaleFactor(opts: {
   monsterScale: number;
   monsterBodyScale?: number;
 }): number {
-  const { unit, actorId = '', playerScale, bossScale, monsterScale, monsterBodyScale = 1 } = opts;
+  const { unit, actorId = '', playerScale } = opts;
   const isBoss =
     actorId === 'boss' ||
     actorId.startsWith('boss') ||
     unit?.unitKind === 'BOSS' ||
     unit?.classId === 'BOSS';
   if (isBoss) {
-    return (bossScale / 0.627) * 0.85;
+    return playerScale * 4;
   }
-  const isAdd = unit?.unitKind === 'ADD' || unit?.classId === 'NPC' || unit?.role === 'ENEMY';
-  if (isAdd) {
-    return ((monsterScale * monsterBodyScale) / 0.6) * 0.48;
-  }
-  return playerScale;
+  return playerScale * 2;
 }
 
 export const HEAVY_HIT_DURATION_MS = 500;

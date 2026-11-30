@@ -14,11 +14,11 @@
 
 /**
  * Pitch = look-down angle from horizontal (degrees).
- * RMB vertical: mouse down → 80° (steep top-down); mouse up → 10° (low oblique).
- * Squash linear: 10°→0.40, 80°→1.0.
+ * RMB vertical: mouse down → 90° (steep top-down); mouse up → 3° (low oblique).
+ * Squash linear: 3°→0.40, 90°→1.0.
  */
-export const ISO_PITCH_DEG_MIN = 10;
-export const ISO_PITCH_DEG_MAX = 80;
+export const ISO_PITCH_DEG_MIN = 3;
+export const ISO_PITCH_DEG_MAX = 90;
 export const ISO_PITCH_DEG_DEFAULT = 60;
 /** Ground view-depth scale at 20° / 90°. */
 export const ISO_PITCH_SQUASH_AT_MIN = 0.4;

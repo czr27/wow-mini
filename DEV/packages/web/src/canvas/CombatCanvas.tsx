@@ -104,6 +104,7 @@ import {
   resolveVfxScreenEndpoints,
   type ResolvedCombatPixelVfxKind,
 } from '../combat/vfxBindingResolver.js';
+import { resolveGraphicsQualitySpec } from '../config/graphicsQualityConfig.js';
 import {
   type AoeRingState,
   syncPersistentRingsFromGround,
@@ -1753,6 +1754,7 @@ function drawClassCharacter(
       isMoving: isUnitMoving,
       isCasting,
     });
+    const qSpec = resolveGraphicsQualitySpec();
     renderWowClassPixel64(ctx, 0, 0, {
       classId: u.classId,
       rad: facingRad,
@@ -1768,6 +1770,45 @@ function drawClassCharacter(
       },
       scale: (isPlayer ? 1.05 : 0.96) * pixelScale,
     });
+    // 画质增强层：人物轮廓高光、肩甲/头盔微光与武器光泽细节（性能拉满时跳过）
+    if (qSpec.characterDetailLevel >= 1) {
+      const detailScale = (isPlayer ? 1.05 : 0.96) * pixelScale;
+      const accent = CLASS_COLORS[u.classId] || '#e2e8f0';
+      ctx.save();
+      // 柔和的脚底接触环境光遮蔽
+      const aoGrad = ctx.createRadialGradient(0, 2 * detailScale, 1, 0, 2 * detailScale, 18 * detailScale);
+      aoGrad.addColorStop(0, 'rgba(0,0,0,0.28)');
+      aoGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = aoGrad;
+      ctx.beginPath();
+      ctx.ellipse(0, 2 * detailScale, 18 * detailScale, 6.5 * detailScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 头盔/肩甲边缘轮廓微光
+      ctx.globalAlpha = qSpec.characterDetailLevel >= 2 ? 0.36 : 0.22;
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = Math.max(0.9, 1.3 * detailScale);
+      ctx.beginPath();
+      ctx.arc(0, -34 * detailScale, 11 * detailScale, Math.PI * 1.12, Math.PI * 1.88);
+      ctx.stroke();
+
+      if (qSpec.characterDetailLevel >= 2) {
+        // 高画质专属：胸甲/武器微弱光泽与高光点
+        ctx.globalAlpha = 0.42;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(-3 * detailScale, -39 * detailScale, 2.4 * detailScale, 1.1 * detailScale, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.24;
+        ctx.strokeStyle = '#fef9c3';
+        ctx.lineWidth = Math.max(0.8, 1.1 * detailScale);
+        ctx.beginPath();
+        ctx.moveTo(10 * detailScale, -26 * detailScale);
+        ctx.lineTo(15 * detailScale, -16 * detailScale);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   } else {
     drawClassEightDirBody(ctx, u, sway, facingRad, {
       fxIntensity: isPlayer || isSelected ? 1 : 0.25,
@@ -2859,7 +2900,7 @@ function drawTrashMob(
   mob: TrashMob,
   tickCount: number,
   is20Man: boolean,
-  opts?: { scale?: number; showName?: boolean; isSelected?: boolean; characterScale?: number }
+  opts?: { scale?: number; showName?: boolean; isSelected?: boolean; characterScale?: number; facingRad?: number }
 ) {
   const scale = opts?.characterScale ?? opts?.scale ?? getSceneMonsterScale('maze');
   const showName = opts?.showName ?? true;
@@ -2916,10 +2957,22 @@ function drawTrashMob(
     (mob.mobModel as string) === 'LAVA_DRAKE'
   ) {
     ctx.restore();
+    const mobFallbackRad = (() => {
+      let h = 2166136261;
+      const key = String(mob.id || mob.name || 'mob');
+      for (let i = 0; i < key.length; i++) {
+        h ^= key.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return (((h >>> 0) % 3600) / 3600) * Math.PI * 2;
+    })();
     const mobRad =
-      typeof (mob as { facingRad?: number }).facingRad === 'number'
-        ? (mob as { facingRad?: number }).facingRad!
-        : Math.PI / 2;
+      typeof opts?.facingRad === 'number' && Number.isFinite(opts.facingRad)
+        ? opts.facingRad
+        : typeof (mob as { facingRad?: number }).facingRad === 'number' &&
+            Number.isFinite((mob as { facingRad?: number }).facingRad)
+          ? (mob as { facingRad?: number }).facingRad!
+          : mobFallbackRad;
     const mobPixelScale = (opts?.characterScale ?? opts?.scale ?? getSceneMonsterScale('maze')) * resolveMonsterBodyScale(String(mob.mobModel || ''), mob.name);
     const mobSpriteOffsetY = -28 * mobPixelScale;
     if (mob.mobModel === 'WORGEN_PATROL' || mob.mobModel === 'DARK_WOLF') {
@@ -4269,7 +4322,9 @@ export const CombatCanvas: React.FC<Props> = ({
           } else {
             unitCastUntilRef.current.set(actorId, actionNowMs + 380);
           }
-          const actionTarget: { targetId?: string; x?: number; y?: number } = {};
+          const actionTarget: { targetId?: string; x?: number; y?: number; atMs?: number } = {
+            atMs: actionNowMs,
+          };
           if (typeof act.targetId === 'string' && act.targetId && act.targetId !== actorId) {
             actionTarget.targetId = act.targetId;
           }
@@ -4281,6 +4336,38 @@ export const CombatCanvas: React.FC<Props> = ({
             lastActionTargetByActorRef.current[actorId] = actionTarget;
             if (!isSelf) {
               playerLastOtherActionTargetRef.current = { ...actionTarget };
+            } else if (selfUnit) {
+              // 玩家释放攻击或技能后，立刻将朝向转向技能目标单位或施法地点
+              const selfPos = playerPosRef.current ?? selfUnit.position;
+              const explicitTarget =
+                actionTarget.targetId
+                  ? (liveUnits.find((u) => u.id === actionTarget.targetId) ??
+                    (activeBossUnit && activeBossUnit.id === actionTarget.targetId ? activeBossUnit : undefined) ??
+                    (enemyUnitsRef.current || []).find((e) => e.id === actionTarget.targetId))
+                  : undefined;
+              const aimX =
+                explicitTarget?.position?.x ??
+                (actionTarget.targetId === 'boss' || actionTarget.targetId?.startsWith('boss')
+                  ? bossPos?.x
+                  : undefined) ??
+                actionTarget.x;
+              const aimY =
+                explicitTarget?.position?.y ??
+                (actionTarget.targetId === 'boss' || actionTarget.targetId?.startsWith('boss')
+                  ? bossPos?.y
+                  : undefined) ??
+                actionTarget.y;
+              if (
+                selfPos &&
+                typeof aimX === 'number' &&
+                typeof aimY === 'number' &&
+                Math.hypot(aimX - selfPos.x, aimY - selfPos.y) > 0.5
+              ) {
+                (selfUnit as { facingRad?: number }).facingRad = Math.atan2(
+                  aimY - selfPos.y,
+                  aimX - selfPos.x
+                );
+              }
             }
           }
         }
@@ -4506,7 +4593,7 @@ export const CombatCanvas: React.FC<Props> = ({
           action: act,
           actorUnit,
           targetUnit,
-          playerScale: playerFinalScaleRef.current,
+          playerScale: playerFinalScaleRef.current * 2,
           bossScale: dynamicBossOrAddScale,
           targetScale: dynamicTargetScale,
         });
@@ -4772,13 +4859,17 @@ export const CombatCanvas: React.FC<Props> = ({
         if (elapsed < 0) return false; // 延迟接力帧尚未到触发时间
         return hv.kind !== 'boss_ground';
       });
-      const maxActive = is20ManMode ? 18 : 14;
+      const qualitySpec = resolveGraphicsQualitySpec();
+      const maxActive = is20ManMode ? (qualitySpec.quality >= 50 ? 28 : 18) : qualitySpec.quality >= 50 ? 22 : 14;
       const vfxToDraw =
         activeNonGround.length > maxActive
           ? activeNonGround.slice(activeNonGround.length - maxActive)
           : activeNonGround;
       const zoomMul = viewCam.zoom && viewCam.zoom > 0 ? viewCam.zoom : 1;
-      const bucketedTimeMs = Math.floor(nowMs / 100) * 100;
+      const bucketedTimeMs =
+        qualitySpec.quality >= 80
+          ? nowMs
+          : Math.floor(nowMs / qualitySpec.vfxTimeStepMs) * qualitySpec.vfxTimeStepMs;
       const charRefScale = depthOpts?.charScale ?? getSceneCharacterScale('battle', is20ManMode);
       const battleBossScale = getSceneBossScale('battle');
       const battleMonsterScale = getSceneMonsterScale('battle');
@@ -4884,6 +4975,8 @@ export const CombatCanvas: React.FC<Props> = ({
             hv.kind === 'melee_spear_aoe') &&
           typeof hv.groundRadiusPx === 'number' &&
           hv.groundRadiusPx > 0;
+        const entityTierBaseScale =
+          actorTierForGm === 'boss' ? charRefScale * 4 : charRefScale * 2;
         const baseEffScale =
           hv.kind === 'ranged_aoe' && isRadiusSizedAoe
             ? resolveAoeParticlePixelScale(charRefScale, zoomMul)
@@ -4892,9 +4985,60 @@ export const CombatCanvas: React.FC<Props> = ({
               : isTargetWidthVfx && toAnchor
                 ? Math.max(0.25, toAnchor.bodyWidthPx / 44)
                 : isDynamicLink
-                  ? Math.round(Math.min(2.2, Math.max(0.55, hv.scale * 0.72 * zoomMul)) * 20) / 20
-                  : Math.round(Math.min(2.6, Math.max(0.25, hv.scale * 0.65 * zoomMul)) * 20) / 20;
+                  ? Math.round(Math.min(12, Math.max(0.55, Math.max(hv.scale, entityTierBaseScale) * 0.72 * zoomMul)) * 20) / 20
+                  : Math.round(Math.min(12, Math.max(0.35, Math.max(hv.scale, entityTierBaseScale) * 0.65 * zoomMul)) * 20) / 20;
         const effScale = baseEffScale * vfxScaleMult * gmScaleMult;
+        // 高画质模式：绘制精细连续的投掷物/弹道飞行轨迹丝带与微粒，消除粗糙跳跃感
+        if (qualitySpec.trajectoryGlowPass && hv.kind === 'ranged_single') {
+          const fastT = Math.min(1, ((progBucket % 1) + 1) % 1 * 2);
+          const headT = Math.min(1, fastT / 0.72);
+          if (headT > 0.02 && headT < 0.995) {
+            const trailColors: Record<string, [string, string]> = {
+              fire: ['#fb923c', '#fef08a'],
+              frost: ['#38bdf8', '#e0f2fe'],
+              nature: ['#4ade80', '#dcfce7'],
+              holy: ['#facc15', '#fef9c3'],
+              shadow: ['#a855f7', '#f3e8ff'],
+              physical: ['#cbd5e1', '#f8fafc'],
+            };
+            const [outerCol, coreCol] = trailColors[hv.theme] ?? trailColors.physical;
+            const segs = qualitySpec.trajectoryFineSegments;
+            const tailStart = Math.max(0, headT - (0.34 + qualitySpec.normalized * 0.28));
+            const dx = endpoints.to.x - endpoints.from.x;
+            const dy = endpoints.to.y - endpoints.from.y;
+            const arcLift = Math.min(34 * zoomMul, Math.hypot(dx, dy) * 0.14);
+            const ptAt = (u: number) => ({
+              x: endpoints.from.x + dx * u,
+              y: endpoints.from.y + dy * u - Math.sin(u * Math.PI) * arcLift,
+            });
+            ctx.save();
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            for (let s = 0; s < segs; s++) {
+              const u0 = tailStart + ((headT - tailStart) * s) / segs;
+              const u1 = tailStart + ((headT - tailStart) * (s + 1)) / segs;
+              const p0 = ptAt(u0);
+              const p1 = ptAt(u1);
+              const frac = (s + 1) / segs;
+              ctx.globalAlpha = frac * (0.28 + qualitySpec.normalized * 0.34);
+              ctx.strokeStyle = outerCol;
+              ctx.lineWidth = Math.max(1.0, (0.8 + frac * 2.4) * Math.min(2.2, zoomMul * 0.75));
+              ctx.beginPath();
+              ctx.moveTo(p0.x, p0.y);
+              ctx.lineTo(p1.x, p1.y);
+              ctx.stroke();
+
+              ctx.globalAlpha = frac * (0.55 + qualitySpec.normalized * 0.4);
+              ctx.strokeStyle = coreCol;
+              ctx.lineWidth = Math.max(0.6, (0.45 + frac * 1.15) * Math.min(2.0, zoomMul * 0.65));
+              ctx.beginPath();
+              ctx.moveTo(p0.x, p0.y);
+              ctx.lineTo(p1.x, p1.y);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+        }
         renderPixelVfx(ctx, {
           kind: hv.kind,
           theme: hv.theme,
@@ -4916,9 +5060,14 @@ export const CombatCanvas: React.FC<Props> = ({
           const rawProg = elapsed / Math.max(1, hv.durationMs);
           const progress = hv.loop ? rawProg % 1 : Math.min(1, rawProg);
           const isDynamicLink = hv.kind === 'chain_bounce' || hv.kind === 'link_tether';
-          const progBucket = isDynamicLink
-            ? Math.round(progress * 16) / 16
-            : Math.round(progress * 8) / 8;
+          const progBucket =
+            qualitySpec.quality >= 80
+              ? progress
+              : isDynamicLink
+                ? Math.round(progress * Math.max(16, qualitySpec.vfxProgressBuckets)) /
+                  Math.max(16, qualitySpec.vfxProgressBuckets)
+                : Math.round(progress * qualitySpec.vfxProgressBuckets) /
+                  qualitySpec.vfxProgressBuckets;
           const liveFrom =
             isDynamicLink || hv.kind === 'ranged_single'
               ? resolveLiveWorldPos(hv.fromUnitId, hv.fromX, hv.fromY)
@@ -4963,9 +5112,14 @@ export const CombatCanvas: React.FC<Props> = ({
         const rawProg = elapsed / Math.max(1, hv.durationMs);
         const progress = hv.loop ? rawProg % 1 : Math.min(1, rawProg);
         const isDynamicLink = hv.kind === 'chain_bounce' || hv.kind === 'link_tether';
-        const progBucket = isDynamicLink
-          ? Math.round(progress * 16) / 16
-          : Math.round(progress * 8) / 8;
+        const progBucket =
+          qualitySpec.quality >= 80
+            ? progress
+            : isDynamicLink
+              ? Math.round(progress * Math.max(16, qualitySpec.vfxProgressBuckets)) /
+                Math.max(16, qualitySpec.vfxProgressBuckets)
+              : Math.round(progress * qualitySpec.vfxProgressBuckets) /
+                qualitySpec.vfxProgressBuckets;
         const liveFrom =
           isDynamicLink || hv.kind === 'ranged_single'
             ? resolveLiveWorldPos(hv.fromUnitId, hv.fromX, hv.fromY)
@@ -6974,10 +7128,18 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
                 const oy = mob.y;
                 mob.x = sp.x;
                 mob.y = sp.y;
+                const rawMobFacing =
+                  typeof (mob as { facingRad?: number }).facingRad === 'number'
+                    ? (mob as { facingRad?: number }).facingRad!
+                    : undefined;
                 drawTrashMob(ctx, mob, tickCount, is20Man, {
                   scale: getSceneMonsterScale('maze') * mazeEntityScaleFactor,
                   showName: false,
                   isSelected: mob.id === selectedUnitId,
+                  facingRad:
+                    rawMobFacing !== undefined
+                      ? viewRelativeFacingRad(rawMobFacing, viewCam)
+                      : undefined,
                 });
                 mob.x = ox;
                 mob.y = oy;
@@ -7007,8 +7169,19 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         const maxTwentyYardsWorld = is20Man ? 28 : 26;
         const maxLateralWorld = Math.max(2.2, (mazeLayout.cellSize || 16) * 0.26);
 
+        const mazeCharScale = getSceneCharacterScale('maze', is20Man) * mazeEntityScaleFactor;
+        const mazeRenderUnits: Array<{
+          u: Unit;
+          rank: number;
+          isPlayer: boolean;
+          curPos: { x: number; y: number };
+          unitSp: { x: number; y: number };
+          mazeMoving: boolean;
+          facingRad: number;
+        }> = [];
+
         sortedParty.forEach((u, rank) => {
-          const isPlayer = u.isPlayer;
+          const isPlayer = !!u.isPlayer;
           const isTank = u.role === 'TANK';
           const isMelee =
             u.role === 'DPS' &&
@@ -7102,34 +7275,94 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
 
           const mazeMoving = dist > 0.5 || currentEncounterPack === 0;
           (u as { isMoving?: boolean }).isMoving = mazeMoving;
+          const actTarget = lastActionTargetByActorRef.current[u.id];
+          let lookTarget: { x: number; y: number } | null = null;
+          if (actTarget) {
+            if (actTarget.targetId) {
+              const mobHit = trashMobsRef.current.find((m) => m.id === actTarget.targetId);
+              if (mobHit) lookTarget = { x: mobHit.x, y: mobHit.y };
+              else {
+                const allyHit = units.find((a) => a.id === actTarget.targetId);
+                if (allyHit?.position) lookTarget = { x: allyHit.position.x, y: allyHit.position.y };
+              }
+            }
+            if (!lookTarget && typeof actTarget.x === 'number' && typeof actTarget.y === 'number') {
+              lookTarget = { x: actTarget.x, y: actTarget.y };
+            }
+          }
+          const worldFacing = resolveUnitFacingRad({
+            position: curPos,
+            isMoving: mazeMoving && !lookTarget,
+            moveDx: dist > 0.5 ? dx : tx,
+            moveDy: dist > 0.5 ? dy : ty,
+            targetPos: lookTarget,
+            fallbackFacingRad: (u as { facingRad?: number }).facingRad,
+          });
+          (u as { facingRad?: number }).facingRad = worldFacing;
           const unitSp = worldToView(curPos.x, curPos.y, viewCam);
+          mazeRenderUnits.push({
+            u,
+            rank,
+            isPlayer,
+            curPos: { x: curPos.x, y: curPos.y },
+            unitSp,
+            mazeMoving,
+            facingRad: worldFacing,
+          });
+        });
+
+        // 20 人本迷宫复用 Boss 房自动隐藏/重叠降不透明度策略（坦克、自己、焦点、目标排除，最少完整显示 5 人）
+        const mazeOverlapDimmedIds = is20Man
+          ? resolveBossRoomOverlapDimmedIds(
+              mazeRenderUnits
+                .filter((item) => isLivingFriendlyForOverlap(item.u))
+                .map((item) => ({
+                  id: item.u.id,
+                  sx: item.unitSp.x,
+                  sy: item.unitSp.y,
+                  depth: item.unitSp.y,
+                  isPlayer: item.isPlayer,
+                  role: item.u.role,
+                })),
+              {
+                is20Man: true,
+                localPlayerId,
+                selectedUnitId,
+                focusTargetId,
+                topThreatTargetIds: new Set<string>(),
+                overlapW: Math.max(14, 36 * mazeCharScale),
+                overlapH: Math.max(18, 50 * mazeCharScale),
+                minFullOpacityCount: 5,
+              }
+            )
+          : new Set<string>();
+
+        mazeRenderUnits.forEach(({ u, rank, isPlayer, curPos, unitSp, mazeMoving, facingRad }) => {
           mazeDepthItems.push({
             depth: unitSp.y,
             paint: () => {
               withUprightAt(ctx, viewCam, curPos, (sp) => {
+                const shouldDim = mazeOverlapDimmedIds.has(u.id);
+                if (shouldDim) {
+                  ctx.save();
+                  ctx.globalAlpha *= 0.8;
+                }
                 const poseNowMs = Date.now();
                 drawClassCharacter(ctx, u, sp, !!isPlayer, u.id === selectedUnitId, tickCount, rank, {
-                  scale: getSceneCharacterScale('maze', is20Man) * mazeEntityScaleFactor,
+                  scale: mazeCharScale,
                   showName: false,
                   pixelScale: 0.92,
+                  facingRad: viewRelativeFacingRad(facingRad, viewCam),
                   isMoving: mazeMoving,
                   isHit: (unitHitUntilRef.current.get(u.id) ?? 0) > poseNowMs,
                   isCasting: (unitCastUntilRef.current.get(u.id) ?? 0) > poseNowMs,
                 });
+                if (shouldDim) {
+                  ctx.restore();
+                }
               });
 
-              // Subtle holy beam above corpse during system mass-resurrection (progress bar is shown in TravelRecovery HUD)
-              if ((!u.alive && !u.isAlive) && (revivingUnitId || reviveProgress > 0)) {
-                ctx.save();
-                ctx.strokeStyle = '#FBBF24';
-                ctx.lineWidth = 2.0;
-                ctx.setLineDash([4, 4]);
-                ctx.beginPath();
-                ctx.moveTo(curPos.x, curPos.y - 36);
-                ctx.lineTo(curPos.x, curPos.y);
-                ctx.stroke();
-                ctx.restore();
-              }
+              // 迷宫群活时地图不再绘制黄色竖条（群活读条已由 TravelRecovery HUD 统一展示）
             },
           });
         });
@@ -8842,6 +9075,8 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         if (u.isPlayer) {
           // 同步本地玩家选中目标供网络快照共享
           u.targetId = selectedUnitId ?? null;
+          // 优先朝向玩家刚释放的攻击/技能目标对象或落点
+          if (ownActPos) return ownActPos;
           const selPos = resolvePosByUnitId(selectedUnitId);
           if (selPos) return selPos;
           const otherActorTargetPos = resolveActionTargetPos(playerLastOtherActionTargetRef.current);
@@ -9136,9 +9371,10 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
             },
           });
         }
-        // 距离本地玩家最远的 15 名非玩家角色（AI / 其它玩家）：动画帧刷新降为 2fps（每 500ms 进一档），减轻远端精灵重绘与缓存压力
+        // 距离本地玩家最远的 15 名非玩家角色（AI / 其它玩家）：仅在性能优先模式下动画帧降为 2fps；高画质模式保持全帧流畅
+        const frameQualitySpec = resolveGraphicsQualitySpec();
         const distant2FpsIds = new Set<string>();
-        {
+        if (frameQualitySpec.allowDistant2FpsThrottle) {
           const pPos = playerPosRef.current;
           const nonPlayerCandidates: Array<{ id: string; distSq: number }> = [];
           for (let i = 0; i < units.length; i++) {

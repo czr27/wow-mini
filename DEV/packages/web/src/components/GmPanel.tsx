@@ -21,6 +21,11 @@ import {
 } from '../canvas/CombatCanvas.js';
 import { getAllTieredSpriteCacheStats } from '../canvas/pixelPaperDoll/pixelCore.js';
 import { getGeneralRingCacheStats } from '../canvas/pixelPaperDoll/pixelVfx.js';
+import {
+  getGraphicsQuality,
+  setGraphicsQuality,
+  subscribeGraphicsQuality,
+} from '../config/graphicsQualityConfig.js';
 
 interface Props {
   engine: CombatEngine;
@@ -98,6 +103,8 @@ export const GmPanel: React.FC<Props> = ({
   const [gmVfxScales, setGmVfxScales] = useState<GmVfxScaleOverrides>(() =>
     getGmVfxScaleOverrides()
   );
+  const [graphicsQuality, setGraphicsQualityState] = useState<number>(() => getGraphicsQuality());
+  useEffect(() => subscribeGraphicsQuality(setGraphicsQualityState), []);
   const [showVfxScaleControls, setShowVfxScaleControls] = useState(false);
   const [lastFeedback, setLastFeedback] = useState<string | null>(null);
   const dragOffsetRef = useRef({ x: 0, y: 0 });
@@ -596,6 +603,53 @@ export const GmPanel: React.FC<Props> = ({
               >
                 {showVfxScaleControls ? '🙈 收起特效比例 (0.1~100x)' : '✨ 特效比例调校 (0.1~100x)'}
               </button>
+              <div className="col-span-2 rounded bg-slate-900/80 border border-emerald-500/35 px-2 py-1.5 space-y-1">
+                <div className="flex items-center justify-between text-[9.5px]">
+                  <span className="text-emerald-300 font-bold">⚡ 性能 ↔ 🎨 画质</span>
+                  <span className="font-mono text-amber-200">
+                    {graphicsQuality === 0
+                      ? '性能拉满 (0)'
+                      : graphicsQuality >= 80
+                        ? `画质拉满 (${graphicsQuality})`
+                        : `画质 ${graphicsQuality}%`}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={graphicsQuality}
+                  onChange={(e) => {
+                    const next = setGraphicsQuality(Number(e.target.value));
+                    setGraphicsQualityState(next);
+                  }}
+                  className="w-full h-1.5 accent-emerald-400 cursor-pointer"
+                />
+                <div className="flex items-center justify-between gap-1 text-[9px]">
+                  <button
+                    type="button"
+                    onClick={() => setGraphicsQualityState(setGraphicsQuality(0))}
+                    className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/60 cursor-pointer"
+                  >
+                    性能拉满
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGraphicsQualityState(setGraphicsQuality(50))}
+                    className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/60 cursor-pointer"
+                  >
+                    均衡
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGraphicsQualityState(setGraphicsQuality(100))}
+                    className="px-1.5 py-0.5 rounded bg-emerald-800/80 hover:bg-emerald-700 text-emerald-100 border border-emerald-400/50 cursor-pointer"
+                  >
+                    画质拉满
+                  </button>
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => {

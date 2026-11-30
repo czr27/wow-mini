@@ -26,6 +26,8 @@ export interface BossRoomOverlapOptions {
   topThreatTargetIds: ReadonlySet<string>;
   overlapW: number;
   overlapH: number;
+  /** Minimum number of units guaranteed to stay at full opacity (default: 5). */
+  minFullOpacityCount?: number;
 }
 
 function isUnitLiving(u: { hp: number; isAlive?: boolean; alive?: boolean } | null | undefined): boolean {
@@ -109,6 +111,16 @@ export function resolveBossRoomOverlapDimmedIds(
       ) {
         dimmed.add(back.id);
         break;
+      }
+    }
+  }
+
+  const minFull = Math.max(0, opts.minFullOpacityCount ?? 5);
+  if (candidates.length > 0 && candidates.length - dimmed.size < minFull) {
+    // Keep the front-most (largest depth) units at full opacity until at least minFull are visible
+    for (let i = sorted.length - 1; i >= 0 && candidates.length - dimmed.size < minFull; i--) {
+      if (dimmed.has(sorted[i].id)) {
+        dimmed.delete(sorted[i].id);
       }
     }
   }

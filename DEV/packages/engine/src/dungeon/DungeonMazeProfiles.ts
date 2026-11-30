@@ -22,7 +22,7 @@ export const SHADOWFANG_MAZE_PROFILE: MazeDungeonProfile = {
       '嚎叫暗影猎手',
       '血牙斥候',
     ],
-    models: ['WORGEN_PATROL', 'DARK_WOLF', 'WORGEN_PATROL', 'DARK_WOLF'],
+    models: ['WORGEN_PATROL', 'DARK_WOLF'],
   },
 };
 
@@ -49,7 +49,7 @@ export const DRAGON_SOUL_MAZE_PROFILE: MazeDungeonProfile = {
       '裂隙暮光卫士',
       '黑角军团斥候',
     ],
-    models: ['TWILIGHT_DRAKONID', 'LAVA_DRAKE', 'TWILIGHT_DRAKONID', 'LAVA_DRAKE'],
+    models: ['TWILIGHT_DRAKONID', 'LAVA_DRAKE'],
   },
 };
 
@@ -69,7 +69,7 @@ export const DEADMINES_MAZE_PROFILE: MazeDungeonProfile = {
   },
   trash: {
     packNames: ['迪菲亚矿工', '地精技师', '机械监工', '海盗水手', '伐木场劳工'],
-    models: ['DEFIAS_MINER', 'GOBLIN_TECH', 'DEFIAS_MINER', 'GOBLIN_TECH'],
+    models: ['DEFIAS_MINER', 'GOBLIN_TECH'],
   },
 };
 
@@ -88,8 +88,15 @@ export const SCARLET_MONASTERY_MAZE_PROFILE: MazeDungeonProfile = {
     torchColor: '#f87171',
   },
   trash: {
-    packNames: ['血色新兵', '血色僧侣', '血色仆从', '血色百夫长', '血色追踪者'],
-    models: ['SCARLET_FOOTMAN', 'SCARLET_ACOLYTE', 'SCARLET_CENTURION', 'SCARLET_TRACKER'],
+    packNames: ['血色新兵', '血色僧侣', '血色仆从', '血色百夫长', '血色追踪者', '血色猎犬'],
+    models: [
+      'SCARLET_FOOTMAN',
+      'SCARLET_ACOLYTE',
+      'SCARLET_CENTURION',
+      'SCARLET_TRACKER',
+      'hunting_hound',
+      'scarlet_trainee',
+    ],
   },
 };
 
@@ -108,8 +115,8 @@ export const STRATHOLME_MAZE_PROFILE: MazeDungeonProfile = {
     torchColor: '#fb923c',
   },
   trash: {
-    packNames: ['血色火枪手', '天灾憎恶', '通灵塔侍僧', '石像鬼哨兵', '食尸鬼群'],
-    models: ['SCOURGE_ABOM', 'GARGOYLE_SENTRY', 'ACOLYTE_ZIGGURAT', 'SCOURGE_ABOM'],
+    packNames: ['血色火枪手', '天灾憎恶', '通灵塔侍僧', '石像鬼哨兵', '食尸鬼群', '天灾骷髅兵'],
+    models: ['SCOURGE_ABOM', 'GARGOYLE_SENTRY', 'ACOLYTE_ZIGGURAT', 'undead_add', 'skeleton'],
   },
 };
 
@@ -128,8 +135,8 @@ export const ZULGURUB_MAZE_PROFILE: MazeDungeonProfile = {
     torchColor: '#a3e635',
   },
   trash: {
-    packNames: ['古拉巴什狂战士', '剧毒术士', '毒蜂群', '巨魔猎头者', '神殿守卫'],
-    models: ['TROLL_BERSERKER', 'VENOM_WARLOCK', 'TROLL_BERSERKER', 'VENOM_WARLOCK'],
+    packNames: ['古拉巴什狂战士', '剧毒术士', '黑豹潜行者', '赞吉尔僵尸', '巨魔猎头者', '神殿守卫'],
+    models: ['TROLL_BERSERKER', 'VENOM_WARLOCK', 'panther', 'zanzili_zombie'],
   },
 };
 

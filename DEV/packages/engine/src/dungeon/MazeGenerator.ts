@@ -52,6 +52,8 @@ export interface MazeTrashSpawnSpec {
   /** 非遭遇堆：绝对画布坐标（主路外通路格）；有值时优先于 pathT+offset */
   worldX?: number;
   worldY?: number;
+  /** 初始随机朝向（弧度 0..2π） */
+  facingRad?: number;
 }
 
 /**
@@ -666,8 +668,8 @@ function placeTrashSpawns(
       const spreadX = is20 ? 14 : 18;
       const spreadY = is20 ? 11 : 14;
       for (let m = 0; m < mobsInPack; m++) {
-        const nameIdx = (stageIndex * 7 + p * 3 + m) % names.length;
-        const modelIdx = (stageIndex * 5 + p * 2 + m) % models.length;
+        const nameIdx = Math.floor(rand() * names.length) % names.length;
+        const modelIdx = Math.floor(rand() * models.length) % models.length;
         const ox = m === 0 ? spreadX : m === 1 ? -spreadX : 0;
         const oy = m === 0 ? -spreadY * 0.55 : m === 1 ? spreadY * 0.55 : spreadY * 0.9;
         spawns.push({
@@ -682,6 +684,7 @@ function placeTrashSpawns(
             ? Math.round(48000 + rand() * 16000 + p * 2000)
             : Math.round(20000 + rand() * 8000 + p * 1500),
           isEncounter: true,
+          facingRad: rand() * Math.PI * 2,
         });
         void base;
       }
@@ -703,8 +706,8 @@ function placeTrashSpawns(
       : [];
 
     for (let m = 0; m < mobsInPack; m++) {
-      const nameIdx = (stageIndex * 7 + p * 3 + m) % names.length;
-      const modelIdx = (stageIndex * 5 + p * 2 + m) % models.length;
+      const nameIdx = Math.floor(rand() * names.length) % names.length;
+      const modelIdx = Math.floor(rand() * models.length) % models.length;
 
       let mx = anchor.x;
       let my = anchor.y;
@@ -743,6 +746,7 @@ function placeTrashSpawns(
         isEncounter: false,
         worldX: mx,
         worldY: my,
+        facingRad: rand() * Math.PI * 2,
       });
     }
   }

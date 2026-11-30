@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-30T06:47:51.022Z",
+  "updatedAt": "2026-11-30T07:21:22.141Z",
   "classes": [
     {
       "classId": "DK",
@@ -3302,7 +3302,7 @@
               "description": "席瓦莱恩男爵 常规普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "shadow"
+              "theme": "frost"
             },
             {
               "spellId": "cursed_veins",
@@ -3310,7 +3310,7 @@
               "description": "对主坦及随机队员施加降受疗75%诅咒与暗影DOT，持续15秒，急需驱散！",
               "school": "SHADOW",
               "vfxKind": "ranged_single",
-              "theme": "shadow"
+              "theme": "frost"
             },
             {
               "spellId": "veil_of_shadows",
@@ -3318,7 +3318,7 @@
               "description": "向全团释放席瓦莱恩阴影面纱，造成 15,000 点暗影伤害",
               "school": "SHADOW",
               "vfxKind": "ranged_single",
-              "theme": "shadow"
+              "theme": "frost"
             },
             {
               "spellId": "summon_worgen",
@@ -3326,7 +3326,7 @@
               "description": "召唤先祖狼人之灵（可击杀增援），坦克需立刻拉怪",
               "school": "SHADOW",
               "vfxKind": "boss_ground",
-              "theme": "shadow"
+              "theme": "frost"
             }
           ]
         },
@@ -3340,7 +3340,7 @@
               "description": "指挥官斯普林瓦尔 常规普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "shadow"
+              "theme": "nature"
             },
             {
               "spellId": "shield_of_perfidious",
@@ -3348,7 +3348,7 @@
               "description": "正面 60° 锥形高额暗影伤害；坦克需背对团队",
               "school": "SHADOW",
               "vfxKind": "boss_cone",
-              "theme": "shadow"
+              "theme": "nature"
             },
             {
               "spellId": "malefic_strike",
@@ -3356,7 +3356,7 @@
               "description": "近战打击并积攒 1 点不洁能量",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "shadow"
+              "theme": "nature"
             },
             {
               "spellId": "desecration",
@@ -3364,7 +3364,7 @@
               "description": "在一名玩家脚下生成暗绿亵渎毒圈，必须迅速走出！",
               "school": "SHADOW",
               "vfxKind": "boss_ground",
-              "theme": "shadow"
+              "theme": "nature"
             },
             {
               "spellId": "call_aids",
@@ -3372,7 +3372,7 @@
               "description": "召唤哀嚎卫兵与痛苦军官；需打断其不洁赋能",
               "school": "SHADOW",
               "vfxKind": "boss_ground",
-              "theme": "shadow"
+              "theme": "nature"
             }
           ]
         },
@@ -3402,7 +3402,7 @@
               "description": "在随机目标脚下落下冰霜碎裂圈，踩中持续受伤",
               "school": "FROST",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "nature"
             }
           ]
         },
@@ -3416,7 +3416,7 @@
               "description": "高弗雷勋爵 常规普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "shadow"
+              "theme": "physical"
             },
             {
               "spellId": "mortal_wound",
@@ -3424,7 +3424,7 @@
               "description": "降低主坦受疗叠层",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "shadow"
+              "theme": "physical"
             },
             {
               "spellId": "cursed_bullets",
@@ -3432,7 +3432,7 @@
               "description": "强力多目标点名诅咒，造成22,000暗影伤害并附加每3秒6,500高额DOT，可打断与驱散",
               "school": "SHADOW",
               "vfxKind": "ranged_single",
-              "theme": "shadow"
+              "theme": "physical"
             },
             {
               "spellId": "summon_ghouls",
@@ -3440,7 +3440,7 @@
               "description": "召唤多只薄血嗜血食尸鬼；可用双枪弹幕清场",
               "school": "SHADOW",
               "vfxKind": "boss_ground",
-              "theme": "shadow"
+              "theme": "physical"
             },
             {
               "spellId": "pistol_barrage",
@@ -3448,7 +3448,7 @@
               "description": "60°红色扇形预警后扫射；扇形内重伤，流弹波及全场；可清食尸鬼",
               "school": "PHYSICAL",
               "vfxKind": "boss_cone",
-              "theme": "shadow"
+              "theme": "physical"
             }
           ]
         }
@@ -4593,32 +4593,32 @@
               "name": "基础攻击",
               "description": "莫卓克 常规普通攻击",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "vfxKind": "melee_spear_single",
+              "theme": "fire"
             },
             {
               "spellId": "stomp",
               "name": "大地践踏",
               "description": "近距分摊物理践踏；最近目标承受双份伤害",
               "school": "PHYSICAL",
-              "vfxKind": "boss_ground",
-              "theme": "physical"
+              "vfxKind": "melee_spear_aoe",
+              "theme": "fire"
             },
             {
               "spellId": "resonating_crystal",
               "name": "共鸣水晶",
               "description": "连线最近若干人，12s 后爆炸；靠近水晶圈（36px 内）提前吸收并降低伤害",
               "school": "NATURE",
-              "vfxKind": "melee_sword_single",
-              "theme": "nature"
+              "vfxKind": "none",
+              "theme": "fire"
             },
             {
               "spellId": "crush_armor",
               "name": "击碎护甲",
               "description": "击碎主坦护甲叠层（约 2–3 层换坦），并造成物理重击",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "vfxKind": "melee_spear_single",
+              "theme": "fire"
             },
             {
               "spellId": "black_blood",
@@ -4626,7 +4626,7 @@
               "description": "间歇阶段：生成碎石柱，黑血期间须躲柱后，否则持续重伤",
               "school": "SHADOW",
               "vfxKind": "boss_ground",
-              "theme": "shadow"
+              "theme": "fire"
             }
           ]
         },
@@ -4639,7 +4639,7 @@
               "name": "基础攻击",
               "description": "督军佐诺兹 常规普通攻击",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
+              "vfxKind": "ranged_single",
               "theme": "shadow"
             },
             {
@@ -4685,7 +4685,7 @@
               "name": "基础攻击",
               "description": "不眠的约萨希 常规普通攻击",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
+              "vfxKind": "ranged_single",
               "theme": "shadow"
             },
             {
@@ -4694,7 +4694,7 @@
               "description": "基础全团酸液伤害（受软狂暴加成）",
               "school": "NATURE",
               "vfxKind": "boss_ground",
-              "theme": "nature"
+              "theme": "shadow"
             },
             {
               "spellId": "call_blood",
@@ -4710,7 +4710,7 @@
               "description": "坦打",
               "school": "FIRE",
               "vfxKind": "ranged_single",
-              "theme": "fire"
+              "theme": "shadow"
             }
           ]
         },
@@ -4723,7 +4723,7 @@
               "name": "基础攻击",
               "description": "缚风者哈甲拉 常规普通攻击",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
+              "vfxKind": "ranged_single",
               "theme": "frost"
             },
             {
@@ -4739,7 +4739,7 @@
               "name": "集中打击",
               "description": "主阶段重击主坦",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
+              "vfxKind": "ranged_single",
               "theme": "frost"
             },
             {
@@ -4770,7 +4770,7 @@
               "description": "奥卓克希昂 常规普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "shadow"
+              "theme": "fire"
             },
             {
               "spellId": "unstable_monstrosity",
@@ -4778,7 +4778,7 @@
               "description": "领域内近距分摊暗影脉冲；战斗越久间隔越短（6s→1s）",
               "school": "SHADOW",
               "vfxKind": "ranged_single",
-              "theme": "shadow"
+              "theme": "fire"
             },
             {
               "spellId": "hour_of_twilight",
@@ -4786,7 +4786,7 @@
               "description": "指定分摊组留在领域内吸收；余人须英勇意志离开；无人分摊则失败",
               "school": "SHADOW",
               "vfxKind": "ranged_single",
-              "theme": "shadow"
+              "theme": "fire"
             },
             {
               "spellId": "twilight_eruption",
@@ -4794,7 +4794,7 @@
               "description": "约 6 分钟硬狂暴：全团灭团",
               "school": "SHADOW",
               "vfxKind": "boss_ground",
-              "theme": "shadow"
+              "theme": "fire"
             }
           ]
         },
@@ -4808,7 +4808,7 @@
               "description": "战争领主黑角 常规普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "shadow"
+              "theme": "fire"
             },
             {
               "spellId": "deck_fire",
@@ -4824,7 +4824,7 @@
               "description": "P1 暮光猛攻落点：须集合分摊伤害，无人/少人分摊将重创或伤舰",
               "school": "SHADOW",
               "vfxKind": "melee_sword_single",
-              "theme": "shadow"
+              "theme": "fire"
             },
             {
               "spellId": "shockwave",
@@ -4832,7 +4832,7 @@
               "description": "P2 着陆后锥形冲击（简化为近距重创）",
               "school": "PHYSICAL",
               "vfxKind": "boss_cone",
-              "theme": "shadow"
+              "theme": "fire"
             },
             {
               "spellId": "devastate",
@@ -4840,7 +4840,7 @@
               "description": "P2 坦打",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "shadow"
+              "theme": "fire"
             }
           ]
         },
@@ -4854,7 +4854,7 @@
               "description": "死亡之翼的背脊 常规普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "theme": "fire"
             },
             {
               "spellId": "searing_plasma",
@@ -4870,7 +4870,7 @@
               "description": "平台腐蚀怪；击杀后生成残渣进度",
               "school": "SHADOW",
               "vfxKind": "boss_ground",
-              "theme": "shadow"
+              "theme": "fire"
             },
             {
               "spellId": "fiery_grip",
@@ -4892,7 +4892,7 @@
               "description": "死亡之翼的疯狂 常规普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "theme": "fire"
             },
             {
               "spellId": "elementium_bolt",
@@ -4900,7 +4900,7 @@
               "description": "召唤源质箭；未击杀则落地重创",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "physical"
+              "theme": "fire"
             },
             {
               "spellId": "agonizing_pain",
@@ -4908,7 +4908,7 @@
               "description": "平台压力 AOE",
               "school": "SHADOW",
               "vfxKind": "melee_sword_single",
-              "theme": "shadow"
+              "theme": "fire"
             },
             {
               "spellId": "cataclysm",
@@ -4924,7 +4924,7 @@
               "description": "躯干阶段坦打",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "theme": "fire"
             }
           ]
         }

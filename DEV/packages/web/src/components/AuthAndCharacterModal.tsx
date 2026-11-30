@@ -2,6 +2,11 @@ import React, { useState, useEffect, useRef } from 'react';
 import { getBgmVolume, setBgmVolume } from '../utils/bgmManager.js';
 import { getSfxVolume, setSfxVolume } from '../utils/combatSfx.js';
 import { getDbmVoiceVolume, setDbmVoiceVolume, speakDbmVoice } from '../utils/dbmVoice.js';
+import {
+  getGraphicsQuality,
+  setGraphicsQuality,
+  subscribeGraphicsQuality,
+} from '../config/graphicsQualityConfig.js';
 import { DbmAlertBanner } from './DbmAlertBanner.js';
 import { getDungeonRewardIconUrl } from '../assets/pixelIcons.js';
 import type {
@@ -402,6 +407,8 @@ export const AuthAndCharacterModal: React.FC<Props> = ({
   } | null>(null);
   const certFirstRowRef = useRef<HTMLDivElement | null>(null);
   const [certRowHeight, setCertRowHeight] = useState<number>(0);
+  const [graphicsQuality, setGraphicsQualityState] = useState<number>(() => getGraphicsQuality());
+  useEffect(() => subscribeGraphicsQuality(setGraphicsQualityState), []);
 
   useEffect(() => {
     const el = certFirstRowRef.current;
@@ -1708,6 +1715,57 @@ export const AuthAndCharacterModal: React.FC<Props> = ({
                               <Check label="伤害于我" k="showSctDamageOnMe" />
                               <Check label="友方伤害" k="showSctAllyDamage" />
                               <Check label="友方治疗" k="showSctAllyHeal" />
+                            </div>
+                          </div>
+
+                          <div className="pt-2.5 border-t border-[#20203a]">
+                            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                              <div className="text-[10px] text-emerald-400/95 font-bold">
+                                ⚡ 性能 ↔ 🎨 画质调节
+                              </div>
+                              <span className="text-[10px] text-slate-400">
+                                {graphicsQuality === 0
+                                  ? '当前：性能拉满（基础细节与帧步进）'
+                                  : graphicsQuality >= 80
+                                    ? `当前：画质拉满 (${graphicsQuality}%) · 高清人物细节 + 精细连续飞行轨迹`
+                                    : `当前：画质 ${graphicsQuality}% · 增强人物细节与平滑轨迹`}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-3">
+                              <span className="text-[10px] text-slate-400 whitespace-nowrap">性能拉满</span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                step={5}
+                                value={graphicsQuality}
+                                onChange={(e) => setGraphicsQualityState(setGraphicsQuality(Number(e.target.value)))}
+                                className="flex-1 h-1.5 accent-emerald-400 cursor-pointer"
+                              />
+                              <span className="text-[10px] text-emerald-300 whitespace-nowrap">画质拉满</span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setGraphicsQualityState(setGraphicsQuality(0))}
+                                  className="px-2 py-0.5 text-[10px] rounded bg-[#1b1b34] hover:bg-[#2a2a4d] border border-[#353560] text-slate-200 cursor-pointer"
+                                >
+                                  性能
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setGraphicsQualityState(setGraphicsQuality(50))}
+                                  className="px-2 py-0.5 text-[10px] rounded bg-[#1b1b34] hover:bg-[#2a2a4d] border border-[#353560] text-slate-200 cursor-pointer"
+                                >
+                                  均衡
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setGraphicsQualityState(setGraphicsQuality(100))}
+                                  className="px-2 py-0.5 text-[10px] rounded bg-emerald-900/70 hover:bg-emerald-800 border border-emerald-500/50 text-emerald-100 cursor-pointer"
+                                >
+                                  画质
+                                </button>
+                              </div>
                             </div>
                           </div>
                         </div>
