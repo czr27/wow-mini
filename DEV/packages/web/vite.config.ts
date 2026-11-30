@@ -77,6 +77,73 @@ function artResourcesPlugin(): Plugin {
         res.end(JSON.stringify(manifest));
       });
 
+      // API endpoint: read/save src/combat/skillVfxBindings.json directly with rename backup
+      const skillVfxJsonPath = path.resolve(__dirname, 'src/combat/skillVfxBindings.json');
+      server.middlewares.use('/api/skill-vfx-bindings', (req, res, next) => {
+        const urlPath = (req.url || '').split('?')[0];
+        if (req.method === 'GET' && (urlPath === '' || urlPath === '/' || urlPath === '/latest')) {
+          try {
+            const raw = fs.readFileSync(skillVfxJsonPath, 'utf-8');
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache');
+            res.end(raw);
+          } catch (err) {
+            res.statusCode = 500;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.end(JSON.stringify({ ok: false, error: String(err) }));
+          }
+          return;
+        }
+        if (req.method === 'POST' && urlPath === '/save') {
+          const chunks: Buffer[] = [];
+          req.on('data', (chunk: Buffer) => chunks.push(chunk));
+          req.on('end', () => {
+            try {
+              const bodyStr = Buffer.concat(chunks).toString('utf-8');
+              const parsed = JSON.parse(bodyStr);
+              if (!parsed || !Array.isArray(parsed.classes) || !Array.isArray(parsed.dungeons)) {
+                res.statusCode = 400;
+                res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                res.end(JSON.stringify({ ok: false, error: 'JSON 缺少 classes 或 dungeons 字段' }));
+                return;
+              }
+              parsed.updatedAt = new Date().toISOString();
+
+              let backupFile: string | null = null;
+              if (fs.existsSync(skillVfxJsonPath)) {
+                const now = new Date();
+                const pad = (n: number) => String(n).padStart(2, '0');
+                const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+                let candidate = `skillVfxBindings.backup-${stamp}.json`;
+                let backupFullPath = path.join(path.dirname(skillVfxJsonPath), candidate);
+                if (fs.existsSync(backupFullPath)) {
+                  candidate = `skillVfxBindings.backup-${stamp}-${now.getMilliseconds()}.json`;
+                  backupFullPath = path.join(path.dirname(skillVfxJsonPath), candidate);
+                }
+                fs.renameSync(skillVfxJsonPath, backupFullPath);
+                backupFile = candidate;
+              }
+
+              fs.writeFileSync(skillVfxJsonPath, JSON.stringify(parsed, null, 2) + '\n', 'utf-8');
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.end(
+                JSON.stringify({
+                  ok: true,
+                  backupFile,
+                  savedPath: 'src/combat/skillVfxBindings.json',
+                })
+              );
+            } catch (err) {
+              res.statusCode = 500;
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.end(JSON.stringify({ ok: false, error: String(err) }));
+            }
+          });
+          return;
+        }
+        next();
+      });
+
       // Static file server: /ART/* directly serves files from the ART/ directory
       server.middlewares.use('/ART', (req, res, next) => {
         const decodedUrl = decodeURIComponent(req.url || '');

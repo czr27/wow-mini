@@ -26,6 +26,20 @@ import {
   type PixelVfxTheme,
 } from '../canvas/pixelPaperDoll/pixelVfx';
 import {
+  applyBatchThemeToUnit,
+  collectUsedVfxKindsForUnit,
+  getActiveSkillVfxCatalog,
+  orderVfxOptionsWithPinned,
+  resetActiveSkillVfxCatalog,
+  saveActiveSkillVfxCatalog,
+  syncClassSkillByName,
+  type BatchUnitTarget,
+  type SkillVfxBindingEntry,
+  type SkillVfxBindingsCatalog,
+  type UnitVfxLookupRef,
+} from '../combat/skillVfxBindingStore';
+import type { ResolvedCombatPixelVfxKind } from '../combat/vfxBindingResolver';
+import {
   renderSfkAddPixel,
   renderSfkBossPixel,
   renderSfkPropPixel,
@@ -550,7 +564,8 @@ function bootApprovalCenter() {
     | 'stratholme'
     | 'dragonsoul'
     | 'common'
-    | 'icons';
+    | 'icons'
+    | 'skill-vfx-json';
   const VALID_TABS: ApprovalTab[] = [
     'audit',
     'classes',
@@ -563,6 +578,7 @@ function bootApprovalCenter() {
     'dragonsoul',
     'common',
     'icons',
+    'skill-vfx-json',
   ];
 
   function loadPersistedState() {
@@ -3488,6 +3504,7 @@ function bootApprovalCenter() {
   requestAnimationFrame(loop);
 
   initIconPixelizeApproval();
+  initSkillVfxJsonTab(() => state.activeTab === 'skill-vfx-json');
 
   document.getElementById('btn-copy-approval')?.addEventListener('click', async () => {
     const note =
@@ -3502,6 +3519,650 @@ function bootApprovalCenter() {
       prompt('请手动复制审批意见：', txt);
     }
   });
+}
+
+function initSkillVfxJsonTab(isTabActive: () => boolean): void {
+  const summaryEl = document.getElementById('vfx-json-summary');
+  const groupSel = document.getElementById('sel-vfx-json-group') as HTMLSelectElement | null;
+  const searchInput = document.getElementById('input-vfx-json-search') as HTMLInputElement | null;
+  const batchUnitSel = document.getElementById('sel-vfx-json-batch-unit') as HTMLSelectElement | null;
+  const batchThemeSel = document.getElementById('sel-vfx-json-batch-theme') as HTMLSelectElement | null;
+  const batchApplyBtn = document.getElementById('btn-vfx-json-batch-apply') as HTMLButtonElement | null;
+  const tableWrap = document.getElementById('vfx-json-table-wrap');
+  const statusEl = document.getElementById('vfx-json-status');
+  const previewTitleEl = document.getElementById('vfx-json-preview-title');
+  const previewDescEl = document.getElementById('vfx-json-preview-desc');
+  const previewCanvas = document.getElementById('vfx-json-preview-canvas') as HTMLCanvasElement | null;
+  const scopeButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[data-vfx-json-scope]')
+  );
+  if (!tableWrap || !groupSel) return;
+
+  type Scope = 'classes' | 'bosses' | 'adds';
+  let currentScope: Scope = 'classes';
+  let catalog: SkillVfxBindingsCatalog = getActiveSkillVfxCatalog();
+  let activePreview: { label: string; entry: SkillVfxBindingEntry } | null = null;
+
+  const VFX_KIND_OPTIONS: Array<{ value: ResolvedCombatPixelVfxKind | 'none'; label: string }> = [
+    { value: 'melee_sword_single', label: '剑·砍击（单体）' },
+    { value: 'melee_sword_aoe', label: '剑·旋风（AOE）' },
+    { value: 'melee_spear_single', label: '枪·突刺（单体）' },
+    { value: 'melee_spear_aoe', label: '枪·横扫（AOE）' },
+    { value: 'ranged_single', label: '远程弹道（单体）' },
+    { value: 'ranged_aoe', label: '远程陨落（AOE）' },
+    { value: 'heal_single', label: '单体治疗光柱' },
+    { value: 'heal_aoe', label: '群体治疗（AOE）' },
+    { value: 'ward_shield', label: '护盾 / 减伤壁垒' },
+    { value: 'link_tether', label: '连线 / 引导射线' },
+    { value: 'chain_bounce', label: '链式弹跳' },
+    { value: 'boss_cone', label: '首领扇形吐息 / 顺劈' },
+    { value: 'boss_ground', label: '首领地面法阵 / 震击' },
+    { value: 'charge_afterimage', label: '冲锋残影' },
+    { value: 'sm_resurrection_pillar', label: '复活圣光柱' },
+    { value: 'boss_beam_resurrect', label: '灵魂接引光柱' },
+    { value: 'void_mists_veil', label: '虚空迷雾幕布' },
+    { value: 'sh_death_pact_beam', label: '死亡契约暗影光束' },
+    { value: 'full_screen_mist', label: '全屏雾效' },
+    { value: 'none', label: '无特效 (none)' },
+  ];
+
+  const THEME_OPTIONS: Array<{ value: PixelVfxTheme; label: string; color: string }> = [
+    { value: 'physical', label: '物理灰金 (physical)', color: '#cbd5e1' },
+    { value: 'holy', label: '神圣金 (holy)', color: '#fde047' },
+    { value: 'fire', label: '火焰红橙 (fire)', color: '#fb923c' },
+    { value: 'frost', label: '冰霜/奥术/雷蓝 (frost)', color: '#38bdf8' },
+    { value: 'nature', label: '自然/剧毒绿 (nature)', color: '#4ade80' },
+    { value: 'shadow', label: '暗影/虚空紫 (shadow)', color: '#c084fc' },
+  ];
+
+  const THEME_COLOR_MAP: Record<PixelVfxTheme, string> = Object.fromEntries(
+    THEME_OPTIONS.map((t) => [t.value, t.color])
+  ) as Record<PixelVfxTheme, string>;
+
+  if (batchThemeSel) {
+    batchThemeSel.innerHTML = '';
+    for (const opt of THEME_OPTIONS) {
+      const o = document.createElement('option');
+      o.value = opt.value;
+      o.textContent = opt.label;
+      batchThemeSel.appendChild(o);
+    }
+  }
+
+  const setStatus = (msg: string, isError = false) => {
+    if (!statusEl) return;
+    statusEl.textContent = msg;
+    statusEl.style.color = isError ? '#f87171' : '#34d399';
+  };
+
+  const updateSummary = () => {
+    let classSkillUnique = 0;
+    let classSkillTotal = 0;
+    for (const c of catalog.classes) {
+      const seenNames = new Set<string>();
+      for (const sp of c.specs) {
+        classSkillTotal += sp.skills.length;
+        for (const sk of sp.skills) seenNames.add(sk.name);
+      }
+      classSkillUnique += seenNames.size;
+    }
+    let bossSkillCount = 0;
+    let addSkillCount = 0;
+    for (const d of catalog.dungeons) {
+      for (const b of d.bosses) bossSkillCount += b.skills.length;
+      for (const a of d.adds) addSkillCount += a.skills.length;
+    }
+    if (summaryEl) {
+      summaryEl.textContent = `${catalog.classes.length} 职业 (${classSkillUnique} 去重 / ${classSkillTotal} 专精项) · ${catalog.dungeons.length} 副本 (${bossSkillCount} Boss / ${addSkillCount} 小怪)`;
+    }
+  };
+
+  const populateBatchUnitSelect = () => {
+    if (!batchUnitSel) return;
+    const prev = batchUnitSel.value;
+    const group = groupSel.value;
+    batchUnitSel.innerHTML = '';
+
+    const addOption = (val: string, text: string) => {
+      const o = document.createElement('option');
+      o.value = val;
+      o.textContent = text;
+      batchUnitSel.appendChild(o);
+    };
+
+    if (currentScope === 'classes') {
+      if (group === '__ALL__') {
+        addOption('__ALL__', '全部 10 职业');
+      }
+      for (const c of catalog.classes) {
+        if (group !== '__ALL__' && c.classId !== group) continue;
+        addOption(`class:${c.classId}`, `${c.className} (${c.classId}) 全部技能`);
+      }
+    } else if (currentScope === 'bosses') {
+      addOption(
+        group === '__ALL__' ? '__ALL__' : `dungeon:${group}`,
+        group === '__ALL__' ? '全部副本全部 Boss' : '当前副本全部 Boss'
+      );
+      for (const d of catalog.dungeons) {
+        if (group !== '__ALL__' && d.dungeonId !== group) continue;
+        for (const b of d.bosses) {
+          addOption(`boss:${d.dungeonId}:${b.bossId}`, `${d.dungeonName} · ${b.bossName}`);
+        }
+      }
+    } else {
+      addOption(
+        group === '__ALL__' ? '__ALL__' : `dungeon:${group}`,
+        group === '__ALL__' ? '全部副本全部小怪' : '当前副本全部小怪'
+      );
+      for (const d of catalog.dungeons) {
+        if (group !== '__ALL__' && d.dungeonId !== group) continue;
+        for (const a of d.adds) {
+          addOption(`add:${d.dungeonId}:${a.addId}`, `${d.dungeonName} · ${a.addName}`);
+        }
+      }
+    }
+
+    if (Array.from(batchUnitSel.options).some((o) => o.value === prev)) {
+      batchUnitSel.value = prev;
+    } else if (batchUnitSel.options.length > 0) {
+      batchUnitSel.selectedIndex = 0;
+    }
+  };
+
+  const populateGroupSelect = () => {
+    const prev = groupSel.value;
+    groupSel.innerHTML = '';
+    const allOpt = document.createElement('option');
+    allOpt.value = '__ALL__';
+    allOpt.textContent =
+      currentScope === 'classes'
+        ? '全部职业'
+        : currentScope === 'bosses'
+          ? '全部副本 Boss'
+          : '全部副本小怪';
+    groupSel.appendChild(allOpt);
+
+    if (currentScope === 'classes') {
+      for (const c of catalog.classes) {
+        const opt = document.createElement('option');
+        opt.value = c.classId;
+        opt.textContent = `${c.className} (${c.classId})`;
+        groupSel.appendChild(opt);
+      }
+    } else {
+      for (const d of catalog.dungeons) {
+        const opt = document.createElement('option');
+        opt.value = d.dungeonId;
+        opt.textContent = `${d.dungeonName} (${d.dungeonId})`;
+        groupSel.appendChild(opt);
+      }
+    }
+    if (Array.from(groupSel.options).some((o) => o.value === prev)) {
+      groupSel.value = prev;
+    } else {
+      groupSel.value = '__ALL__';
+    }
+    populateBatchUnitSelect();
+  };
+
+  const setPreview = (label: string, entry: SkillVfxBindingEntry) => {
+    activePreview = { label, entry };
+    if (previewTitleEl) {
+      previewTitleEl.textContent = `${entry.name} (${entry.spellId})`;
+    }
+    if (previewDescEl) {
+      previewDescEl.innerHTML = `<div style="color:#94a3b8;font-size:11px;margin-bottom:4px;">${label} · 流派: ${entry.school}</div><div>${entry.description || '暂无技能描述'}</div>`;
+    }
+  };
+
+  interface FlatRow {
+    sourceLabel: string;
+    entry: SkillVfxBindingEntry;
+    /** For class rows deduplicated by name: classId + shared spellIds */
+    classId?: string;
+    sharedSpellIds?: string[];
+    unitRef: UnitVfxLookupRef;
+  }
+
+  const collectRows = (): FlatRow[] => {
+    const group = groupSel.value;
+    const q = (searchInput?.value || '').trim().toLowerCase();
+    const rows: FlatRow[] = [];
+
+    if (currentScope === 'classes') {
+      for (const c of catalog.classes) {
+        if (group !== '__ALL__' && c.classId !== group) continue;
+        // Deduplicate same-class same-name skills across specs so user only sets them once
+        const byName = new Map<
+          string,
+          {
+            entry: SkillVfxBindingEntry;
+            specNames: string[];
+            spellIds: string[];
+          }
+        >();
+        for (const sp of c.specs) {
+          for (const sk of sp.skills) {
+            const existing = byName.get(sk.name);
+            if (existing) {
+              if (!existing.specNames.includes(sp.specName)) existing.specNames.push(sp.specName);
+              if (!existing.spellIds.includes(sk.spellId)) existing.spellIds.push(sk.spellId);
+            } else {
+              byName.set(sk.name, {
+                entry: sk,
+                specNames: [sp.specName],
+                spellIds: [sk.spellId],
+              });
+            }
+          }
+        }
+        for (const info of byName.values()) {
+          rows.push({
+            sourceLabel: `${c.className} · ${info.specNames.join(' / ')}`,
+            entry: info.entry,
+            classId: c.classId,
+            sharedSpellIds: info.spellIds,
+            unitRef: { scope: 'classes', classId: c.classId },
+          });
+        }
+      }
+    } else if (currentScope === 'bosses') {
+      for (const d of catalog.dungeons) {
+        if (group !== '__ALL__' && d.dungeonId !== group) continue;
+        for (const b of d.bosses) {
+          for (const sk of b.skills) {
+            rows.push({
+              sourceLabel: `${d.dungeonName} · ${b.bossName}`,
+              entry: sk,
+              unitRef: { scope: 'bosses', dungeonId: d.dungeonId, bossId: b.bossId },
+            });
+          }
+        }
+      }
+    } else {
+      for (const d of catalog.dungeons) {
+        if (group !== '__ALL__' && d.dungeonId !== group) continue;
+        for (const a of d.adds) {
+          for (const sk of a.skills) {
+            rows.push({
+              sourceLabel: `${d.dungeonName} · ${a.addName}`,
+              entry: sk,
+              unitRef: { scope: 'adds', dungeonId: d.dungeonId, addId: a.addId },
+            });
+          }
+        }
+      }
+    }
+
+    if (!q) return rows;
+    return rows.filter((r) => {
+      const idsText = r.sharedSpellIds ? r.sharedSpellIds.join(' ') : r.entry.spellId;
+      const hay = `${r.sourceLabel} ${r.entry.name} ${idsText} ${r.entry.description} ${r.entry.vfxKind} ${r.entry.theme}`.toLowerCase();
+      return hay.includes(q);
+    });
+  };
+
+  const renderTable = (preserveScroll = false) => {
+    const prevScroll = preserveScroll ? tableWrap.scrollTop : 0;
+    const rows = collectRows();
+    tableWrap.innerHTML = '';
+
+    // Cache used VFX kinds per unitRef key so we don't recompute per row
+    const usedCache = new Map<string, Set<ResolvedCombatPixelVfxKind | 'none'>>();
+    const getUsedForUnit = (ref: UnitVfxLookupRef) => {
+      const key =
+        ref.scope === 'classes'
+          ? `c:${ref.classId}`
+          : ref.scope === 'bosses'
+            ? `b:${ref.dungeonId}:${ref.bossId}`
+            : `a:${ref.dungeonId}:${ref.addId}`;
+      let s = usedCache.get(key);
+      if (!s) {
+        s = collectUsedVfxKindsForUnit(catalog, ref);
+        usedCache.set(key, s);
+      }
+      return s;
+    };
+
+    const table = document.createElement('table');
+    table.style.width = '100%';
+    table.style.borderCollapse = 'collapse';
+    table.style.fontSize = '12px';
+
+    const thead = document.createElement('thead');
+    thead.innerHTML = `
+      <tr style="background:#111827;position:sticky;top:0;z-index:2;text-align:left;border-bottom:1px solid rgba(245,198,92,0.25);">
+        <th style="padding:7px 8px;color:#f5c65c;">来源</th>
+        <th style="padding:7px 8px;color:#f5c65c;">技能（悬停看描述）</th>
+        <th style="padding:7px 8px;color:#f5c65c;">流派</th>
+        <th style="padding:7px 8px;color:#f5c65c;">绑定特效（已选置顶）</th>
+        <th style="padding:7px 8px;color:#f5c65c;">颜色主题</th>
+      </tr>
+    `;
+    table.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+    if (rows.length === 0) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td colspan="5" style="padding:18px;text-align:center;color:#94a3b8;">无匹配技能条目</td>`;
+      tbody.appendChild(tr);
+    } else {
+      for (const row of rows) {
+        const { sourceLabel, entry, classId, sharedSpellIds, unitRef } = row;
+        const tr = document.createElement('tr');
+        tr.style.borderBottom = '1px solid rgba(148,163,184,0.12)';
+        const idDisplay = sharedSpellIds && sharedSpellIds.length > 1 ? sharedSpellIds.join(', ') : entry.spellId;
+        tr.title = `${entry.name} (${idDisplay})\n${entry.description || '暂无描述'}`;
+        tr.addEventListener('mouseenter', () => {
+          tr.style.background = 'rgba(245,198,92,0.08)';
+          setPreview(sourceLabel, entry);
+        });
+        tr.addEventListener('mouseleave', () => {
+          tr.style.background = '';
+        });
+
+        const tdSrc = document.createElement('td');
+        tdSrc.style.padding = '6px 8px';
+        tdSrc.style.color = '#94a3b8';
+        tdSrc.style.whiteSpace = 'nowrap';
+        tdSrc.textContent = sourceLabel;
+
+        const tdSkill = document.createElement('td');
+        tdSkill.style.padding = '6px 8px';
+        tdSkill.style.cursor = 'help';
+        tdSkill.innerHTML = `<div style="font-weight:600;color:#f8fafc;">${entry.name}</div><div style="font-size:10.5px;color:#64748b;font-family:monospace;">${idDisplay}</div>`;
+        tdSkill.addEventListener('click', () => setPreview(sourceLabel, entry));
+
+        const tdSchool = document.createElement('td');
+        tdSchool.style.padding = '6px 8px';
+        tdSchool.style.color = '#cbd5e1';
+        tdSchool.style.fontSize = '11px';
+        tdSchool.textContent = entry.school;
+
+        const tdVfx = document.createElement('td');
+        tdVfx.style.padding = '6px 8px';
+        const vfxSel = document.createElement('select');
+        vfxSel.style.cssText =
+          'background:#0a0e14;color:#f1f5f9;border:1px solid rgba(148,163,184,0.3);border-radius:5px;padding:3px 6px;font-size:11.5px;';
+        const { pinned, rest } = orderVfxOptionsWithPinned(VFX_KIND_OPTIONS, getUsedForUnit(unitRef));
+        if (pinned.length > 0) {
+          const grpPinned = document.createElement('optgroup');
+          grpPinned.label = '★ 本对象已选特效（原顺序置顶）';
+          for (const opt of pinned) {
+            const o = document.createElement('option');
+            o.value = opt.value;
+            o.textContent = opt.label;
+            grpPinned.appendChild(o);
+          }
+          vfxSel.appendChild(grpPinned);
+        }
+        if (rest.length > 0) {
+          const grpRest = document.createElement('optgroup');
+          grpRest.label = '全部其他特效';
+          for (const opt of rest) {
+            const o = document.createElement('option');
+            o.value = opt.value;
+            o.textContent = opt.label;
+            grpRest.appendChild(o);
+          }
+          vfxSel.appendChild(grpRest);
+        }
+        vfxSel.value = entry.vfxKind;
+        vfxSel.addEventListener('change', () => {
+          const nextKind = vfxSel.value as ResolvedCombatPixelVfxKind | 'none';
+          if (classId) {
+            const cnt = syncClassSkillByName(catalog, classId, entry.name, { vfxKind: nextKind });
+            setStatus(`已同步 ${entry.name}（同职业 ${cnt} 项）→ ${nextKind} / ${entry.theme}`);
+          } else {
+            entry.vfxKind = nextKind;
+            setStatus(`已修改：${entry.name} → ${entry.vfxKind} / ${entry.theme}`);
+          }
+          saveActiveSkillVfxCatalog(catalog);
+          setPreview(sourceLabel, entry);
+          // Re-render to refresh pinned VFX order for this class/boss/add without losing scroll
+          renderTable(true);
+        });
+        tdVfx.appendChild(vfxSel);
+
+        const tdTheme = document.createElement('td');
+        tdTheme.style.padding = '6px 8px';
+        tdTheme.style.whiteSpace = 'nowrap';
+        const dot = document.createElement('span');
+        dot.style.cssText = `display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle;background:${THEME_COLOR_MAP[entry.theme] ?? '#cbd5e1'};`;
+        const themeSel = document.createElement('select');
+        themeSel.style.cssText =
+          'background:#0a0e14;color:#f1f5f9;border:1px solid rgba(148,163,184,0.3);border-radius:5px;padding:3px 6px;font-size:11.5px;';
+        for (const opt of THEME_OPTIONS) {
+          const o = document.createElement('option');
+          o.value = opt.value;
+          o.textContent = opt.label;
+          themeSel.appendChild(o);
+        }
+        themeSel.value = entry.theme;
+        themeSel.addEventListener('change', () => {
+          const nextTheme = themeSel.value as PixelVfxTheme;
+          if (classId) {
+            const cnt = syncClassSkillByName(catalog, classId, entry.name, { theme: nextTheme });
+            setStatus(`已同步 ${entry.name}（同职业 ${cnt} 项）→ ${entry.vfxKind} / ${nextTheme}`);
+          } else {
+            entry.theme = nextTheme;
+            setStatus(`已修改：${entry.name} → ${entry.vfxKind} / ${entry.theme}`);
+          }
+          dot.style.background = THEME_COLOR_MAP[nextTheme] ?? '#cbd5e1';
+          saveActiveSkillVfxCatalog(catalog);
+          setPreview(sourceLabel, entry);
+        });
+        tdTheme.appendChild(dot);
+        tdTheme.appendChild(themeSel);
+
+        tr.appendChild(tdSrc);
+        tr.appendChild(tdSkill);
+        tr.appendChild(tdSchool);
+        tr.appendChild(tdVfx);
+        tr.appendChild(tdTheme);
+        tbody.appendChild(tr);
+      }
+      if (!activePreview && rows.length > 0) {
+        setPreview(rows[0].sourceLabel, rows[0].entry);
+      }
+    }
+
+    table.appendChild(tbody);
+    tableWrap.appendChild(table);
+    if (preserveScroll) {
+      tableWrap.scrollTop = prevScroll;
+    }
+  };
+
+  scopeButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.vfxJsonScope as Scope | undefined;
+      if (!next) return;
+      currentScope = next;
+      scopeButtons.forEach((b) => b.classList.toggle('active', b === btn));
+      populateGroupSelect();
+      renderTable();
+    });
+  });
+
+  groupSel.addEventListener('change', () => {
+    populateBatchUnitSelect();
+    renderTable();
+  });
+  searchInput?.addEventListener('input', () => renderTable());
+
+  batchApplyBtn?.addEventListener('click', () => {
+    if (!batchUnitSel || !batchThemeSel) return;
+    const rawTarget = batchUnitSel.value;
+    const theme = batchThemeSel.value as PixelVfxTheme;
+    let target: BatchUnitTarget;
+    if (currentScope === 'classes') {
+      target =
+        rawTarget === '__ALL__'
+          ? { scope: 'classes', classId: '__ALL__' }
+          : { scope: 'classes', classId: rawTarget.replace(/^class:/, '') };
+    } else if (currentScope === 'bosses') {
+      if (rawTarget === '__ALL__') {
+        target = { scope: 'bosses', bossId: '__ALL__' };
+      } else if (rawTarget.startsWith('dungeon:')) {
+        target = { scope: 'bosses', dungeonId: rawTarget.slice('dungeon:'.length), bossId: '__ALL__' };
+      } else {
+        const [, dungeonId, bossId] = rawTarget.split(':');
+        target = { scope: 'bosses', dungeonId, bossId };
+      }
+    } else {
+      if (rawTarget === '__ALL__') {
+        target = { scope: 'adds', addId: '__ALL__' };
+      } else if (rawTarget.startsWith('dungeon:')) {
+        target = { scope: 'adds', dungeonId: rawTarget.slice('dungeon:'.length), addId: '__ALL__' };
+      } else {
+        const [, dungeonId, addId] = rawTarget.split(':');
+        target = { scope: 'adds', dungeonId, addId };
+      }
+    }
+    const count = applyBatchThemeToUnit(catalog, target, theme);
+    saveActiveSkillVfxCatalog(catalog);
+    renderTable(true);
+    const label = batchUnitSel.options[batchUnitSel.selectedIndex]?.textContent ?? rawTarget;
+    setStatus(`🎨 已批量覆盖「${label}」共 ${count} 项技能颜色为 ${theme}`);
+  });
+
+  // Direct overwrite to src/combat/skillVfxBindings.json with automatic rename backup
+  document.getElementById('btn-vfx-json-save-disk')?.addEventListener('click', async () => {
+    setStatus('正在重命名备份原版并直接覆盖保存...');
+    try {
+      const resp = await fetch('/api/skill-vfx-bindings/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(catalog),
+      });
+      const data = (await resp.json()) as { ok?: boolean; backupFile?: string; error?: string };
+      if (!resp.ok || !data.ok) {
+        throw new Error(data.error || `HTTP ${resp.status}`);
+      }
+      saveActiveSkillVfxCatalog(catalog);
+      setStatus(
+        `✅ 已直接覆盖 src/combat/skillVfxBindings.json（原版已重命名备份：${data.backupFile ?? '无'}）`
+      );
+    } catch (err) {
+      setStatus(
+        `直接保存失败（请确认通过 Vite 开发服务器打开）：${err instanceof Error ? err.message : String(err)}`,
+        true
+      );
+    }
+  });
+
+  document.getElementById('btn-vfx-json-copy')?.addEventListener('click', async () => {
+    const json = JSON.stringify(catalog, null, 2) + '\n';
+    try {
+      await navigator.clipboard.writeText(json);
+      setStatus('已复制最新 JSON 到剪贴板');
+    } catch {
+      setStatus('复制失败', true);
+    }
+  });
+
+  document.getElementById('btn-vfx-json-reload')?.addEventListener('click', async () => {
+    try {
+      const resp = await fetch('/api/skill-vfx-bindings/latest', { cache: 'no-store' });
+      if (resp.ok) {
+        const latest = (await resp.json()) as SkillVfxBindingsCatalog;
+        if (latest && Array.isArray(latest.classes) && Array.isArray(latest.dungeons)) {
+          saveActiveSkillVfxCatalog(latest);
+          catalog = getActiveSkillVfxCatalog();
+          updateSummary();
+          populateGroupSelect();
+          renderTable();
+          setStatus('已从磁盘重新导入最新 skillVfxBindings.json');
+          return;
+        }
+      }
+    } catch {
+      // fallback to bundled reset
+    }
+    catalog = resetActiveSkillVfxCatalog();
+    updateSummary();
+    populateGroupSelect();
+    renderTable();
+    setStatus('已重新导入项目内置最新 skillVfxBindings.json');
+  });
+
+  const importInput = document.getElementById('input-vfx-json-import') as HTMLInputElement | null;
+  importInput?.addEventListener('change', async () => {
+    const file = importInput.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as SkillVfxBindingsCatalog;
+      if (!parsed || !Array.isArray(parsed.classes) || !Array.isArray(parsed.dungeons)) {
+        throw new Error('JSON 缺少 classes 或 dungeons 字段');
+      }
+      saveActiveSkillVfxCatalog(parsed);
+      catalog = getActiveSkillVfxCatalog();
+      updateSummary();
+      populateGroupSelect();
+      renderTable();
+      setStatus(`已导入外部 JSON：${file.name}`);
+    } catch (err) {
+      setStatus(`导入失败：${err instanceof Error ? err.message : String(err)}`, true);
+    } finally {
+      importInput.value = '';
+    }
+  });
+
+  // Live preview loop for hovered/selected skill
+  if (previewCanvas) {
+    const pctx = previewCanvas.getContext('2d');
+    const tickPreview = (now: number) => {
+      if (pctx && isTabActive()) {
+        const W = previewCanvas.width;
+        const H = previewCanvas.height;
+        pctx.clearRect(0, 0, W, H);
+        pctx.fillStyle = '#070a10';
+        pctx.fillRect(0, 0, W, H);
+
+        // Caster & target reference markers
+        const fromX = 54;
+        const fromY = H * 0.56;
+        const toX = W - 54;
+        const toY = H * 0.56;
+        pctx.fillStyle = 'rgba(148,163,184,0.22)';
+        pctx.beginPath();
+        pctx.ellipse(fromX, fromY + 14, 14, 6, 0, 0, Math.PI * 2);
+        pctx.ellipse(toX, toY + 14, 14, 6, 0, 0, Math.PI * 2);
+        pctx.fill();
+
+        if (activePreview && activePreview.entry.vfxKind !== 'none') {
+          const progress = (now % 1400) / 1400;
+          pctx.save();
+          renderPixelVfx(pctx, {
+            kind: activePreview.entry.vfxKind as PixelVfxKind,
+            theme: activePreview.entry.theme,
+            fromX,
+            fromY,
+            toX,
+            toY,
+            progress,
+            timeMs: now,
+            scale: 1.05,
+          });
+          pctx.restore();
+        } else if (activePreview) {
+          pctx.fillStyle = '#94a3b8';
+          pctx.font = '12px sans-serif';
+          pctx.textAlign = 'center';
+          pctx.fillText('无特效 (none)', W / 2, H / 2);
+        }
+      }
+      requestAnimationFrame(tickPreview);
+    };
+    requestAnimationFrame(tickPreview);
+  }
+
+  updateSummary();
+  populateGroupSelect();
+  renderTable();
+  setStatus('已自动加载最新 skillVfxBindings.json');
 }
 
 bootApprovalCenter();

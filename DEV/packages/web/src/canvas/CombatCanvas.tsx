@@ -67,6 +67,8 @@ import {
   enterScreenSpaceFromIso,
   ISO_ORBIT_PX_PER_TURN,
   ISO_PITCH_DEG_DEFAULT,
+  ISO_PITCH_DEG_MIN,
+  ISO_PITCH_DEG_MAX,
   orbitRadiansPerPixel,
   pitchDegFromOrbitDrag,
   pitchDegToSin,
@@ -1133,6 +1135,9 @@ export interface CombatCanvasDebugTelemetry {
   viewZoomRaw: number;
   viewZoomMin: number;
   viewZoomMax: number;
+  viewPitchDeg: number;
+  viewPitchMin: number;
+  viewPitchMax: number;
   viewMode: string;
   runPhase: string;
   mazeMobNames: string[];
@@ -1176,10 +1181,13 @@ const combatCanvasDebugTelemetry: CombatCanvasDebugTelemetry = {
   pixelVfxCount: 0,
   floatingTextsCount: 0,
   distant2FpsCount: 0,
-  viewZoom: 1,
-  viewZoomRaw: 0.9,
-  viewZoomMin: 0.54,
-  viewZoomMax: 1.26,
+  viewZoom: 2,
+  viewZoomRaw: 2,
+  viewZoomMin: 1.2,
+  viewZoomMax: 2.5,
+  viewPitchDeg: ISO_PITCH_DEG_DEFAULT,
+  viewPitchMin: ISO_PITCH_DEG_MIN,
+  viewPitchMax: ISO_PITCH_DEG_MAX,
   viewMode: 'TOPDOWN',
   runPhase: 'LOBBY',
   mazeMobNames: [],
@@ -3509,10 +3517,9 @@ const PLAYER_COMBAT_MOVE_SPEED = 3.0;
 const PLAYER_MAZE_MOVE_SPEED = PLAYER_COMBAT_MOVE_SPEED * MAZE_TRAVERSE_SPEED_SCALE;
 
 /**
- * 视角默认倍率与 ±40% 浮动上限：
- * 以旧版最大视距（Boss 0.9 / 迷宫 0.5）作为新的舒适中心，上下各 40% 可调：
- * - Boss 战视角：默认 0.9x，范围 [0.54, 1.26]
- * - 迷宫视角：默认相对倍率 0.5x，范围 [0.30, 0.70]
+ * 视角调整范围与默认值 [min, max, default]：
+ * - 5人本：maze [1.8, 6, 4.8]，boss [1.2, 2.5, 2]
+ * - 20人本：maze [1.8, 9, 6]，boss [1.2, 2.5, 2]
  */
 export interface CameraZoomBounds {
   readonly defaultZoom: number;
@@ -3522,35 +3529,124 @@ export interface CameraZoomBounds {
 }
 
 export const BOSS_ZOOM_BOUNDS: CameraZoomBounds = {
-  defaultZoom: 0.9,
-  minZoom: 0.9 * 0.6, // 0.54 (-40%)
-  maxZoom: 0.9 * 1.4, // 1.26 (+40%)
-  step: 0.045,
+  defaultZoom: 2.0,
+  minZoom: 1.2,
+  maxZoom: 2.5,
+  step: 0.08,
 };
 
 export const MAZE_ZOOM_BOUNDS: CameraZoomBounds = {
-  defaultZoom: 0.5,
-  minZoom: 0.5 * 0.6, // 0.30 (-40%)
-  maxZoom: 0.5 * 1.4, // 0.70 (+40%)
-  step: 0.025,
+  defaultZoom: 4.8,
+  minZoom: 1.8,
+  maxZoom: 6.0,
+  step: 0.2,
 };
 
-/** GM 模式下统一开放视角范围 [0.3, 4]（迷宫与 Boss 房通用） */
+export const MAZE_ZOOM_BOUNDS_20MAN: CameraZoomBounds = {
+  defaultZoom: 6.0,
+  minZoom: 1.8,
+  maxZoom: 9.0,
+  step: 0.25,
+};
+
+/** GM 模式下开放视角下限 0.3、上限至少 4（迷宫保留更高上限 6/9） */
 export const GM_CAMERA_ZOOM_MIN = 0.3;
 export const GM_CAMERA_ZOOM_MAX = 4;
 
 export function resolveActiveZoomBounds(
   isMaze: boolean,
-  isGmMode: boolean
+  isGmMode: boolean,
+  is20Man = false
 ): CameraZoomBounds {
-  const base = isMaze ? MAZE_ZOOM_BOUNDS : BOSS_ZOOM_BOUNDS;
+  const base = isMaze
+    ? is20Man
+      ? MAZE_ZOOM_BOUNDS_20MAN
+      : MAZE_ZOOM_BOUNDS
+    : BOSS_ZOOM_BOUNDS;
   if (!isGmMode) return base;
   return {
     defaultZoom: base.defaultZoom,
     minZoom: GM_CAMERA_ZOOM_MIN,
-    maxZoom: GM_CAMERA_ZOOM_MAX,
-    step: isMaze ? 0.05 : 0.08,
+    maxZoom: Math.max(GM_CAMERA_ZOOM_MAX, base.maxZoom),
+    step: isMaze ? 0.2 : 0.08,
   };
+}
+
+/** GM 面板特效比例实时倍率（0.1x ~ 100x）：按施法者类型 × 近战单体 / AoE / 远程投掷物独立可调 */
+export interface GmVfxScaleOverrides {
+  playerMeleeSingle: number;
+  playerMeleeAoe: number;
+  playerRanged: number;
+  bossMeleeSingle: number;
+  bossMeleeAoe: number;
+  bossRanged: number;
+  addMeleeSingle: number;
+  addMeleeAoe: number;
+  addRanged: number;
+}
+
+export const DEFAULT_GM_VFX_SCALE_OVERRIDES: GmVfxScaleOverrides = {
+  playerMeleeSingle: 1,
+  playerMeleeAoe: 1,
+  playerRanged: 1,
+  bossMeleeSingle: 1,
+  bossMeleeAoe: 1,
+  bossRanged: 1,
+  addMeleeSingle: 1,
+  addMeleeAoe: 1,
+  addRanged: 1,
+};
+
+let activeGmVfxScaleOverrides: GmVfxScaleOverrides = {
+  ...DEFAULT_GM_VFX_SCALE_OVERRIDES,
+};
+
+export function clampGmVfxScale(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  return Math.min(100, Math.max(0.1, Math.round(value * 100) / 100));
+}
+
+export function getGmVfxScaleOverrides(): GmVfxScaleOverrides {
+  return { ...activeGmVfxScaleOverrides };
+}
+
+export function setGmVfxScaleOverrides(
+  patch: Partial<GmVfxScaleOverrides>
+): GmVfxScaleOverrides {
+  const next = { ...activeGmVfxScaleOverrides };
+  for (const key of Object.keys(patch) as Array<keyof GmVfxScaleOverrides>) {
+    const v = patch[key];
+    if (typeof v === 'number') {
+      next[key] = clampGmVfxScale(v);
+    }
+  }
+  activeGmVfxScaleOverrides = next;
+  return { ...activeGmVfxScaleOverrides };
+}
+
+export function resetGmVfxScaleOverrides(): GmVfxScaleOverrides {
+  activeGmVfxScaleOverrides = { ...DEFAULT_GM_VFX_SCALE_OVERRIDES };
+  return { ...activeGmVfxScaleOverrides };
+}
+
+function resolveGmVfxScaleMultForEntry(
+  actorKind: 'player' | 'boss' | 'add',
+  vfxKind: string
+): number {
+  const cfg = activeGmVfxScaleOverrides;
+  const isMeleeSingle =
+    vfxKind === 'melee_sword_single' || vfxKind === 'melee_spear_single';
+  const isMeleeAoe =
+    vfxKind === 'melee_sword_aoe' || vfxKind === 'melee_spear_aoe';
+  const isRanged = vfxKind === 'ranged_single' || vfxKind === 'ranged_aoe';
+  if (!isMeleeSingle && !isMeleeAoe && !isRanged) return 1;
+  if (actorKind === 'boss') {
+    return isMeleeSingle ? cfg.bossMeleeSingle : isMeleeAoe ? cfg.bossMeleeAoe : cfg.bossRanged;
+  }
+  if (actorKind === 'add') {
+    return isMeleeSingle ? cfg.addMeleeSingle : isMeleeAoe ? cfg.addMeleeAoe : cfg.addRanged;
+  }
+  return isMeleeSingle ? cfg.playerMeleeSingle : isMeleeAoe ? cfg.playerMeleeAoe : cfg.playerRanged;
 }
 
 /** 迷宫视角基准倍率（放大迷宫走廊空间，同时按比例补偿小怪/玩家尺寸使屏幕视觉大小不变） */
@@ -3567,8 +3663,8 @@ function getMazeBaseZoom(mode: 'ISO' | 'TOPDOWN', is20ManMode: boolean): number 
     : MAZE_TOPDOWN_BASE_ZOOM;
 }
 
-const MAZE_CAMERA_STORAGE_KEY = 'cata_maze_camera_v3';
-const BOSS_CAMERA_STORAGE_KEY = 'cata_boss_camera_v6';
+const MAZE_CAMERA_STORAGE_KEY = 'cata_maze_camera_v4';
+const BOSS_CAMERA_STORAGE_KEY = 'cata_boss_camera_v7';
 
 interface SavedCameraState {
   zoom: number;
@@ -3827,19 +3923,23 @@ export const CombatCanvas: React.FC<Props> = ({
     const mode = isIsoViewAllowed() ? 'ISO' : 'TOPDOWN';
     let screenX = width / 2;
     let screenY = height / 2;
-    if (!isMaze) {
-      const activeBossBounds = resolveActiveZoomBounds(false, isGmModeRef.current);
+    const is20ManCam = dungeonTierRef.current === '20man';
+    const activeBounds = resolveActiveZoomBounds(isMaze, isGmModeRef.current, is20ManCam);
+    if (isMaze) {
+      mazeZoomRef.current = Math.min(
+        activeBounds.maxZoom,
+        Math.max(activeBounds.minZoom, mazeZoomRef.current)
+      );
+    } else {
       bossZoomRef.current = Math.min(
-        activeBossBounds.maxZoom,
-        Math.max(activeBossBounds.minZoom, bossZoomRef.current)
+        activeBounds.maxZoom,
+        Math.max(activeBounds.minZoom, bossZoomRef.current)
       );
     }
-    const is20ManCam = dungeonTierRef.current === '20man';
     let zoom = isMaze ? mazeZoomRef.current : bossZoomRef.current;
     let mazeCenterX = width / 2;
     let mazeCenterY = height / 2;
     if (isMaze) {
-      zoom = zoom * getMazeBaseZoom(mode, is20ManCam);
       const layout = mazeLayoutRef.current;
       if (layout) {
         const { originX, originY, mazeW, mazeH } = getMazeDrawOrigin(layout, width, height);
@@ -4759,13 +4859,42 @@ export const CombatCanvas: React.FC<Props> = ({
           hitJitterX: hv.hitJitterX,
           hitJitterY: hv.hitJitterY,
         });
-        const effScale =
-          (hv.kind === 'ranged_aoe' && typeof hv.groundRadiusPx === 'number' && hv.groundRadiusPx > 0
+        const actorTierForGm: 'player' | 'boss' | 'add' =
+          fromUnit?.unitKind === 'BOSS' ||
+          fromUnit?.classId === 'BOSS' ||
+          hv.fromUnitId === 'boss' ||
+          hv.fromUnitId?.startsWith('boss')
+            ? 'boss'
+            : fromUnit?.unitKind === 'ADD' ||
+                fromUnit?.role === 'ENEMY' ||
+                hv.fromUnitId?.startsWith('add_') ||
+                hv.fromUnitId?.startsWith('trash_')
+              ? 'add'
+              : 'player';
+        const gmScaleMult = resolveGmVfxScaleMultForEntry(actorTierForGm, hv.kind);
+        const isTargetWidthVfx =
+          hv.kind === 'sm_resurrection_pillar' ||
+          hv.kind === 'boss_beam_resurrect' ||
+          hv.kind === 'heal_single' ||
+          (hv.kind === 'heal_aoe' && !(typeof hv.groundRadiusPx === 'number' && hv.groundRadiusPx > 0));
+        const isRadiusSizedAoe =
+          (hv.kind === 'ranged_aoe' ||
+            hv.kind === 'heal_aoe' ||
+            hv.kind === 'melee_sword_aoe' ||
+            hv.kind === 'melee_spear_aoe') &&
+          typeof hv.groundRadiusPx === 'number' &&
+          hv.groundRadiusPx > 0;
+        const baseEffScale =
+          hv.kind === 'ranged_aoe' && isRadiusSizedAoe
             ? resolveAoeParticlePixelScale(charRefScale, zoomMul)
-            : isDynamicLink
-              ? Math.round(Math.min(2.2, Math.max(0.55, hv.scale * 0.72 * zoomMul)) * 20) / 20
-              : Math.round(Math.min(2.6, Math.max(0.25, hv.scale * 0.65 * zoomMul)) * 20) / 20) *
-          vfxScaleMult;
+            : isRadiusSizedAoe
+              ? Math.max(0.25, (hv.groundRadiusPx! * zoomMul) / 36)
+              : isTargetWidthVfx && toAnchor
+                ? Math.max(0.25, toAnchor.bodyWidthPx / 44)
+                : isDynamicLink
+                  ? Math.round(Math.min(2.2, Math.max(0.55, hv.scale * 0.72 * zoomMul)) * 20) / 20
+                  : Math.round(Math.min(2.6, Math.max(0.25, hv.scale * 0.65 * zoomMul)) * 20) / 20;
+        const effScale = baseEffScale * vfxScaleMult * gmScaleMult;
         renderPixelVfx(ctx, {
           kind: hv.kind,
           theme: hv.theme,
@@ -4777,10 +4906,7 @@ export const CombatCanvas: React.FC<Props> = ({
           progress: progBucket,
           timeMs: isDynamicLink ? nowMs : bucketedTimeMs,
           scale: effScale,
-          radiusPx:
-            hv.kind === 'ranged_aoe' && typeof hv.groundRadiusPx === 'number'
-              ? hv.groundRadiusPx * zoomMul
-              : undefined,
+          radiusPx: isRadiusSizedAoe ? hv.groundRadiusPx! * zoomMul * gmScaleMult : undefined,
         });
       };
 
@@ -5041,7 +5167,11 @@ export const CombatCanvas: React.FC<Props> = ({
       const dir = e.deltaY < 0 ? 1 : e.deltaY > 0 ? -1 : 0;
       if (!dir) return;
       const isMaze = runPhaseRef.current === 'TRAVEL_RECOVERY';
-      const bounds = resolveActiveZoomBounds(isMaze, isGmModeRef.current);
+      const bounds = resolveActiveZoomBounds(
+        isMaze,
+        isGmModeRef.current,
+        dungeonTierRef.current === '20man'
+      );
       const curZoom = isMaze ? mazeZoomRef.current : bossZoomRef.current;
       const z = Math.min(
         bounds.maxZoom,
@@ -7067,13 +7197,16 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         );
         combatCanvasDebugTelemetry.runPhase = runPhase;
         combatCanvasDebugTelemetry.viewMode = viewCam.mode;
-        const mazeBounds = resolveActiveZoomBounds(true, isGmModeRef.current);
+        const mazeBounds = resolveActiveZoomBounds(true, isGmModeRef.current, is20Man);
         combatCanvasDebugTelemetry.viewZoom = Number(
           (viewCam.zoom && viewCam.zoom > 0 ? viewCam.zoom : 1).toFixed(2)
         );
         combatCanvasDebugTelemetry.viewZoomRaw = Number(mazeZoomRef.current.toFixed(2));
         combatCanvasDebugTelemetry.viewZoomMin = Number(mazeBounds.minZoom.toFixed(2));
         combatCanvasDebugTelemetry.viewZoomMax = Number(mazeBounds.maxZoom.toFixed(2));
+        combatCanvasDebugTelemetry.viewPitchDeg = Math.round(mazePitchDegRef.current);
+        combatCanvasDebugTelemetry.viewPitchMin = ISO_PITCH_DEG_MIN;
+        combatCanvasDebugTelemetry.viewPitchMax = ISO_PITCH_DEG_MAX;
         const activeMazeMobs =
           currentEncounterPack > 0
             ? (trashMobsRef.current || []).filter(
@@ -9711,13 +9844,16 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         combatCanvasDebugTelemetry.floatingTextsCount = floatingTexts?.length ?? 0;
         combatCanvasDebugTelemetry.distant2FpsCount =
           runPhase === 'BOSS_COMBAT' && units.length > 16 ? Math.min(15, units.length - 1) : 0;
-        const bossBounds = resolveActiveZoomBounds(false, isGmModeRef.current);
+        const bossBounds = resolveActiveZoomBounds(false, isGmModeRef.current, is20Man);
         combatCanvasDebugTelemetry.viewZoom = Number(
           (viewCam.zoom && viewCam.zoom > 0 ? viewCam.zoom : 1).toFixed(2)
         );
         combatCanvasDebugTelemetry.viewZoomRaw = Number(bossZoomRef.current.toFixed(2));
         combatCanvasDebugTelemetry.viewZoomMin = Number(bossBounds.minZoom.toFixed(2));
         combatCanvasDebugTelemetry.viewZoomMax = Number(bossBounds.maxZoom.toFixed(2));
+        combatCanvasDebugTelemetry.viewPitchDeg = Math.round(bossPitchDegRef.current);
+        combatCanvasDebugTelemetry.viewPitchMin = ISO_PITCH_DEG_MIN;
+        combatCanvasDebugTelemetry.viewPitchMax = ISO_PITCH_DEG_MAX;
         combatCanvasDebugTelemetry.viewMode = viewCam.mode;
         combatCanvasDebugTelemetry.runPhase = runPhase;
         combatCanvasDebugTelemetry.mazeMobNames =

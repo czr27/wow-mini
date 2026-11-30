@@ -8,6 +8,7 @@ import {
   type PixelLinkVariant,
   type PixelVfxTheme,
 } from '../canvas/pixelPaperDoll/pixelVfx.js';
+import { lookupSkillVfxBinding } from './skillVfxBindingStore.js';
 
 export type ResolvedCombatPixelVfxKind =
   | 'heal_single'
@@ -207,8 +208,50 @@ export function resolvePlayerMeleeStyle(
 /**
  * Unified combat action -> pixel VFX resolver shared by BOSS_COMBAT and tests.
  * Returns null for CAST_START / passive no-op actions that shouldn't double-spawn.
+ * Applies overrides from `skillVfxBindings.json` (and any user edits in localStorage).
  */
 export function resolveCombatActionPixelVfx(opts: {
+  action: CombatActionVfxInput;
+  actorUnit?: Unit | null;
+  targetUnit?: Unit | null;
+  playerScale: number;
+  bossScale?: number;
+  targetScale?: number;
+}): ResolvedCombatVfxSpec | null {
+  const { action: act, actorUnit, playerScale, bossScale = 0.85 } = opts;
+  if (act.kind === 'CAST_START') return null;
+
+  const base = resolveCombatActionPixelVfxCore(opts);
+  const isEnemy = isEnemyActorStrict(actorUnit, act.actorId);
+  const jsonBinding = act.spellId
+    ? lookupSkillVfxBinding({
+        classId: !isEnemy ? actorUnit?.classId : undefined,
+        specId: !isEnemy ? actorUnit?.spec : undefined,
+        bossId: isEnemy ? actorUnit?.id : undefined,
+        addName: isEnemy ? actorUnit?.name : undefined,
+        spellId: act.spellId,
+        isEnemy,
+      })
+    : null;
+
+  if (!jsonBinding) return base;
+  if (jsonBinding.vfxKind === 'none') return null;
+  if (base) {
+    return {
+      ...base,
+      kind: jsonBinding.vfxKind,
+      theme: jsonBinding.theme,
+    };
+  }
+  return {
+    kind: jsonBinding.vfxKind,
+    theme: jsonBinding.theme,
+    durationMs: jsonBinding.vfxKind.startsWith('melee_') ? 380 : 520,
+    scaleMult: isEnemy ? bossScale : playerScale,
+  };
+}
+
+function resolveCombatActionPixelVfxCore(opts: {
   action: CombatActionVfxInput;
   actorUnit?: Unit | null;
   targetUnit?: Unit | null;

@@ -14,6 +14,10 @@ import {
   GLOBAL_CHARACTER_SCALE,
   GLOBAL_MONSTER_SCALE,
   getCombatCanvasDebugTelemetry,
+  getGmVfxScaleOverrides,
+  setGmVfxScaleOverrides,
+  resetGmVfxScaleOverrides,
+  type GmVfxScaleOverrides,
 } from '../canvas/CombatCanvas.js';
 import { getAllTieredSpriteCacheStats } from '../canvas/pixelPaperDoll/pixelCore.js';
 import { getGeneralRingCacheStats } from '../canvas/pixelPaperDoll/pixelVfx.js';
@@ -91,6 +95,10 @@ export const GmPanel: React.FC<Props> = ({
   const [ringCacheStats, setRingCacheStats] = useState(() =>
     getGeneralRingCacheStats()
   );
+  const [gmVfxScales, setGmVfxScales] = useState<GmVfxScaleOverrides>(() =>
+    getGmVfxScaleOverrides()
+  );
+  const [showVfxScaleControls, setShowVfxScaleControls] = useState(false);
   const [lastFeedback, setLastFeedback] = useState<string | null>(null);
   const dragOffsetRef = useRef({ x: 0, y: 0 });
   const hasMovedRef = useRef(false);
@@ -579,6 +587,17 @@ export const GmPanel: React.FC<Props> = ({
               )}
               <button
                 type="button"
+                onClick={() => setShowVfxScaleControls((v) => !v)}
+                className={`col-span-2 px-2 py-1 rounded border font-semibold cursor-pointer ${
+                  showVfxScaleControls
+                    ? 'bg-fuchsia-800/80 border-fuchsia-400 text-fuchsia-100'
+                    : 'bg-slate-800/80 hover:bg-slate-700 border-slate-600/60 text-slate-200'
+                }`}
+              >
+                {showVfxScaleControls ? '🙈 收起特效比例 (0.1~100x)' : '✨ 特效比例调校 (0.1~100x)'}
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   const next = !showCacheStats;
                   setShowCacheStats(next);
@@ -597,6 +616,63 @@ export const GmPanel: React.FC<Props> = ({
                 {showCacheStats ? '🙈 隐藏调试信息' : '🛠️ 显示调试信息'}
               </button>
             </div>
+            {showVfxScaleControls && (
+              <div className="mt-1.5 rounded bg-slate-950/90 border border-fuchsia-500/35 px-2 py-1.5 text-[9.5px] text-fuchsia-100 space-y-1.5">
+                <div className="flex items-center justify-between font-bold text-fuchsia-300">
+                  <span>特效比例倍率（0.1x ~ 100x）</span>
+                  <button
+                    type="button"
+                    onClick={() => setGmVfxScales(resetGmVfxScaleOverrides())}
+                    className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-fuchsia-400/40 text-[9px] text-fuchsia-200 cursor-pointer"
+                  >
+                    重置 1x
+                  </button>
+                </div>
+                {(
+                  [
+                    ['人物·近战单体', 'playerMeleeSingle'],
+                    ['人物·AoE', 'playerMeleeAoe'],
+                    ['人物·远程投掷', 'playerRanged'],
+                    ['Boss·近战单体', 'bossMeleeSingle'],
+                    ['Boss·AoE', 'bossMeleeAoe'],
+                    ['Boss·远程投掷', 'bossRanged'],
+                    ['怪物·近战单体', 'addMeleeSingle'],
+                    ['怪物·AoE', 'addMeleeAoe'],
+                    ['怪物·远程投掷', 'addRanged'],
+                  ] as Array<[string, keyof GmVfxScaleOverrides]>
+                ).map(([label, key]) => (
+                  <label key={key} className="flex items-center justify-between gap-1.5">
+                    <span className="text-slate-300 truncate w-[86px]">{label}</span>
+                    <input
+                      type="range"
+                      min={-1}
+                      max={2}
+                      step={0.05}
+                      value={Math.log10(Math.max(0.1, gmVfxScales[key]))}
+                      onChange={(e) => {
+                        const nextVal = Math.pow(10, Number(e.target.value));
+                        setGmVfxScales(setGmVfxScaleOverrides({ [key]: nextVal }));
+                      }}
+                      className="flex-1 accent-fuchsia-400 cursor-pointer"
+                    />
+                    <input
+                      type="number"
+                      min={0.1}
+                      max={100}
+                      step={0.1}
+                      value={gmVfxScales[key]}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        if (Number.isFinite(v)) {
+                          setGmVfxScales(setGmVfxScaleOverrides({ [key]: v }));
+                        }
+                      }}
+                      className="w-12 px-1 py-0.5 rounded bg-slate-900 border border-slate-700 text-right tabular-nums text-fuchsia-200"
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
             {showCacheStats && (() => {
               const totalSize =
                 cacheStatsSnapshot.character.size +
@@ -680,6 +756,11 @@ export const GmPanel: React.FC<Props> = ({
                       视角范围: [{canvasTelemetry.viewZoomMin}, {canvasTelemetry.viewZoomMax}]
                     </span>
                     <span>倍率: {canvasTelemetry.viewZoomRaw}x</span>
+                  </div>
+                  <div className="text-[9px] text-indigo-200/90 flex items-center justify-between">
+                    <span>
+                      俯仰(Pitch): {canvasTelemetry.viewPitchDeg}° [{canvasTelemetry.viewPitchMin}°, {canvasTelemetry.viewPitchMax}°]
+                    </span>
                   </div>
                   <div className="text-[9px] text-amber-300/95 border-t border-white/10 pt-1 break-words">
                     <span>

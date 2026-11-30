@@ -313,6 +313,7 @@
       <button type="button" class="tab-pill ready" data-batch="dragonsoul"><span class="dot"></span>9. 巨龙之魂（8 Boss）</button>
       <button type="button" class="tab-pill ready" data-batch="common"><span class="dot"></span>10. 通用物件 · 墓碑/图腾/圣光井/宠物</button>
       <button type="button" class="tab-pill ready" data-batch="icons"><span class="dot"></span>11. 技能图标像素化审批（468 项）</button>
+      <button type="button" class="tab-pill ready" data-batch="skill-vfx-json"><span class="dot"></span>12. 技能特效 &amp; 颜色绑定 JSON</button>
     </div>
 
     <!-- ==================== 页签 1：全 6 副本元素盘点 ==================== -->
@@ -823,6 +824,56 @@
           <div style="margin-top:14px;text-align:center;">
             <button type="button" class="primary" id="btn-icon-load-more" style="display:none;">加载更多</button>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-section" id="section-skill-vfx-json">
+      <div class="card">
+        <h2>
+          技能特效 &amp; 颜色绑定编辑器（自动导入最新 skillVfxBindings.json）
+          <span class="badge" id="vfx-json-summary">加载中...</span>
+        </h2>
+        <div class="ctrl-grid">
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">浏览分类</span>
+            <button type="button" class="active" data-vfx-json-scope="classes">全 10 职业 · 专精技能</button>
+            <button type="button" data-vfx-json-scope="bosses">全 6 副本 · Boss 技能</button>
+            <button type="button" data-vfx-json-scope="adds">全 6 副本 · 小怪攻击</button>
+            <select id="sel-vfx-json-group" style="background:#0a0e14;color:#f1f5f9;border:1px solid rgba(245,198,92,0.32);border-radius:6px;padding:5px 8px;font-size:12px;"></select>
+            <input type="text" id="input-vfx-json-search" placeholder="搜索技能名 / spellId / 描述..." style="background:#0a0e14;color:#f1f5f9;border:1px solid rgba(245,198,92,0.32);border-radius:6px;padding:5px 10px;font-size:12px;width:230px;" />
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">批量改色</span>
+            <select id="sel-vfx-json-batch-unit" style="background:#0a0e14;color:#f1f5f9;border:1px solid rgba(245,198,92,0.32);border-radius:6px;padding:5px 8px;font-size:12px;min-width:170px;"></select>
+            <select id="sel-vfx-json-batch-theme" style="background:#0a0e14;color:#f1f5f9;border:1px solid rgba(245,198,92,0.32);border-radius:6px;padding:5px 8px;font-size:12px;"></select>
+            <button type="button" class="primary" id="btn-vfx-json-batch-apply">🎨 一键覆盖该对象全部颜色</button>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-lbl">JSON 保存</span>
+            <button type="button" class="primary" id="btn-vfx-json-save-disk">💾 直接覆盖保存 JSON（原版自动重命名备份）</button>
+            <button type="button" id="btn-vfx-json-copy">📋 复制 JSON</button>
+            <button type="button" id="btn-vfx-json-reload">🔄 重新导入最新 JSON</button>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;">
+              <span>📂 导入外部 JSON</span>
+              <input type="file" id="input-vfx-json-import" accept=".json,application/json" style="font-size:11px;color:var(--muted);" />
+            </label>
+            <span id="vfx-json-status" style="font-size:11.5px;color:var(--jade);margin-left:auto;"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="display:grid;grid-template-columns:1fr 280px;gap:14px;align-items:start;">
+        <div>
+          <div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">
+            提示：同职业同名技能合并只需设置一次；鼠标悬停查看技能描述；绑定特效下拉框会将当前职业 / Boss / 小怪已选过的特效按原顺序置顶；修改后点击「直接覆盖保存 JSON」自动重命名备份原版并覆盖。
+          </div>
+          <div id="vfx-json-table-wrap" style="max-height:560px;overflow:auto;border:1px solid rgba(245,198,92,0.22);border-radius:8px;"></div>
+        </div>
+        <div style="background:#0d131d;border:1px solid rgba(245,198,92,0.25);border-radius:10px;padding:12px;">
+          <div style="font-size:12.5px;font-weight:700;color:var(--gold);margin-bottom:6px;" id="vfx-json-preview-title">悬停或点击技能预览特效</div>
+          <canvas id="vfx-json-preview-canvas" width="248" height="180" style="width:100%;border-radius:8px;background:#070a10;border:1px solid rgba(148,163,184,0.2);"></canvas>
+          <div id="vfx-json-preview-desc" style="margin-top:8px;font-size:11.5px;color:#cbd5e1;min-height:48px;"></div>
         </div>
       </div>
     </section>
