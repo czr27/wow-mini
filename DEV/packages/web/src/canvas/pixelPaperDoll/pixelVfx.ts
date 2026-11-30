@@ -1516,7 +1516,8 @@ export function renderPixelVfx(ctx: CanvasRenderingContext2D, p: PixelVfxDrawPar
         beamBuf.rect(sparkX - 1, sparkY - 1, 2, 2, `rgba(255, 255, 255, ${sparkFade.toFixed(2)})`);
       }
 
-      blitPixelCanvas(ctx, beamBuf.canvas, p.toX, p.toY, scale, 1, 'center', baseY);
+      // 复活术光环：50% 透明
+      blitPixelCanvas(ctx, beamBuf.canvas, p.toX, p.toY, scale, 0.5, 'center', baseY);
       break;
     }
 
@@ -1570,7 +1571,8 @@ export function renderPixelVfx(ctx: CanvasRenderingContext2D, p: PixelVfxDrawPar
         beamBuf.rect(px - 1, py - 1, 2, 3, hexToRgba(sparkHex, visibility));
       }
 
-      blitPixelCanvas(ctx, beamBuf.canvas, p.toX, p.toY, scale, 1, 'center', baseY);
+      // 复活术光环：50% 透明
+      blitPixelCanvas(ctx, beamBuf.canvas, p.toX, p.toY, scale, 0.5, 'center', baseY);
       break;
     }
 

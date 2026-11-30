@@ -438,7 +438,32 @@ export function resolveCombatActionPixelVfx(opts: {
     };
   }
 
-  // 4) Player / Friendly AI actions: consult ClassRegistry spell school/range + weapon binding
+  // 4) Knockback skills: single-target → 突刺 (melee_spear_single), AoE → 横扫 (melee_sword_aoe)
+  const isKnockbackSpell =
+    act.kind === 'KNOCKBACK' ||
+    /knockback|typhoon|thunderstorm|blast_wave|shockwave|whiplash|gust_of_wind|击退|台风|雷霆风暴|冲击波|震荡波/i.test(
+      spText
+    );
+  if (isKnockbackSpell) {
+    const isKnockbackAoe =
+      spellDef?.targetType === 'AOE_ENEMY' ||
+      /typhoon|thunderstorm|blast_wave|shockwave|台风|雷霆风暴|冲击波|震荡波/i.test(spText) ||
+      (typeof act.radius === 'number' && act.radius > 0);
+    const resolvedTheme =
+      schoolTheme && schoolTheme !== 'physical'
+        ? schoolTheme
+        : inferThemeFromSpellText(spText, themeClassId, 'physical');
+    return {
+      kind: isKnockbackAoe ? 'melee_sword_aoe' : 'melee_spear_single',
+      theme: resolvedTheme,
+      durationMs: isKnockbackAoe ? 520 : 320,
+      useActorAsTarget: false,
+      scaleMult: playerScale * (isKnockbackAoe ? 0.9 : 0.78),
+      dedupeRadius: isKnockbackAoe ? 36 : undefined,
+    };
+  }
+
+  // 5) Player / Friendly AI actions: consult ClassRegistry spell school/range + weapon binding
   const isSpecMelee = isMeleeClassSpec(actorUnit?.classId, actorUnit?.spec);
   const spellIsExplicitRanged =
     act.kind === 'RANGED' ||
@@ -520,6 +545,42 @@ export function resolveCombatActionPixelVfx(opts: {
     dedupeRadius: isRangedAoe ? 36 : undefined,
     maxRangePx: actorUnit?.isPlayer ? 360 : undefined,
   };
+}
+
+/**
+ * Compute actual world-space coordinates for a combat VFX entry (used for camera depth sorting).
+ * Kept separate from draw anchor endpoints (e.g. projectile draws weaponPos -> bodyCenter arc,
+ * while actualPos tracks the physical trajectory along the ground/flight path).
+ */
+export function resolveCombatVfxActualPos(opts: {
+  kind: ResolvedCombatPixelVfxKind | 'cc_imprison';
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  progress: number;
+}): { x: number; y: number } {
+  const { kind, fromX, fromY, toX, toY, progress } = opts;
+  if (kind === 'ranged_single') {
+    const fastT = Math.min(1, (((progress % 1) + 1) % 1) * 2);
+    const ft = Math.min(1, fastT / 0.72);
+    return {
+      x: fromX + (toX - fromX) * ft,
+      y: fromY + (toY - fromY) * ft,
+    };
+  }
+  if (kind === 'melee_spear_aoe' || kind === 'boss_cone') {
+    return { x: fromX, y: fromY };
+  }
+  if (
+    kind === 'link_tether' ||
+    kind === 'chain_bounce' ||
+    kind === 'sh_death_pact_beam' ||
+    kind === 'charge_afterimage'
+  ) {
+    return { x: (fromX + toX) * 0.5, y: (fromY + toY) * 0.5 };
+  }
+  return { x: toX, y: toY };
 }
 
 /**
@@ -967,16 +1028,17 @@ export function resolveVfxScreenEndpoints(opts: {
     case 'link_tether':
     case 'chain_bounce':
     case 'sh_death_pact_beam':
-    case 'boss_beam_resurrect':
     case 'melee_sword_single':
     case 'melee_spear_single':
-    case 'heal_single':
     case 'ward_shield':
       return {
         from: fromPoint,
         to: toAnchor ? { ...toAnchor.bodyCenter } : { ...fallbackTo },
       };
 
+    // 回春术/单体治疗光柱与复活术光柱均以脚部中点 (bottomCenter) 为底部锚点向上升腾
+    case 'heal_single':
+    case 'boss_beam_resurrect':
     case 'ranged_aoe':
     case 'general_ring':
     case 'boss_ground':

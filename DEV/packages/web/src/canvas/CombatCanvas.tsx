@@ -143,6 +143,11 @@ import {
   resolveClassFootCenterOffsetY,
   type RenderedUnitHitRecord,
 } from './unitSpriteHitTest.js';
+import {
+  compareRenderDrawables,
+  RENDER_LAYER_PRIORITY,
+  RENDER_PREEMPTION_PRIORITY,
+} from './renderLayerSystem.js';
 import { drawFiveManBossFallback } from './fiveManBossModels.js';
 import {
   NEON_INK,
@@ -2366,12 +2371,20 @@ function drawEnemyAddModel(
             zoom: 1,
           })
         : Math.atan2(targetRef.y - pos.y, targetRef.x - pos.x);
+    const isTranslucentIceBarrier = dsExtraAddId === 'ice_tomb';
+    if (isTranslucentIceBarrier) {
+      ctx.save();
+      ctx.globalAlpha *= 0.5;
+    }
     renderDsAddPixel(ctx, pos.x, pos.y + addSpriteOffsetY, {
       addId: dsExtraAddId,
       rad: addRad,
       timeMs: spriteAnimTimeMsRef.current,
       scale: addSpriteScale,
     });
+    if (isTranslucentIceBarrier) {
+      ctx.restore();
+    }
     if (opts?.showName) {
       ctx.save();
       ctx.font = 'bold 10px sans-serif';
@@ -4571,7 +4584,13 @@ export const CombatCanvas: React.FC<Props> = ({
       is20ManMode: boolean,
       vfxScaleMult = 1,
       depthOpts?: {
-        collectDepthItems?: Array<{ depth: number; paint: () => void }>;
+        collectDepthItems?: Array<{
+          depth: number;
+          layerPriority?: number;
+          preemptionPriority?: number;
+          spawnOrder?: number;
+          paint: () => void;
+        }>;
         resolveDepthAt?: (wx: number, wy: number) => number;
         charScale?: number;
       }
@@ -4758,6 +4777,12 @@ export const CombatCanvas: React.FC<Props> = ({
           });
           depthOpts.collectDepthItems.push({
             depth: vfxDepth,
+            layerPriority: RENDER_LAYER_PRIORITY.WORLD_ENTITY,
+            preemptionPriority:
+              hv.kind === 'ranged_single'
+                ? RENDER_PREEMPTION_PRIORITY.PROJECTILE
+                : RENDER_PREEMPTION_PRIORITY.VFX_LIGHT,
+            spawnOrder: hv.startedAtMs,
             paint: () => {
               enterScreenSpaceFromIso(ctx, viewCam);
               ctx.save();
@@ -7943,6 +7968,11 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         if (dsPropForEffect) {
           const drawDs = () => {
             withUprightAt(ctx, viewCam, { x: effect.x, y: effect.y }, (sp) => {
+              const isShelterPillar = dsPropForEffect === 'ds_pillar';
+              if (isShelterPillar) {
+                ctx.save();
+                ctx.globalAlpha *= 0.5;
+              }
               renderDsPropPixel(
                 ctx,
                 sp.x,
@@ -7954,6 +7984,9 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
                   ? 'bottom-center'
                   : 'center'
               );
+              if (isShelterPillar) {
+                ctx.restore();
+              }
             });
           };
           if (
@@ -8829,8 +8862,19 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
       // ISO: closer-to-camera items paint later so Boss/pillars naturally occlude back-side fighting
       {
         renderedUnitHitRecordsRef.current = [];
-        type DepthSprite = { depth: number; paint: () => void };
-        const sprites: DepthSprite[] = [...sceneUprightProps];
+        type DepthSprite = {
+          depth: number;
+          layerPriority?: number;
+          preemptionPriority?: number;
+          spawnOrder?: number;
+          paint: () => void;
+        };
+        const sprites: DepthSprite[] = sceneUprightProps.map((item, idx) => ({
+          ...item,
+          layerPriority: RENDER_LAYER_PRIORITY.WORLD_ENTITY,
+          preemptionPriority: RENDER_PREEMPTION_PRIORITY.TERRAIN,
+          spawnOrder: idx,
+        }));
         const camMode = viewCam.mode;
         const camYaw = viewCam.yawRad ?? 0;
         const camPitch = viewCam.pitchSin ?? 0.72;
@@ -8873,6 +8917,8 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
             const bossDepth = getCachedDepth(`boss_${bossUnit.id}`, bPos.x, bPos.y);
             sprites.push({
               depth: bossDepth,
+              layerPriority: RENDER_LAYER_PRIORITY.WORLD_ENTITY,
+              preemptionPriority: RENDER_PREEMPTION_PRIORITY.BOSS,
               paint: () => {
                 withUprightAt(ctx, viewCam, bPos, (sp) => {
                   captureUnitSpriteHit(bossUnit.id, bossDepth, () => {
@@ -8904,6 +8950,8 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
           const addDepth = getCachedDepth(`add_${add.id}`, aPos.x, aPos.y);
           sprites.push({
             depth: addDepth,
+            layerPriority: RENDER_LAYER_PRIORITY.WORLD_ENTITY,
+            preemptionPriority: RENDER_PREEMPTION_PRIORITY.ADD,
             paint: () => {
               withUprightAt(ctx, viewCam, aPos, (sp) => {
                 captureUnitSpriteHit(add.id, addDepth, () => {
@@ -8990,6 +9038,8 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
           const unitDepth = getCachedDepth(`unit_${u.id}`, pos.x, pos.y);
           sprites.push({
             depth: unitDepth,
+            layerPriority: RENDER_LAYER_PRIORITY.WORLD_ENTITY,
+            preemptionPriority: RENDER_PREEMPTION_PRIORITY.CHARACTER,
             paint: () => {
               withUprightAt(ctx, viewCam, pos, (sp) => {
                 const isAsphyxiated = Boolean(u.buffs?.some((b) => b.spellId === 'asphyxiate'));
@@ -9066,6 +9116,8 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
             0.25;
           sprites.push({
             depth: beamDepth,
+            layerPriority: RENDER_LAYER_PRIORITY.WORLD_ENTITY,
+            preemptionPriority: RENDER_PREEMPTION_PRIORITY.VFX_LIGHT,
             paint: () => {
               const aSp = worldToView(beam.fromX, beam.fromY, viewCam);
               const bSp = worldToView(beam.toX, beam.toY, viewCam);
@@ -9148,6 +9200,8 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
           if (!uPos) continue;
           sprites.push({
             depth: viewDepthKey(uPos.x, uPos.y, viewCam) + 0.3,
+            layerPriority: RENDER_LAYER_PRIORITY.WORLD_ENTITY,
+            preemptionPriority: RENDER_PREEMPTION_PRIORITY.VFX_LIGHT,
             paint: () => {
               withUprightAt(ctx, viewCam, uPos, (sp) => {
                 renderPixelVfx(ctx, {
@@ -9166,7 +9220,26 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
           });
         }
 
-        sprites.sort((a, b) => a.depth - b.depth);
+        // 统一图层优先级 → 摄像距离 → 抢占优先级（光效 > 投掷物 > 角色 > 地形）→ 出现顺序（后出现优先）
+        sprites.forEach((item, idx) => {
+          if (item.spawnOrder == null) item.spawnOrder = idx + 1;
+        });
+        sprites.sort((a, b) =>
+          compareRenderDrawables(
+            {
+              layerPriority: a.layerPriority ?? RENDER_LAYER_PRIORITY.WORLD_ENTITY,
+              cameraDepth: a.depth,
+              preemptionPriority: a.preemptionPriority ?? RENDER_PREEMPTION_PRIORITY.CHARACTER,
+              spawnOrder: a.spawnOrder ?? 0,
+            },
+            {
+              layerPriority: b.layerPriority ?? RENDER_LAYER_PRIORITY.WORLD_ENTITY,
+              cameraDepth: b.depth,
+              preemptionPriority: b.preemptionPriority ?? RENDER_PREEMPTION_PRIORITY.CHARACTER,
+              spawnOrder: b.spawnOrder ?? 0,
+            }
+          )
+        );
         for (const s of sprites) s.paint();
       }
       const afterSpritesPerf = performance.now();
