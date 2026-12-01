@@ -173,6 +173,7 @@ export class BaseBossAI {
           rule &&
           rule.announceOnCast &&
           cs.castTimeMs > 2500 &&
+          cs.id !== 'hour_of_twilight' &&
           this.dbmVoicedCastKey !== `${cs.id}_${cs.lastCastMs}` &&
           cs.castTimeMs - this.currentCasting.elapsedMs <= 2000 &&
           typeof engine.emitDbmAlert === 'function'
@@ -352,8 +353,9 @@ export class BaseBossAI {
     if (!rule || !rule.announceOnCast) return;
     if (phase === 'INSTANT' && rule.severity === 'INFO') return;
     const prefix = phase === 'CAST_START' ? '正在施放' : '首领技能';
-    // 长读条（>2.5s）开始时只出文字，语音推迟到读条剩余约 2s 再喊，避免提前 5~9 秒
-    const deferVoice = phase === 'CAST_START' && skill.castTimeMs > 2500;
+    // 长读条（>2.5s）开始时只出文字，语音推迟到读条剩余约 2s 再喊，避免提前 5~9 秒；
+    // 暮光时刻（5s）需要在读条开始瞬间立刻语音 + 横幅提醒玩家按英勇意志，不延迟。
+    const deferVoice = phase === 'CAST_START' && skill.castTimeMs > 2500 && skill.id !== 'hour_of_twilight';
     engine.emitDbmAlert({
       title: `${prefix}：${skill.name}`,
       advice: rule.advice,

@@ -18,6 +18,15 @@ export type ConfirmGroundTargetCtx = {
   triggerCooldown: (spellId: string, totalCdMs: number) => void;
   triggerGcd: (spellId?: string) => void;
   clearGroundTarget: () => void;
+  /** 启动需要读条的地面目标技能（如治疗之雨 2s 读条；打断不生效且不进 CD） */
+  startGroundCast?: (opts: {
+    spellId: string;
+    spellName: string;
+    castTimeMs: number;
+    totalCdMs: number;
+    x: number;
+    y: number;
+  }) => void;
   /** Network guest: forward placement to host instead of resolving locally */
   isNetworkGuest?: boolean;
   netConnected?: boolean;
@@ -69,6 +78,20 @@ export function confirmGroundTarget(ctx: ConfirmGroundTargetCtx): void {
   }
 
   const normGround = getSpellByAnyId(spellId, player.classId);
+  // 治疗之雨：点击地形位置后进入 2 秒读条，读条成功再真正放置并进入 CD（打断不生效且不扣蓝/不进 CD）
+  if ((spellId === 'healing_rain' || spellId === 'shaman_healing_rain') && ctx.startGroundCast) {
+    ctx.startGroundCast({
+      spellId: 'healing_rain',
+      spellName: slot?.name || '治疗之雨',
+      castTimeMs: normGround?.castTimeMs && normGround.castTimeMs > 0 ? normGround.castTimeMs : 2000,
+      totalCdMs: totalCdMs || 10000,
+      x,
+      y,
+    });
+    clearGroundTarget();
+    return;
+  }
+
   const manaCost =
     normGround?.resourceKind === 'MANA'
       ? normGround.resourceCostAmount

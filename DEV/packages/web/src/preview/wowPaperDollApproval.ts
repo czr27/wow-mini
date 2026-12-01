@@ -16,22 +16,40 @@ import {
 } from '../canvas/pixelPaperDoll/pixelCore';
 import {
   renderWowClassPixel64,
+  WOW_CLASS_FEET_Y_OFFSET_PER_SCALE,
   WOW_CLASSES_META,
   type WowClassId,
 } from '../canvas/pixelPaperDoll/classModels';
 import {
+  isWrapAroundSplitVfxKind,
   PIXEL_VFX_CATALOG,
   renderPixelVfx,
   type PixelVfxKind,
   type PixelVfxTheme,
 } from '../canvas/pixelPaperDoll/pixelVfx';
 import {
+  buildUnitAnchorGeometry,
+  cloneVfxAnchorProfile,
+  formatVfxAnchorSummary,
+  renderPixelVfxAnchored,
+  type VfxAnchorProfile,
+} from '../canvas/vfxAnchorSystem';
+import {
+  drawVfxAnchorPlanOverlay,
+  mountVfxAnchorProfileEditor,
+} from './vfxAnchorEditorWidget';
+import {
   applyBatchThemeToUnit,
+  applyBatchVfxKindOverride,
   collectUsedVfxKindsForUnit,
   getActiveSkillVfxCatalog,
+  getEffectiveVfxDefaultAnchor,
   orderVfxOptionsWithPinned,
   resetActiveSkillVfxCatalog,
+  resetAllManualEditMarks,
+  resolveSkillEffectiveAnchorProfile,
   saveActiveSkillVfxCatalog,
+  setVfxDefaultAnchor,
   syncClassSkillByName,
   type BatchUnitTarget,
   type SkillVfxBindingEntry,
@@ -517,6 +535,24 @@ function drawZulGurubRuinsFloor(
   }
 }
 
+function drawApprovalAnchorDot(
+  ctx: CanvasRenderingContext2D,
+  ax: number,
+  ay: number,
+  color = '#ef4444',
+  r = 3.5
+) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(ax, ay, r, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = '#ffffff';
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawStoneFloor(ctx: CanvasRenderingContext2D, w: number, h: number) {
   const bg = ctx.createRadialGradient(w * 0.5, h * 0.46, 16, w * 0.5, h * 0.5, w * 0.72);
   bg.addColorStop(0, '#273146');
@@ -900,18 +936,114 @@ function bootApprovalCenter() {
   }
   updateSelectedBadge();
 
-  // ==================== 页签 2：10 类像素战斗特效卡片 ====================
+  // ==================== 页签 2：全部像素战斗特效卡片 & 默认锚点配置 ====================
   const vfxGridEl = document.getElementById('vfx-grid');
   const vfxCanvases = new Map<PixelVfxKind, HTMLCanvasElement>();
   const vfxCardEls = new Map<PixelVfxKind, HTMLElement>();
+  const vfxCardAnchorBadgeEls = new Map<PixelVfxKind, HTMLElement>();
   const vfxStageBadge = document.getElementById('vfx-stage-badge');
+  const vfxAnchorKindBadge = document.getElementById('vfx-anchor-kind-badge');
+  const vfxDefaultAnchorEditorEl = document.getElementById('vfx-default-anchor-editor');
+  const vfxDefaultAnchorStatusEl = document.getElementById('vfx-default-anchor-status');
+  const btnVfxDefaultAnchorSave = document.getElementById('btn-vfx-default-anchor-save');
+  const btnVfxDefaultAnchorReset = document.getElementById('btn-vfx-default-anchor-reset');
+
+  let vfxAnchorDraft: VfxAnchorProfile = getEffectiveVfxDefaultAnchor(state.selectedVfx);
+  let vfxDefaultAnchorEditor: ReturnType<typeof mountVfxAnchorProfileEditor> | null = null;
+
+  const setVfxAnchorStatus = (msg: string, isErr = false) => {
+    if (!vfxDefaultAnchorStatusEl) return;
+    vfxDefaultAnchorStatusEl.textContent = msg;
+    vfxDefaultAnchorStatusEl.style.color = isErr ? '#f87171' : '#34d399';
+  };
+
+  const refreshVfxCardAnchorBadges = () => {
+    const cat = getActiveSkillVfxCatalog();
+    for (const meta of PIXEL_VFX_CATALOG) {
+      const badge = vfxCardAnchorBadgeEls.get(meta.id);
+      if (!badge) continue;
+      const prof = getEffectiveVfxDefaultAnchor(meta.id, cat);
+      const isCustom = Boolean(cat.vfxDefaultAnchors?.[meta.id]);
+      badge.textContent = `${isCustom ? '★ ' : ''}${formatVfxAnchorSummary(prof)}`;
+      badge.style.color = isCustom ? '#fde047' : '#38bdf8';
+    }
+  };
+
+  const persistVfxDefaultAnchorToDisk = async (
+    kind: PixelVfxKind,
+    profile: VfxAnchorProfile | null,
+    label: string
+  ) => {
+    const cat = getActiveSkillVfxCatalog();
+    setVfxDefaultAnchor(cat, kind, profile);
+    saveActiveSkillVfxCatalog(cat);
+    refreshVfxCardAnchorBadges();
+    window.dispatchEvent(new CustomEvent('vfx_catalog_updated'));
+    try {
+      const resp = await fetch('/api/skill-vfx-bindings/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cat),
+      });
+      const data = (await resp.json()) as { ok?: boolean; backupFile?: string; error?: string };
+      if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+      setVfxAnchorStatus(`${label}（已写入 JSON）`);
+    } catch (err) {
+      setVfxAnchorStatus(
+        `${label}（仅本地缓存：${err instanceof Error ? err.message : String(err)}）`,
+        true
+      );
+    }
+  };
 
   function updateVfxBadge() {
     const meta = PIXEL_VFX_CATALOG.find((m) => m.id === state.selectedVfx)!;
+    const prof = getEffectiveVfxDefaultAnchor(state.selectedVfx);
+    vfxAnchorDraft = cloneVfxAnchorProfile(prof);
     if (vfxStageBadge) {
-      vfxStageBadge.textContent = `${meta.category} · ${meta.name}（${meta.examples}）`;
+      vfxStageBadge.textContent = `${meta.category} · ${meta.name}（${formatVfxAnchorSummary(prof)}）`;
     }
+    if (vfxAnchorKindBadge) {
+      vfxAnchorKindBadge.textContent = `${meta.name} (${meta.id})`;
+    }
+    vfxDefaultAnchorEditor?.setValue(vfxAnchorDraft, state.selectedVfx, false);
   }
+
+  if (vfxDefaultAnchorEditorEl) {
+    vfxDefaultAnchorEditor = mountVfxAnchorProfileEditor(vfxDefaultAnchorEditorEl, {
+      onChange: (nextProfile) => {
+        vfxAnchorDraft = cloneVfxAnchorProfile(nextProfile);
+        const cat = getActiveSkillVfxCatalog();
+        setVfxDefaultAnchor(cat, state.selectedVfx, vfxAnchorDraft);
+        saveActiveSkillVfxCatalog(cat);
+        refreshVfxCardAnchorBadges();
+        const meta = PIXEL_VFX_CATALOG.find((m) => m.id === state.selectedVfx)!;
+        if (vfxStageBadge) {
+          vfxStageBadge.textContent = `${meta.category} · ${meta.name}（${formatVfxAnchorSummary(vfxAnchorDraft)}）`;
+        }
+        setVfxAnchorStatus('已在演武台实时生效（点击保存可覆盖写入磁盘 JSON）');
+        window.dispatchEvent(new CustomEvent('vfx_catalog_updated'));
+      },
+    });
+  }
+
+  btnVfxDefaultAnchorSave?.addEventListener('click', () => {
+    const meta = PIXEL_VFX_CATALOG.find((m) => m.id === state.selectedVfx)!;
+    void persistVfxDefaultAnchorToDisk(
+      state.selectedVfx,
+      vfxAnchorDraft,
+      `已保存「${meta.name}」默认锚点`
+    );
+  });
+
+  btnVfxDefaultAnchorReset?.addEventListener('click', () => {
+    const meta = PIXEL_VFX_CATALOG.find((m) => m.id === state.selectedVfx)!;
+    void persistVfxDefaultAnchorToDisk(
+      state.selectedVfx,
+      null,
+      `已恢复「${meta.name}」内置默认锚点`
+    ).then(() => updateVfxBadge());
+  });
 
   if (vfxGridEl) {
     vfxGridEl.innerHTML = '';
@@ -926,11 +1058,14 @@ function bootApprovalCenter() {
         <div class="unit-canvas-wrap">
           <canvas width="310" height="176"></canvas>
         </div>
+        <div class="vfx-anchor-badge" style="font-size:10.5px;color:#38bdf8;margin-bottom:4px;font-family:Consolas,monospace;"></div>
         <div class="unit-sig"><b style="color:#e2e8f0">${meta.examples}</b><br/>${meta.desc}</div>
       `;
       const cv = card.querySelector('canvas')!;
+      const anchorBadge = card.querySelector<HTMLElement>('.vfx-anchor-badge')!;
       vfxCanvases.set(meta.id, cv);
       vfxCardEls.set(meta.id, card);
+      vfxCardAnchorBadgeEls.set(meta.id, anchorBadge);
       card.addEventListener('click', () => {
         state.selectedVfx = meta.id;
         state.vfxReplayOffsetMs = performance.now();
@@ -941,7 +1076,12 @@ function bootApprovalCenter() {
       vfxGridEl.appendChild(card);
     }
   }
+  refreshVfxCardAnchorBadges();
   updateVfxBadge();
+  window.addEventListener('vfx_catalog_updated', () => {
+    refreshVfxCardAnchorBadges();
+    updateVfxBadge();
+  });
 
   document.querySelectorAll<HTMLButtonElement>('[data-vfx-theme]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2084,6 +2224,156 @@ function bootApprovalCenter() {
     commonArena.heroTx = Math.max(70, Math.min(commonArenaCanvas.width - 70, x));
     commonArena.heroTy = Math.max(76, Math.min(commonArenaCanvas.height - 46, y));
   });
+
+  // ==================== 八向模型实际支持方向数自动检测与徽章展示 ====================
+  const dirSupportProbeCanvas = document.createElement('canvas');
+  dirSupportProbeCanvas.width = 96;
+  dirSupportProbeCanvas.height = 96;
+  const dirSupportProbeCtx = dirSupportProbeCanvas.getContext('2d', { willReadFrequently: true });
+  const dirSupportCountCache = new Map<string, number>();
+
+  function measureEightDirSupportCount(
+    cacheKey: string,
+    drawAtYaw: (ctx: CanvasRenderingContext2D, yawRad: number) => void
+  ): number {
+    const cached = dirSupportCountCache.get(cacheKey);
+    if (cached !== undefined) return cached;
+    if (!dirSupportProbeCtx) return 8;
+    const hashes = new Set<string>();
+    const W = dirSupportProbeCanvas.width;
+    const H = dirSupportProbeCanvas.height;
+    for (let d = 0; d < 8; d++) {
+      const yawRad = facingDirToRad(d as FacingDir);
+      dirSupportProbeCtx.clearRect(0, 0, W, H);
+      drawAtYaw(dirSupportProbeCtx, yawRad);
+      const data = dirSupportProbeCtx.getImageData(0, 0, W, H).data;
+      let h1 = 0x811c9dc5;
+      let h2 = 0x9e3779b9;
+      let nonZero = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const a = data[i + 3]!;
+        if (a === 0) continue;
+        nonZero++;
+        const px = (data[i]! << 24) ^ (data[i + 1]! << 16) ^ (data[i + 2]! << 8) ^ a;
+        h1 = Math.imul(h1 ^ (px ^ i), 0x01000193);
+        h2 = Math.imul(h2 ^ ((px >>> 1) ^ (i * 31)), 0x85ebca6b);
+      }
+      hashes.add(`${nonZero}:${h1 >>> 0}:${h2 >>> 0}`);
+    }
+    const count = Math.max(1, hashes.size);
+    dirSupportCountCache.set(cacheKey, count);
+    return count;
+  }
+
+  function attachDirCountBadge(canvas: HTMLCanvasElement | undefined, count: number): void {
+    const card = canvas?.closest('.unit-card');
+    const head = card?.querySelector('.unit-head');
+    if (!head || head.querySelector('.unit-dir-badge')) return;
+    const badge = document.createElement('span');
+    const cls = count >= 8 ? 'dir-ok' : count >= 4 ? 'dir-mid' : 'dir-low';
+    badge.className = `unit-dir-badge ${cls}`;
+    badge.title = `八向模型实测支持 ${count} / 8 个独立朝向`;
+    badge.textContent = `八向 ${count}/8`;
+    const tag = head.querySelector('.unit-tag');
+    if (tag) {
+      const rightWrap = document.createElement('span');
+      rightWrap.className = 'unit-head-right';
+      head.insertBefore(rightWrap, tag);
+      rightWrap.appendChild(badge);
+      rightWrap.appendChild(tag);
+    } else {
+      head.appendChild(badge);
+    }
+  }
+
+  function populateAllModelDirBadges(): void {
+    const noRing = { ring: false } as const;
+    for (const [id, cv] of cardCanvases.entries()) {
+      const cnt = measureEightDirSupportCount(`class:${id}`, (ctx, rad) =>
+        renderWowClassPixel64(ctx, 48, 52, { classId: id, rad, action: 'idle', timeMs: 0, scale: 1, layers: noRing })
+      );
+      attachDirCountBadge(cv, cnt);
+    }
+    for (const [id, cv] of sfkBossCanvases.entries()) {
+      const cnt = measureEightDirSupportCount(`sfk_boss:${id}`, (ctx, rad) =>
+        renderSfkBossPixel(ctx, 48, 50, { bossId: id, rad, action: 'idle', timeMs: 0, scale: 0.9, layers: noRing })
+      );
+      attachDirCountBadge(cv, cnt);
+    }
+    for (const [id, cv] of sfkAddCanvases.entries()) {
+      const cnt = measureEightDirSupportCount(`sfk_add:${id}`, (ctx, rad) =>
+        renderSfkAddPixel(ctx, 48, 52, { addId: id, rad, timeMs: 0, scale: 1 })
+      );
+      attachDirCountBadge(cv, cnt);
+    }
+    for (const [id, cv] of dmBossCanvases.entries()) {
+      const cnt = measureEightDirSupportCount(`dm_boss:${id}`, (ctx, rad) =>
+        renderDmBossPixel(ctx, 48, 50, { bossId: id, rad, action: 'idle', timeMs: 0, scale: 0.9, layers: noRing })
+      );
+      attachDirCountBadge(cv, cnt);
+    }
+    for (const [id, cv] of dmAddCanvases.entries()) {
+      const cnt = measureEightDirSupportCount(`dm_add:${id}`, (ctx, rad) =>
+        renderDmAddPixel(ctx, 48, 52, { addId: id, rad, timeMs: 0, scale: 1 })
+      );
+      attachDirCountBadge(cv, cnt);
+    }
+    for (const [id, cv] of zgBossCanvases.entries()) {
+      const cnt = measureEightDirSupportCount(`zg_boss:${id}`, (ctx, rad) =>
+        renderZgBossPixel(ctx, 48, 50, { bossId: id, rad, action: 'idle', timeMs: 0, scale: 0.9, layers: noRing })
+      );
+      attachDirCountBadge(cv, cnt);
+    }
+    for (const [id, cv] of zgAddCanvases.entries()) {
+      const cnt = measureEightDirSupportCount(`zg_add:${id}`, (ctx, rad) =>
+        renderZgAddPixel(ctx, 48, 52, { addId: id, rad, timeMs: 0, scale: 1 })
+      );
+      attachDirCountBadge(cv, cnt);
+    }
+    for (const [id, cv] of smBossCanvases.entries()) {
+      const cnt = measureEightDirSupportCount(`sm_boss:${id}`, (ctx, rad) =>
+        renderSmBossPixel(ctx, 48, 50, { bossId: id, rad, action: 'idle', timeMs: 0, scale: 0.9, layers: noRing })
+      );
+      attachDirCountBadge(cv, cnt);
+    }
+    for (const [id, cv] of smAddCanvases.entries()) {
+      const cnt = measureEightDirSupportCount(`sm_add:${id}`, (ctx, rad) =>
+        renderSmAddPixel(ctx, 48, 52, { addId: id, rad, timeMs: 0, scale: 1 })
+      );
+      attachDirCountBadge(cv, cnt);
+    }
+    for (const [id, cv] of shBossCanvases.entries()) {
+      const cnt = measureEightDirSupportCount(`sh_boss:${id}`, (ctx, rad) =>
+        renderShBossPixel(ctx, 48, 50, { bossId: id, rad, action: 'idle', timeMs: 0, scale: 0.9, layers: noRing })
+      );
+      attachDirCountBadge(cv, cnt);
+    }
+    for (const [id, cv] of shAddCanvases.entries()) {
+      const cnt = measureEightDirSupportCount(`sh_add:${id}`, (ctx, rad) =>
+        renderShAddPixel(ctx, 48, 52, { addId: id, rad, timeMs: 0, scale: 1 })
+      );
+      attachDirCountBadge(cv, cnt);
+    }
+    for (const [id, cv] of dsBossCanvases.entries()) {
+      const cnt = measureEightDirSupportCount(`ds_boss:${id}`, (ctx, rad) =>
+        renderDsBossPixel(ctx, 48, 50, { bossId: id, rad, action: 'idle', timeMs: 0, scale: 0.9, layers: noRing })
+      );
+      attachDirCountBadge(cv, cnt);
+    }
+    for (const [id, cv] of dsAddCanvases.entries()) {
+      const cnt = measureEightDirSupportCount(`ds_add:${id}`, (ctx, rad) =>
+        renderDsAddPixel(ctx, 48, 52, { addId: id, rad, timeMs: 0, scale: 1 })
+      );
+      attachDirCountBadge(cv, cnt);
+    }
+    for (const [id, cv] of commonPetCanvases.entries()) {
+      const cnt = measureEightDirSupportCount(`common_pet:${id}`, (ctx, rad) =>
+        renderCommonPetPixel(ctx, 48, 52, { petId: id, rad, action: 'idle', timeMs: 0, scale: 1, layers: noRing })
+      );
+      attachDirCountBadge(cv, cnt);
+    }
+  }
+  setTimeout(populateAllModelDirBadges, 0);
   const auditGridEl = document.getElementById('audit-grid');
   if (auditGridEl) {
     auditGridEl.innerHTML = DUNGEON_ELEMENTS_CATALOG.map((d) => {
@@ -2241,27 +2531,35 @@ function bootApprovalCenter() {
         if (!cv) continue;
         const ctx = cv.getContext('2d')!;
         drawStoneFloor(ctx, cv.width, cv.height);
-        renderWowClassPixel64(ctx, cv.width / 2, cv.height * 0.54, {
+        const cx = cv.width / 2;
+        const cy = cv.height * 0.54;
+        const s = 1.55;
+        renderWowClassPixel64(ctx, cx, cy, {
           classId: meta.id,
           rad: state.currentRad,
           action: state.action,
           timeMs: now,
           layers: state.layers,
-          scale: 1.55,
+          scale: s,
         });
+        drawApprovalAnchorDot(ctx, cx, cy + WOW_CLASS_FEET_Y_OFFSET_PER_SCALE * s, '#22c55e', 3.4);
       }
 
       if (closeupCanvas) {
         const ctx = closeupCanvas.getContext('2d')!;
         drawStoneFloor(ctx, closeupCanvas.width, closeupCanvas.height);
-        renderWowClassPixel64(ctx, closeupCanvas.width / 2, closeupCanvas.height * 0.56, {
+        const cx = closeupCanvas.width / 2;
+        const cy = closeupCanvas.height * 0.56;
+        const s = 2.8;
+        renderWowClassPixel64(ctx, cx, cy, {
           classId: state.selectedClass,
           rad: state.currentRad,
           action: state.action,
           timeMs: now,
           layers: state.layers,
-          scale: 2.8,
+          scale: s,
         });
+        drawApprovalAnchorDot(ctx, cx, cy + WOW_CLASS_FEET_Y_OFFSET_PER_SCALE * s, '#22c55e', 4.0);
       }
 
       if (arenaCanvas) {
@@ -2291,71 +2589,216 @@ function bootApprovalCenter() {
           ctx.restore();
         }
 
+        const arenaScale = 1.85;
         renderWowClassPixel64(ctx, arena.x, arena.y, {
           classId: state.selectedClass,
           rad: arena.rad,
           action: moving ? 'move' : state.action === 'move' ? 'idle' : state.action,
           timeMs: now,
           layers: state.layers,
-          scale: 1.85,
+          scale: arenaScale,
         });
+        drawApprovalAnchorDot(
+          ctx,
+          arena.x,
+          arena.y + WOW_CLASS_FEET_Y_OFFSET_PER_SCALE * arenaScale,
+          '#22c55e',
+          3.6
+        );
       }
     } else if (state.activeTab === 'vfx') {
       const cycleMs = 1500 / state.vfxSpeed;
       const prog = ((now - state.vfxReplayOffsetMs) % cycleMs) / cycleMs;
       const themeOpt = state.vfxThemeOverride === 'auto' ? undefined : state.vfxThemeOverride;
+      const activeCatForVfx = getActiveSkillVfxCatalog();
+      const jitterX = Math.sin(Math.floor(now / 750) * 1.9) * 0.36;
+      const jitterY = Math.cos(Math.floor(now / 750) * 2.7) * 0.36;
 
       for (const meta of PIXEL_VFX_CATALOG) {
         const cv = vfxCanvases.get(meta.id);
         if (!cv) continue;
         const ctx = cv.getContext('2d')!;
         drawStoneFloor(ctx, cv.width, cv.height);
-        const isLineProj = meta.id === 'ranged_single' || meta.id === 'melee_spear_single';
-        renderPixelVfx(ctx, {
+
+        const profile = getEffectiveVfxDefaultAnchor(meta.id, activeCatForVfx);
+        const cardSelf = buildUnitAnchorGeometry({
+          unitId: 'preview_self',
+          feetX: profile.topology === 'single' ? cv.width * 0.5 : 54,
+          feetY: profile.topology === 'single' ? cv.height * 0.68 : cv.height * 0.72,
+          bodyWidthPx: 44,
+          bodyHeightPx: 60,
+          viewFacingRad: 0,
+        });
+        const cardTarget = buildUnitAnchorGeometry({
+          unitId: 'preview_target',
+          feetX: profile.topology === 'single' ? cv.width * 0.5 : cv.width - 54,
+          feetY: profile.topology === 'single' ? cv.height * 0.68 : cv.height * 0.64,
+          bodyWidthPx: 44,
+          bodyHeightPx: 60,
+          viewFacingRad: Math.PI,
+        });
+        const cardMultiTargets = [
+          buildUnitAnchorGeometry({
+            unitId: 'mt_1',
+            feetX: 124,
+            feetY: cv.height * 0.5,
+            bodyWidthPx: 40,
+            bodyHeightPx: 54,
+            viewFacingRad: Math.PI,
+          }),
+          buildUnitAnchorGeometry({
+            unitId: 'mt_2',
+            feetX: 196,
+            feetY: cv.height * 0.8,
+            bodyWidthPx: 40,
+            bodyHeightPx: 54,
+            viewFacingRad: Math.PI,
+          }),
+          buildUnitAnchorGeometry({
+            unitId: 'mt_3',
+            feetX: 266,
+            feetY: cv.height * 0.52,
+            bodyWidthPx: 40,
+            bodyHeightPx: 54,
+            viewFacingRad: Math.PI,
+          }),
+        ];
+
+        const linkVariant =
+          meta.id === 'chain_bounce'
+            ? themeOpt === 'nature'
+              ? 'chain_heal'
+              : 'chain_lightning'
+            : meta.id === 'link_tether'
+              ? 'resonating_crystal'
+              : undefined;
+
+        const plan = renderPixelVfxAnchored(ctx, {
           kind: meta.id,
           theme: themeOpt,
-          fromX: isLineProj ? 56 : cv.width * 0.5,
-          fromY: cv.height * 0.56,
-          toX: isLineProj ? cv.width - 56 : cv.width * 0.5,
-          toY: cv.height * 0.56,
+          profile,
+          anchorContext: {
+            self: cardSelf,
+            target: cardTarget,
+            targets: cardMultiTargets,
+            fromCoord: { x: 54, y: cv.height * 0.6 },
+            toCoord: { x: cv.width * 0.5, y: cv.height * 0.56 },
+            jitterX,
+            jitterY,
+          },
           progress: prog,
           timeMs: now,
-          scale: 2.0,
+          scale:
+            profile.topology === 'dual' &&
+            (meta.id === 'sh_death_pact_beam' || meta.id === 'charge_afterimage')
+              ? 1.65
+              : 1.95,
+          linkVariant,
         });
+        drawVfxAnchorPlanOverlay(ctx, plan);
       }
 
       if (vfxArenaCanvas) {
         const ctx = vfxArenaCanvas.getContext('2d')!;
         drawStoneFloor(ctx, vfxArenaCanvas.width, vfxArenaCanvas.height);
 
+        const activeProfile = getEffectiveVfxDefaultAnchor(state.selectedVfx, activeCatForVfx);
         const { caster, target } = pickDemoClassesForVfx(state.selectedVfx);
         const isMelee =
           state.selectedVfx === 'melee_sword_single' ||
           state.selectedVfx === 'melee_sword_aoe' ||
           state.selectedVfx === 'melee_spear_single' ||
           state.selectedVfx === 'melee_spear_aoe';
-        const isCone = state.selectedVfx === 'boss_cone';
-        const casterX = isMelee ? vfxArenaCanvas.width * 0.43 : vfxArenaCanvas.width * 0.28;
+        const isMulti = activeProfile.topology === 'multi';
+        const casterX = isMulti
+          ? vfxArenaCanvas.width * 0.2
+          : isMelee
+            ? vfxArenaCanvas.width * 0.43
+            : vfxArenaCanvas.width * 0.28;
         const targetX = isMelee ? vfxArenaCanvas.width * 0.55 : vfxArenaCanvas.width * 0.68;
-        const stageY = vfxArenaCanvas.height * 0.58;
+        const stageY = vfxArenaCanvas.height * 0.56;
+        const stageScale = 1.9;
+        const multiScale = 1.85;
+        const charBodyW = 44 * stageScale * 0.62;
+        const charBodyH = 62 * stageScale * 0.68;
+        const feetOffsetY = WOW_CLASS_FEET_Y_OFFSET_PER_SCALE * stageScale;
+        const multiFeetOffsetY = WOW_CLASS_FEET_Y_OFFSET_PER_SCALE * multiScale;
 
-        if (
+        const selfGeom = buildUnitAnchorGeometry({
+          unitId: 'arena_caster',
+          feetX: casterX,
+          feetY: stageY + feetOffsetY,
+          bodyWidthPx: charBodyW,
+          bodyHeightPx: charBodyH,
+          viewFacingRad: 0,
+        });
+        const targetGeom = buildUnitAnchorGeometry({
+          unitId: 'arena_target',
+          feetX: targetX,
+          feetY: stageY + feetOffsetY,
+          bodyWidthPx: charBodyW,
+          bodyHeightPx: charBodyH,
+          viewFacingRad: Math.PI,
+        });
+        const multiTargets: Array<{ classId: WowClassId; x: number; y: number }> = [
+          { classId: target, x: vfxArenaCanvas.width * 0.44, y: vfxArenaCanvas.height * 0.42 },
+          { classId: 'PRIEST', x: vfxArenaCanvas.width * 0.64, y: vfxArenaCanvas.height * 0.64 },
+          { classId: 'MAGE', x: vfxArenaCanvas.width * 0.82, y: vfxArenaCanvas.height * 0.44 },
+        ];
+        const multiGeoms = multiTargets.map((mt, idx) =>
+          buildUnitAnchorGeometry({
+            unitId: `arena_mt_${idx}`,
+            feetX: mt.x,
+            feetY: mt.y + multiFeetOffsetY,
+            bodyWidthPx: charBodyW,
+            bodyHeightPx: charBodyH,
+            viewFacingRad: Math.PI,
+          })
+        );
+
+        const isGroundLayerVfx =
           state.selectedVfx === 'heal_aoe' ||
           state.selectedVfx === 'ranged_aoe' ||
+          state.selectedVfx === 'general_ring' ||
           state.selectedVfx === 'boss_ground' ||
           state.selectedVfx === 'boss_cone' ||
-          state.selectedVfx === 'void_mists_veil'
-        ) {
-          renderPixelVfx(ctx, {
+          state.selectedVfx === 'void_mists_veil' ||
+          state.selectedVfx === 'full_screen_mist' ||
+          state.selectedVfx === 'ds_twilight_suppression' ||
+          state.selectedVfx === 'ds_cataclysm_suppression' ||
+          state.selectedVfx === 'meteor_elementium_warning';
+
+        const arenaAnchorCtx = {
+          self: selfGeom,
+          target: targetGeom,
+          targets: multiGeoms,
+          fromCoord: { x: casterX, y: stageY + feetOffsetY },
+          toCoord: { x: targetX, y: stageY + feetOffsetY },
+          jitterX,
+          jitterY,
+        };
+        const arenaLinkVariant =
+          state.selectedVfx === 'chain_bounce'
+            ? themeOpt === 'nature'
+              ? 'chain_heal'
+              : 'chain_lightning'
+            : state.selectedVfx === 'link_tether'
+              ? 'resonating_crystal'
+              : undefined;
+
+        const isSplitWrapVfx = isWrapAroundSplitVfxKind(state.selectedVfx);
+        let drawnPlan: ReturnType<typeof renderPixelVfxAnchored> | null = null;
+        if (isGroundLayerVfx || isSplitWrapVfx) {
+          drawnPlan = renderPixelVfxAnchored(ctx, {
             kind: state.selectedVfx,
             theme: themeOpt,
-            fromX: casterX,
-            fromY: stageY,
-            toX: isCone ? casterX + 82 : targetX,
-            toY: stageY + 26,
+            profile: activeProfile,
+            anchorContext: arenaAnchorCtx,
             progress: prog,
             timeMs: now,
-            scale: 2.6,
+            scale: isSplitWrapVfx ? 2.4 : 2.5,
+            linkVariant: arenaLinkVariant,
+            renderPass: isSplitWrapVfx ? 'back' : 'full',
           });
         }
 
@@ -2364,50 +2807,54 @@ function bootApprovalCenter() {
           rad: 0,
           action: 'cast',
           timeMs: now,
-          scale: 1.9,
+          scale: stageScale,
         });
+        drawApprovalAnchorDot(ctx, selfGeom.unitCoord.x, selfGeom.unitCoord.y, '#22c55e', 3.4);
 
-        const isDamageHit =
-          (state.selectedVfx === 'melee_sword_single' && prog > 0.2 && prog < 0.65) ||
-          (state.selectedVfx === 'melee_spear_single' && prog > 0.25 && prog < 0.7) ||
-          (state.selectedVfx === 'melee_sword_aoe' && prog > 0.15 && prog < 0.75) ||
-          (state.selectedVfx === 'melee_spear_aoe' && prog > 0.2 && prog < 0.72) ||
-          (state.selectedVfx === 'ranged_single' && Math.min(1, prog * 2) > 0.72);
-        renderWowClassPixel64(ctx, targetX, stageY, {
-          classId: target,
-          rad: Math.PI,
-          action: isDamageHit ? 'hit' : 'idle',
-          timeMs: now,
-          scale: 1.9,
-        });
+        if (isMulti) {
+          multiTargets.forEach((mt, idx) => {
+            renderWowClassPixel64(ctx, mt.x, mt.y, {
+              classId: mt.classId,
+              rad: Math.PI,
+              action: 'idle',
+              timeMs: now,
+              scale: multiScale,
+            });
+            const mg = multiGeoms[idx]!;
+            drawApprovalAnchorDot(ctx, mg.unitCoord.x, mg.unitCoord.y, '#22c55e', 3.4);
+          });
+        } else {
+          const isDamageHit =
+            (state.selectedVfx === 'melee_sword_single' && prog > 0.2 && prog < 0.65) ||
+            (state.selectedVfx === 'melee_spear_single' && prog > 0.25 && prog < 0.7) ||
+            (state.selectedVfx === 'melee_sword_aoe' && prog > 0.15 && prog < 0.75) ||
+            (state.selectedVfx === 'melee_spear_aoe' && prog > 0.2 && prog < 0.72) ||
+            (state.selectedVfx === 'ranged_single' && Math.min(1, prog * 2) > 0.72);
+          renderWowClassPixel64(ctx, targetX, stageY, {
+            classId: target,
+            rad: Math.PI,
+            action: isDamageHit ? 'hit' : 'idle',
+            timeMs: now,
+            scale: stageScale,
+          });
+          drawApprovalAnchorDot(ctx, targetGeom.unitCoord.x, targetGeom.unitCoord.y, '#22c55e', 3.4);
+        }
 
-        if (
-          state.selectedVfx === 'heal_single' ||
-          state.selectedVfx === 'melee_sword_single' ||
-          state.selectedVfx === 'melee_sword_aoe' ||
-          state.selectedVfx === 'melee_spear_single' ||
-          state.selectedVfx === 'melee_spear_aoe' ||
-          state.selectedVfx === 'ranged_single' ||
-          state.selectedVfx === 'cc_imprison' ||
-          state.selectedVfx === 'link_tether' ||
-          state.selectedVfx === 'chain_bounce' ||
-          state.selectedVfx === 'ward_shield' ||
-          state.selectedVfx === 'boss_beam_resurrect'
-        ) {
-          renderPixelVfx(ctx, {
+        if (!isGroundLayerVfx || isSplitWrapVfx) {
+          drawnPlan = renderPixelVfxAnchored(ctx, {
             kind: state.selectedVfx,
             theme: themeOpt,
-            fromX: casterX + 24,
-            fromY: stageY - 10,
-            toX:
-              state.selectedVfx === 'melee_sword_aoe' || state.selectedVfx === 'melee_spear_aoe'
-                ? casterX
-                : targetX,
-            toY: stageY - 4,
+            profile: activeProfile,
+            anchorContext: arenaAnchorCtx,
             progress: prog,
             timeMs: now,
-            scale: 2.5,
+            scale: 2.4,
+            linkVariant: arenaLinkVariant,
+            renderPass: isSplitWrapVfx ? 'front' : 'full',
           });
+        }
+        if (drawnPlan) {
+          drawVfxAnchorPlanOverlay(ctx, drawnPlan);
         }
       }
     } else if (state.activeTab === 'sfk') {
@@ -2453,7 +2900,9 @@ function bootApprovalCenter() {
         if (!cv) continue;
         const ctx = cv.getContext('2d')!;
         drawStoneFloor(ctx, cv.width, cv.height);
-        renderSfkPropPixel(ctx, cv.width / 2, cv.height * 0.52, meta.id, now, 2.35);
+        const anchorY = meta.id === 'sfk_desecration' ? cv.height * 0.54 : cv.height * 0.84;
+        renderSfkPropPixel(ctx, cv.width / 2, anchorY, meta.id, now, 2.35);
+        drawApprovalAnchorDot(ctx, cv.width / 2, anchorY);
       }
 
       // 4. 影牙实战演武台
@@ -2579,7 +3028,9 @@ function bootApprovalCenter() {
         if (!cv) continue;
         const ctx = cv.getContext('2d')!;
         drawDeadminesDeckFloor(ctx, cv.width, cv.height, now);
-        renderDmPropPixel(ctx, cv.width / 2, cv.height * 0.52, meta.id, now, 2.25);
+        const anchorY = cv.height * 0.82;
+        renderDmPropPixel(ctx, cv.width / 2, anchorY, meta.id, now, 2.25, 'bottom-center');
+        drawApprovalAnchorDot(ctx, cv.width / 2, anchorY);
       }
 
       for (const [vfxId, cv] of dmVfxCanvases.entries()) {
@@ -2597,18 +3048,21 @@ function bootApprovalCenter() {
             timeMs: now,
             scale: 2.15,
           });
+          drawApprovalAnchorDot(ctx, cv.width / 2, cv.height * 0.52, '#3b82f6', 3.5);
         } else if (vfxId === 'charge_afterimage') {
           renderPixelVfx(ctx, {
             kind: 'charge_afterimage',
             theme: 'fire',
-            fromX: cv.width * 0.25,
+            fromX: cv.width * 0.22,
             fromY: cv.height * 0.54,
-            toX: cv.width * 0.75,
+            toX: cv.width * 0.78,
             toY: cv.height * 0.54,
             progress: ((now % 1400) / 1400),
             timeMs: now,
-            scale: 2.0,
+            scale: 1.75,
           });
+          drawApprovalAnchorDot(ctx, cv.width * 0.22, cv.height * 0.54, '#ef4444', 3.0);
+          drawApprovalAnchorDot(ctx, cv.width * 0.78, cv.height * 0.54, '#3b82f6', 3.5);
         }
       }
 
@@ -2742,7 +3196,9 @@ function bootApprovalCenter() {
           now,
           meta.id === 'zg_brittle_barrier' || meta.id === 'zg_spirit_chains'
         );
-        renderZgPropPixel(ctx, cv.width / 2, cv.height * 0.52, meta.id, now, 2.25);
+        const anchorY = meta.id === 'zg_venom_pool' ? cv.height * 0.54 : cv.height * 0.84;
+        renderZgPropPixel(ctx, cv.width / 2, anchorY, meta.id, now, 2.25);
+        drawApprovalAnchorDot(ctx, cv.width / 2, anchorY);
       }
 
       for (const [vfxId, cv] of zgVfxCanvases.entries()) {
@@ -2760,6 +3216,7 @@ function bootApprovalCenter() {
             timeMs: now,
             scale: 2.15,
           });
+          drawApprovalAnchorDot(ctx, cv.width / 2, cv.height * 0.52, '#3b82f6', 3.5);
         }
       }
 
@@ -2892,24 +3349,29 @@ function bootApprovalCenter() {
         if (!cv) continue;
         const ctx = cv.getContext('2d')!;
         drawScarletCathedralFloor(ctx, cv.width, cv.height, now);
-        renderSmPropPixel(ctx, cv.width / 2, cv.height * 0.52, meta.id, now, 2.25);
+        const isRing = meta.id === 'sm_arcane_ring' || meta.id === 'sm_whirlwind_zone';
+        const anchorY = isRing ? cv.height * 0.54 : cv.height * 0.84;
+        renderSmPropPixel(ctx, cv.width / 2, anchorY, meta.id, now, 2.25);
+        drawApprovalAnchorDot(ctx, cv.width / 2, anchorY);
       }
 
       for (const [vfxId, cv] of smVfxCanvases.entries()) {
         const ctx = cv.getContext('2d')!;
         drawScarletCathedralFloor(ctx, cv.width, cv.height, now);
         if (vfxId === 'sm_resurrection_pillar') {
+          const anchorY = cv.height * 0.82;
           renderPixelVfx(ctx, {
             kind: 'sm_resurrection_pillar',
             theme: 'holy',
             fromX: cv.width / 2,
-            fromY: cv.height * 0.56,
+            fromY: anchorY,
             toX: cv.width / 2,
-            toY: cv.height * 0.56,
-            progress: ((now % 1800) / 1800),
+            toY: anchorY,
+            progress: ((now % 1600) / 1600),
             timeMs: now,
-            scale: 1.85,
+            scale: 1.9,
           });
+          drawApprovalAnchorDot(ctx, cv.width / 2, anchorY, '#3b82f6', 3.5);
         }
       }
 
@@ -3055,7 +3517,9 @@ function bootApprovalCenter() {
         if (!cv) continue;
         const ctx = cv.getContext('2d')!;
         drawStratholmeFloor(ctx, cv.width, cv.height, now);
-        renderShPropPixel(ctx, cv.width / 2, cv.height * 0.52, meta.id, now, 2.25);
+        const anchorY = cv.height * 0.84;
+        renderShPropPixel(ctx, cv.width / 2, anchorY, meta.id, now, 2.25, 'bottom-center');
+        drawApprovalAnchorDot(ctx, cv.width / 2, anchorY);
       }
 
       for (const [vfxId, cv] of shVfxCanvases.entries()) {
@@ -3063,16 +3527,18 @@ function bootApprovalCenter() {
         drawStratholmeFloor(ctx, cv.width, cv.height, now);
         if (vfxId === 'sh_death_pact_beam') {
           renderPixelVfx(ctx, {
-            kind: 'boss_beam_resurrect',
+            kind: 'sh_death_pact_beam',
             theme: 'shadow',
-            fromX: cv.width * 0.25,
-            fromY: cv.height * 0.56,
-            toX: cv.width * 0.75,
-            toY: cv.height * 0.48,
+            fromX: cv.width * 0.2,
+            fromY: cv.height * 0.62,
+            toX: cv.width * 0.8,
+            toY: cv.height * 0.44,
             progress: ((now % 1600) / 1600),
             timeMs: now,
-            scale: 1.9,
+            scale: 1.7,
           });
+          drawApprovalAnchorDot(ctx, cv.width * 0.2, cv.height * 0.62, '#ef4444', 3.0);
+          drawApprovalAnchorDot(ctx, cv.width * 0.8, cv.height * 0.44, '#3b82f6', 3.5);
         }
       }
       if (shArenaCanvas) {
@@ -3198,7 +3664,11 @@ function bootApprovalCenter() {
         if (!cv) continue;
         const ctx = cv.getContext('2d')!;
         drawDragonSoulFloor(ctx, cv.width, cv.height, now);
-        renderDsPropPixel(ctx, cv.width / 2, cv.height * 0.52, meta.id, now, 2.25);
+        const isBottom =
+          meta.id === 'ds_pillar' || meta.id === 'ds_resonance_crystal' || meta.id === 'ds_ship_fire';
+        const anchorY = isBottom ? cv.height * 0.84 : cv.height * 0.54;
+        renderDsPropPixel(ctx, cv.width / 2, anchorY, meta.id, now, 2.25);
+        drawApprovalAnchorDot(ctx, cv.width / 2, anchorY);
       }
 
       for (const [vfxId, cv] of dsVfxCanvases.entries()) {
@@ -3364,20 +3834,22 @@ function bootApprovalCenter() {
         if (!cv) continue;
         const ctx = cv.getContext('2d')!;
         drawStoneFloor(ctx, cv.width, cv.height);
+        const anchorY = cv.height * 0.84;
         if (meta.id === 'lightwell') {
           renderPixelVfx(ctx, {
             kind: 'general_ring',
             theme: 'nature',
             fromX: cv.width / 2,
-            fromY: cv.height * 0.62,
+            fromY: anchorY,
             toX: cv.width / 2,
-            toY: cv.height * 0.62,
+            toY: anchorY,
             progress: (now % 1400) / 1400,
             timeMs: now,
             scale: 1.5,
           });
         }
-        renderCommonPropPixel(ctx, cv.width / 2, cv.height * 0.54, meta.id, now, 2.25);
+        renderCommonPropPixel(ctx, cv.width / 2, anchorY, meta.id, now, 2.25, 'bottom-center');
+        drawApprovalAnchorDot(ctx, cv.width / 2, anchorY);
       }
 
       for (const meta of COMMON_PETS_META) {
@@ -3524,24 +3996,100 @@ function bootApprovalCenter() {
 function initSkillVfxJsonTab(isTabActive: () => boolean): void {
   const summaryEl = document.getElementById('vfx-json-summary');
   const groupSel = document.getElementById('sel-vfx-json-group') as HTMLSelectElement | null;
+  const unitSel = document.getElementById('sel-vfx-json-unit') as HTMLSelectElement | null;
   const searchInput = document.getElementById('input-vfx-json-search') as HTMLInputElement | null;
   const batchUnitSel = document.getElementById('sel-vfx-json-batch-unit') as HTMLSelectElement | null;
   const batchThemeSel = document.getElementById('sel-vfx-json-batch-theme') as HTMLSelectElement | null;
   const batchApplyBtn = document.getElementById('btn-vfx-json-batch-apply') as HTMLButtonElement | null;
+  const batchSingleSel = document.getElementById('sel-vfx-json-batch-single') as HTMLSelectElement | null;
+  const batchSingleBtn = document.getElementById('btn-vfx-json-batch-single') as HTMLButtonElement | null;
+  const batchAoeSel = document.getElementById('sel-vfx-json-batch-aoe') as HTMLSelectElement | null;
+  const batchAoeBtn = document.getElementById('btn-vfx-json-batch-aoe') as HTMLButtonElement | null;
+  const autoCatSel = document.getElementById('sel-vfx-json-auto-cat') as HTMLSelectElement | null;
+  const autoVfxSel = document.getElementById('sel-vfx-json-auto-vfx') as HTMLSelectElement | null;
+  const autoThemeSel = document.getElementById('sel-vfx-json-auto-theme') as HTMLSelectElement | null;
+  const autoApplyBtn = document.getElementById('btn-vfx-json-auto-apply') as HTMLButtonElement | null;
+  const autoSaveChk = document.getElementById('chk-vfx-json-autosave') as HTMLInputElement | null;
   const tableWrap = document.getElementById('vfx-json-table-wrap');
   const statusEl = document.getElementById('vfx-json-status');
   const previewTitleEl = document.getElementById('vfx-json-preview-title');
   const previewDescEl = document.getElementById('vfx-json-preview-desc');
   const previewCanvas = document.getElementById('vfx-json-preview-canvas') as HTMLCanvasElement | null;
+  const anchorOverrideChk = document.getElementById('chk-vfx-json-anchor-override') as HTMLInputElement | null;
+  const anchorResetBtn = document.getElementById('btn-vfx-json-anchor-reset') as HTMLButtonElement | null;
+  const anchorEditorEl = document.getElementById('vfx-json-anchor-editor');
   const scopeButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>('[data-vfx-json-scope]')
   );
   if (!tableWrap || !groupSel) return;
 
   type Scope = 'classes' | 'bosses' | 'adds';
+  type SkillAutoCategory = 'aoe' | 'single' | 'heal' | 'buff' | 'resurrect';
   let currentScope: Scope = 'classes';
   let catalog: SkillVfxBindingsCatalog = getActiveSkillVfxCatalog();
-  let activePreview: { label: string; entry: SkillVfxBindingEntry } | null = null;
+  let activePreview: {
+    label: string;
+    entry: SkillVfxBindingEntry;
+    unitRef: UnitVfxLookupRef;
+    classId?: string;
+  } | null = null;
+  let pinnedPreview = false;
+  let lastEditedUnitRef: UnitVfxLookupRef | null = null;
+  let autoSaveTimer: number | null = null;
+
+  const AUTO_CAT_META: Record<SkillAutoCategory, { label: string; color: string }> = {
+    aoe: { label: 'AOE', color: '#38bdf8' },
+    single: { label: '单体/普攻', color: '#d97706' },
+    heal: { label: '治愈', color: '#4ade80' },
+    buff: { label: '加成/加蓝', color: '#f472b6' },
+    resurrect: { label: '复生/复活', color: '#facc15' },
+  };
+
+  const classifySkillAutoCategory = (entry: SkillVfxBindingEntry): SkillAutoCategory => {
+    const text = `${entry.spellId} ${entry.name} ${entry.description || ''}`;
+    if (
+      /复活|复生|起死回生|灵魂石|resurrect|rebirth|revive|redemption|ancestral_spirit|whitemane_resurrection/i.test(
+        text
+      ) ||
+      entry.vfxKind === 'sm_resurrection_pillar' ||
+      entry.vfxKind === 'boss_beam_resurrect'
+    ) {
+      return 'resurrect';
+    }
+    if (
+      entry.vfxKind === 'heal_single' ||
+      entry.vfxKind === 'heal_aoe' ||
+      /治疗|治愈|回春|愈合|圣光闪|圣光术|宁静|生命绽放|野性成长|激流|圣光道标|祷言|苦修|殉道|真言术：静|heal|renew|rejuv|regrowth|tranquility|lifebloom|wild_growth|riptide|penance|flash_of_light|holy_light|divine_hymn|chain_heal|healing_tide|healing_rain/i.test(
+        text
+      )
+    ) {
+      return 'heal';
+    }
+    if (
+      entry.vfxKind === 'ward_shield' ||
+      /法力|回蓝|蓝量|智慧|激活|奥术光辉|王者|印记|耐力|护盾|盾墙|圣盾|冰固|反魔法|树皮|渐隐|嗜血|英勇|狂暴|符文分流|图腾|驱散|净化|解除|清除|mana|innervate|brilliance|kings|mark_of_the_wild|fortitude|shield|barrier|barkskin|bloodlust|heroism|berserk|mana_tide|windfury|spirit_link|dispel|cleanse|purify|remove_|arcane_power|avenging_wrath|combustion/i.test(
+        text
+      )
+    ) {
+      return 'buff';
+    }
+    if (
+      entry.vfxKind === 'melee_sword_aoe' ||
+      entry.vfxKind === 'melee_spear_aoe' ||
+      entry.vfxKind === 'ranged_aoe' ||
+      entry.vfxKind === 'boss_cone' ||
+      entry.vfxKind === 'boss_ground' ||
+      entry.vfxKind === 'void_mists_veil' ||
+      entry.vfxKind === 'full_screen_mist' ||
+      entry.vfxKind === 'chain_bounce' ||
+      /群体|范围|aoe|周围|所有敌人|全团|全体|风暴|暴风雪|烈焰风暴|奥爆|顺劈|横扫|旋风|奉献|凋零|传染|刀扇|多重|弹幕|地震|流星|陨石|whirlwind|blizzard|flamestrike|arcane_explosion|cleave|sweeping|consecration|death_and_decay|fan_of_knives|multishot|rain_of_fire|chain_lightning/i.test(
+        text
+      )
+    ) {
+      return 'aoe';
+    }
+    return 'single';
+  };
 
   const VFX_KIND_OPTIONS: Array<{ value: ResolvedCombatPixelVfxKind | 'none'; label: string }> = [
     { value: 'melee_sword_single', label: '剑·砍击（单体）' },
@@ -3567,12 +4115,13 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
   ];
 
   const THEME_OPTIONS: Array<{ value: PixelVfxTheme; label: string; color: string }> = [
-    { value: 'physical', label: '物理灰金 (physical)', color: '#cbd5e1' },
+    { value: 'physical', label: '物理灰棕 (physical)', color: '#a89078' },
     { value: 'holy', label: '神圣金 (holy)', color: '#fde047' },
-    { value: 'fire', label: '火焰红橙 (fire)', color: '#fb923c' },
+    { value: 'fire', label: '火焰红 (fire)', color: '#ef4444' },
     { value: 'frost', label: '冰霜/奥术/雷蓝 (frost)', color: '#38bdf8' },
     { value: 'nature', label: '自然/剧毒绿 (nature)', color: '#4ade80' },
     { value: 'shadow', label: '暗影/虚空紫 (shadow)', color: '#c084fc' },
+    { value: 'defense', label: '雪白防御 (defense)', color: '#f8fafc' },
   ];
 
   const THEME_COLOR_MAP: Record<PixelVfxTheme, string> = Object.fromEntries(
@@ -3588,11 +4137,91 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
       batchThemeSel.appendChild(o);
     }
   }
+  if (batchSingleSel) {
+    batchSingleSel.innerHTML = '';
+    for (const val of ['melee_sword_single', 'melee_spear_single', 'ranged_single'] as const) {
+      const found = VFX_KIND_OPTIONS.find((x) => x.value === val);
+      const o = document.createElement('option');
+      o.value = val;
+      o.textContent = found?.label ?? val;
+      batchSingleSel.appendChild(o);
+    }
+  }
+  if (batchAoeSel) {
+    batchAoeSel.innerHTML = '';
+    for (const val of ['melee_sword_aoe', 'melee_spear_aoe', 'ranged_aoe', 'boss_cone', 'boss_ground'] as const) {
+      const found = VFX_KIND_OPTIONS.find((x) => x.value === val);
+      const o = document.createElement('option');
+      o.value = val;
+      o.textContent = found?.label ?? val;
+      batchAoeSel.appendChild(o);
+    }
+  }
+
+  if (autoVfxSel) {
+    autoVfxSel.innerHTML = '';
+    const keepOpt = document.createElement('option');
+    keepOpt.value = '__KEEP__';
+    keepOpt.textContent = '保持原特效不变';
+    autoVfxSel.appendChild(keepOpt);
+    for (const opt of VFX_KIND_OPTIONS) {
+      const o = document.createElement('option');
+      o.value = opt.value;
+      o.textContent = opt.label;
+      autoVfxSel.appendChild(o);
+    }
+  }
+  if (autoThemeSel) {
+    autoThemeSel.innerHTML = '';
+    const keepOpt = document.createElement('option');
+    keepOpt.value = '__KEEP__';
+    keepOpt.textContent = '保持原颜色不变';
+    autoThemeSel.appendChild(keepOpt);
+    for (const opt of THEME_OPTIONS) {
+      const o = document.createElement('option');
+      o.value = opt.value;
+      o.textContent = opt.label;
+      autoThemeSel.appendChild(o);
+    }
+  }
 
   const setStatus = (msg: string, isError = false) => {
     if (!statusEl) return;
     statusEl.textContent = msg;
     statusEl.style.color = isError ? '#f87171' : '#34d399';
+  };
+
+  const persistCatalogChange = (statusPrefix?: string) => {
+    saveActiveSkillVfxCatalog(catalog);
+    if (!autoSaveChk?.checked) {
+      if (statusPrefix) setStatus(`${statusPrefix}（仅浏览器暂存，未勾选自动保存）`);
+      return;
+    }
+    if (autoSaveTimer !== null) {
+      window.clearTimeout(autoSaveTimer);
+    }
+    autoSaveTimer = window.setTimeout(async () => {
+      autoSaveTimer = null;
+      try {
+        const resp = await fetch('/api/skill-vfx-bindings/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(catalog),
+        });
+        const data = (await resp.json()) as { ok?: boolean; backupFile?: string; error?: string };
+        if (!resp.ok || !data.ok) {
+          throw new Error(data.error || `HTTP ${resp.status}`);
+        }
+        setStatus(
+          `${statusPrefix ? `${statusPrefix} · ` : ''}已自动覆盖保存 JSON（备份：${data.backupFile ?? '无'}）`
+        );
+      } catch (err) {
+        setStatus(
+          `自动覆盖磁盘失败（已存本地缓存）：${err instanceof Error ? err.message : String(err)}`,
+          true
+        );
+      }
+    }, 220);
   };
 
   const updateSummary = () => {
@@ -3619,8 +4248,8 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
 
   const populateBatchUnitSelect = () => {
     if (!batchUnitSel) return;
-    const prev = batchUnitSel.value;
     const group = groupSel.value;
+    const unitVal = unitSel?.value || '__ALL__';
     batchUnitSel.innerHTML = '';
 
     const addOption = (val: string, text: string) => {
@@ -3630,6 +4259,7 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
       batchUnitSel.appendChild(o);
     };
 
+    let desiredVal = '__ALL__';
     if (currentScope === 'classes') {
       if (group === '__ALL__') {
         addOption('__ALL__', '全部 10 职业');
@@ -3637,6 +4267,11 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
       for (const c of catalog.classes) {
         if (group !== '__ALL__' && c.classId !== group) continue;
         addOption(`class:${c.classId}`, `${c.className} (${c.classId}) 全部技能`);
+      }
+      if (group !== '__ALL__') {
+        desiredVal = `class:${group}`;
+      } else if (unitVal.startsWith('class:')) {
+        desiredVal = unitVal;
       }
     } else if (currentScope === 'bosses') {
       addOption(
@@ -3649,6 +4284,11 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
           addOption(`boss:${d.dungeonId}:${b.bossId}`, `${d.dungeonName} · ${b.bossName}`);
         }
       }
+      if (unitVal !== '__ALL__') {
+        desiredVal = `boss:${unitVal}`;
+      } else if (group !== '__ALL__') {
+        desiredVal = `dungeon:${group}`;
+      }
     } else {
       addOption(
         group === '__ALL__' ? '__ALL__' : `dungeon:${group}`,
@@ -3660,13 +4300,74 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
           addOption(`add:${d.dungeonId}:${a.addId}`, `${d.dungeonName} · ${a.addName}`);
         }
       }
+      if (unitVal !== '__ALL__') {
+        desiredVal = `add:${unitVal}`;
+      } else if (group !== '__ALL__') {
+        desiredVal = `dungeon:${group}`;
+      }
     }
 
-    if (Array.from(batchUnitSel.options).some((o) => o.value === prev)) {
-      batchUnitSel.value = prev;
+    if (Array.from(batchUnitSel.options).some((o) => o.value === desiredVal)) {
+      batchUnitSel.value = desiredVal;
     } else if (batchUnitSel.options.length > 0) {
       batchUnitSel.selectedIndex = 0;
     }
+  };
+
+  const populateUnitSelect = () => {
+    if (!unitSel) {
+      populateBatchUnitSelect();
+      return;
+    }
+    const prev = unitSel.value;
+    const group = groupSel.value;
+    unitSel.innerHTML = '';
+    const addOpt = (val: string, text: string) => {
+      const o = document.createElement('option');
+      o.value = val;
+      o.textContent = text;
+      unitSel.appendChild(o);
+    };
+
+    if (currentScope === 'classes') {
+      if (group === '__ALL__') {
+        addOpt('__ALL__', '全部角色/职业');
+        for (const c of catalog.classes) {
+          addOpt(`class:${c.classId}`, `${c.className} (${c.classId})`);
+        }
+      } else {
+        addOpt('__ALL__', '当前职业全部专精');
+        const cls = catalog.classes.find((c) => c.classId === group);
+        if (cls) {
+          for (const sp of cls.specs) {
+            addOpt(`spec:${sp.specId}`, sp.specName);
+          }
+        }
+      }
+    } else if (currentScope === 'bosses') {
+      addOpt('__ALL__', '全部 Boss');
+      for (const d of catalog.dungeons) {
+        if (group !== '__ALL__' && d.dungeonId !== group) continue;
+        for (const b of d.bosses) {
+          addOpt(`${d.dungeonId}:${b.bossId}`, group === '__ALL__' ? `${d.dungeonName} · ${b.bossName}` : b.bossName);
+        }
+      }
+    } else {
+      addOpt('__ALL__', '全部小怪');
+      for (const d of catalog.dungeons) {
+        if (group !== '__ALL__' && d.dungeonId !== group) continue;
+        for (const a of d.adds) {
+          addOpt(`${d.dungeonId}:${a.addId}`, group === '__ALL__' ? `${d.dungeonName} · ${a.addName}` : a.addName);
+        }
+      }
+    }
+
+    if (Array.from(unitSel.options).some((o) => o.value === prev)) {
+      unitSel.value = prev;
+    } else {
+      unitSel.value = '__ALL__';
+    }
+    populateBatchUnitSelect();
   };
 
   const populateGroupSelect = () => {
@@ -3678,8 +4379,8 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
       currentScope === 'classes'
         ? '全部职业'
         : currentScope === 'bosses'
-          ? '全部副本 Boss'
-          : '全部副本小怪';
+          ? '全部副本'
+          : '全部副本';
     groupSel.appendChild(allOpt);
 
     if (currentScope === 'classes') {
@@ -3702,18 +4403,125 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
     } else {
       groupSel.value = '__ALL__';
     }
-    populateBatchUnitSelect();
+    populateUnitSelect();
   };
 
-  const setPreview = (label: string, entry: SkillVfxBindingEntry) => {
-    activePreview = { label, entry };
+  let skillAnchorEditor: ReturnType<typeof mountVfxAnchorProfileEditor> | null = null;
+
+  const applySkillAnchorOverride = (nextOverride: VfxAnchorProfile | null) => {
+    if (!activePreview) return;
+    const { entry, classId } = activePreview;
+    if (classId) {
+      const cnt = syncClassSkillByName(catalog, classId, entry.name, {
+        anchorOverride: nextOverride,
+        manuallyEdited: true,
+      });
+      persistCatalogChange(
+        nextOverride
+          ? `已同步覆盖「${entry.name}」锚点（同职业 ${cnt} 项）→ ${formatVfxAnchorSummary(nextOverride)}`
+          : `已恢复「${entry.name}」跟随特效默认锚点（同职业 ${cnt} 项）`
+      );
+    } else {
+      if (nextOverride) {
+        entry.anchorOverride = cloneVfxAnchorProfile(nextOverride);
+      } else {
+        delete entry.anchorOverride;
+      }
+      entry.manuallyEdited = true;
+      persistCatalogChange(
+        nextOverride
+          ? `已覆盖「${entry.name}」锚点 → ${formatVfxAnchorSummary(nextOverride)}`
+          : `已恢复「${entry.name}」跟随特效默认锚点`
+      );
+    }
+    syncSkillAnchorPanel();
+    renderTable(true);
+  };
+
+  if (anchorEditorEl) {
+    skillAnchorEditor = mountVfxAnchorProfileEditor(anchorEditorEl, {
+      compact: true,
+      onChange: (nextProfile) => {
+        if (!activePreview || activePreview.entry.vfxKind === 'none') return;
+        if (anchorOverrideChk) anchorOverrideChk.checked = true;
+        applySkillAnchorOverride(nextProfile);
+      },
+    });
+  }
+
+  anchorOverrideChk?.addEventListener('change', () => {
+    if (!activePreview || activePreview.entry.vfxKind === 'none') return;
+    if (anchorOverrideChk.checked) {
+      const base =
+        resolveSkillEffectiveAnchorProfile(activePreview.entry, catalog) ??
+        getEffectiveVfxDefaultAnchor(activePreview.entry.vfxKind, catalog);
+      applySkillAnchorOverride(base);
+    } else {
+      applySkillAnchorOverride(null);
+    }
+  });
+
+  anchorResetBtn?.addEventListener('click', () => {
+    if (!activePreview) return;
+    if (anchorOverrideChk) anchorOverrideChk.checked = false;
+    applySkillAnchorOverride(null);
+  });
+
+  const syncSkillAnchorPanel = () => {
+    if (!activePreview || activePreview.entry.vfxKind === 'none') {
+      if (anchorOverrideChk) {
+        anchorOverrideChk.checked = false;
+        anchorOverrideChk.disabled = true;
+      }
+      if (anchorResetBtn) anchorResetBtn.disabled = true;
+      if (anchorEditorEl) {
+        anchorEditorEl.innerHTML =
+          '<div style="font-size:11.5px;color:#64748b;padding:4px 0;">当前技能未绑定特效或尚未选中技能</div>';
+      }
+      return;
+    }
+    const entry = activePreview.entry;
+    const kind = entry.vfxKind;
+    if (kind === 'none') return;
+    const hasOverride = Boolean(entry.anchorOverride);
+    const eff =
+      resolveSkillEffectiveAnchorProfile(entry, catalog) ??
+      getEffectiveVfxDefaultAnchor(kind, catalog);
+    if (anchorOverrideChk) {
+      anchorOverrideChk.disabled = false;
+      anchorOverrideChk.checked = hasOverride;
+    }
+    if (anchorResetBtn) anchorResetBtn.disabled = !hasOverride;
+    skillAnchorEditor?.setValue(eff, kind, !hasOverride);
+  };
+
+  const setPreview = (
+    label: string,
+    entry: SkillVfxBindingEntry,
+    unitRef: UnitVfxLookupRef,
+    classId?: string,
+    pin = false
+  ) => {
+    if (pin) pinnedPreview = true;
+    activePreview = { label, entry, unitRef, classId };
     if (previewTitleEl) {
-      previewTitleEl.textContent = `${entry.name} (${entry.spellId})`;
+      previewTitleEl.textContent = `${entry.name} (${entry.spellId})${pinnedPreview ? ' · 编辑中' : ''}`;
     }
     if (previewDescEl) {
-      previewDescEl.innerHTML = `<div style="color:#94a3b8;font-size:11px;margin-bottom:4px;">${label} · 流派: ${entry.school}</div><div>${entry.description || '暂无技能描述'}</div>`;
+      const eff = resolveSkillEffectiveAnchorProfile(entry, catalog);
+      const anchorLine = eff
+        ? `<div style="margin-top:4px;font-size:11px;color:${entry.anchorOverride ? '#fde047' : '#38bdf8'};">${entry.anchorOverride ? '★ 技能覆盖锚点：' : '跟随特效默认：'}${formatVfxAnchorSummary(eff)}</div>`
+        : '';
+      previewDescEl.innerHTML = `<div style="color:#94a3b8;font-size:11px;margin-bottom:4px;">${label} · 流派: ${entry.school}</div><div>${entry.description || '暂无技能描述'}</div>${anchorLine}`;
     }
+    syncSkillAnchorPanel();
   };
+
+  window.addEventListener('vfx_catalog_updated', () => {
+    catalog = getActiveSkillVfxCatalog();
+    syncSkillAnchorPanel();
+    renderTable(true);
+  });
 
   interface FlatRow {
     sourceLabel: string;
@@ -3726,12 +4534,16 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
 
   const collectRows = (): FlatRow[] => {
     const group = groupSel.value;
+    const unitFilter = unitSel?.value || '__ALL__';
     const q = (searchInput?.value || '').trim().toLowerCase();
     const rows: FlatRow[] = [];
 
     if (currentScope === 'classes') {
       for (const c of catalog.classes) {
         if (group !== '__ALL__' && c.classId !== group) continue;
+        if (group === '__ALL__' && unitFilter.startsWith('class:') && c.classId !== unitFilter.slice('class:'.length)) {
+          continue;
+        }
         // Deduplicate same-class same-name skills across specs so user only sets them once
         const byName = new Map<
           string,
@@ -3742,6 +4554,9 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
           }
         >();
         for (const sp of c.specs) {
+          if (group !== '__ALL__' && unitFilter.startsWith('spec:') && sp.specId !== unitFilter.slice('spec:'.length)) {
+            continue;
+          }
           for (const sk of sp.skills) {
             const existing = byName.get(sk.name);
             if (existing) {
@@ -3770,6 +4585,7 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
       for (const d of catalog.dungeons) {
         if (group !== '__ALL__' && d.dungeonId !== group) continue;
         for (const b of d.bosses) {
+          if (unitFilter !== '__ALL__' && `${d.dungeonId}:${b.bossId}` !== unitFilter) continue;
           for (const sk of b.skills) {
             rows.push({
               sourceLabel: `${d.dungeonName} · ${b.bossName}`,
@@ -3783,6 +4599,7 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
       for (const d of catalog.dungeons) {
         if (group !== '__ALL__' && d.dungeonId !== group) continue;
         for (const a of d.adds) {
+          if (unitFilter !== '__ALL__' && `${d.dungeonId}:${a.addId}` !== unitFilter) continue;
           for (const sk of a.skills) {
             rows.push({
               sourceLabel: `${d.dungeonName} · ${a.addName}`,
@@ -3794,11 +4611,25 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
       }
     }
 
-    if (!q) return rows;
-    return rows.filter((r) => {
-      const idsText = r.sharedSpellIds ? r.sharedSpellIds.join(' ') : r.entry.spellId;
-      const hay = `${r.sourceLabel} ${r.entry.name} ${idsText} ${r.entry.description} ${r.entry.vfxKind} ${r.entry.theme}`.toLowerCase();
-      return hay.includes(q);
+    const filtered = !q
+      ? rows
+      : rows.filter((r) => {
+          const idsText = r.sharedSpellIds ? r.sharedSpellIds.join(' ') : r.entry.spellId;
+          const hay = `${r.sourceLabel} ${r.entry.name} ${idsText} ${r.entry.description} ${r.entry.vfxKind} ${r.entry.theme}`.toLowerCase();
+          return hay.includes(q);
+        });
+
+    const catOrder: Record<SkillAutoCategory, number> = {
+      aoe: 0,
+      single: 1,
+      heal: 2,
+      buff: 3,
+      resurrect: 4,
+    };
+    return filtered.sort((a, b) => {
+      const ca = catOrder[classifySkillAutoCategory(a.entry)];
+      const cb = catOrder[classifySkillAutoCategory(b.entry)];
+      return ca - cb;
     });
   };
 
@@ -3832,11 +4663,13 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
     const thead = document.createElement('thead');
     thead.innerHTML = `
       <tr style="background:#111827;position:sticky;top:0;z-index:2;text-align:left;border-bottom:1px solid rgba(245,198,92,0.25);">
-        <th style="padding:7px 8px;color:#f5c65c;">来源</th>
-        <th style="padding:7px 8px;color:#f5c65c;">技能（悬停看描述）</th>
-        <th style="padding:7px 8px;color:#f5c65c;">流派</th>
+        <th style="padding:7px 8px;color:#f5c65c;min-width:155px;">技能名</th>
+        <th style="padding:7px 8px;color:#f5c65c;">技能描述</th>
+        <th style="padding:7px 8px;color:#f5c65c;white-space:nowrap;">流派</th>
         <th style="padding:7px 8px;color:#f5c65c;">绑定特效（已选置顶）</th>
         <th style="padding:7px 8px;color:#f5c65c;">颜色主题</th>
+        <th style="padding:7px 8px;color:#f5c65c;">锚点配置</th>
+        <th style="padding:7px 8px;color:#f5c65c;text-align:center;white-space:nowrap;">已改</th>
       </tr>
     `;
     table.appendChild(thead);
@@ -3844,34 +4677,63 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
     const tbody = document.createElement('tbody');
     if (rows.length === 0) {
       const tr = document.createElement('tr');
-      tr.innerHTML = `<td colspan="5" style="padding:18px;text-align:center;color:#94a3b8;">无匹配技能条目</td>`;
+      tr.innerHTML = `<td colspan="7" style="padding:18px;text-align:center;color:#94a3b8;">无匹配技能条目</td>`;
       tbody.appendChild(tr);
     } else {
       for (const row of rows) {
         const { sourceLabel, entry, classId, sharedSpellIds, unitRef } = row;
+        const autoCat = classifySkillAutoCategory(entry);
+        const catMeta = AUTO_CAT_META[autoCat];
         const tr = document.createElement('tr');
         tr.style.borderBottom = '1px solid rgba(148,163,184,0.12)';
+        tr.style.cursor = 'pointer';
+        const isRowActive = activePreview?.entry === entry;
+        if (isRowActive) {
+          tr.style.background = 'rgba(245,198,92,0.13)';
+        }
         const idDisplay = sharedSpellIds && sharedSpellIds.length > 1 ? sharedSpellIds.join(', ') : entry.spellId;
-        tr.title = `${entry.name} (${idDisplay})\n${entry.description || '暂无描述'}`;
+        tr.title = `${sourceLabel} · ${entry.name} (${idDisplay})\n${entry.description || '暂无描述'}`;
         tr.addEventListener('mouseenter', () => {
-          tr.style.background = 'rgba(245,198,92,0.08)';
-          setPreview(sourceLabel, entry);
+          if (activePreview?.entry !== entry) {
+            tr.style.background = 'rgba(245,198,92,0.08)';
+          }
+          if (!pinnedPreview) {
+            setPreview(sourceLabel, entry, unitRef, classId, false);
+          }
         });
         tr.addEventListener('mouseleave', () => {
-          tr.style.background = '';
+          tr.style.background = activePreview?.entry === entry ? 'rgba(245,198,92,0.13)' : '';
         });
-
-        const tdSrc = document.createElement('td');
-        tdSrc.style.padding = '6px 8px';
-        tdSrc.style.color = '#94a3b8';
-        tdSrc.style.whiteSpace = 'nowrap';
-        tdSrc.textContent = sourceLabel;
+        // 单击整行任意位置即可选中并在右侧实时预览（点下拉框/按钮时不重建表格以免打断交互）
+        tr.addEventListener('click', (ev) => {
+          const targetEl = ev.target as HTMLElement | null;
+          setPreview(sourceLabel, entry, unitRef, classId, true);
+          Array.from(tbody.children).forEach((child) => {
+            (child as HTMLElement).style.background = '';
+          });
+          tr.style.background = 'rgba(245,198,92,0.13)';
+          if (targetEl?.closest('select, button, input')) {
+            return;
+          }
+        });
 
         const tdSkill = document.createElement('td');
         tdSkill.style.padding = '6px 8px';
-        tdSkill.style.cursor = 'help';
-        tdSkill.innerHTML = `<div style="font-weight:600;color:#f8fafc;">${entry.name}</div><div style="font-size:10.5px;color:#64748b;font-family:monospace;">${idDisplay}</div>`;
-        tdSkill.addEventListener('click', () => setPreview(sourceLabel, entry));
+        tdSkill.innerHTML = `
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span style="font-weight:700;color:${catMeta.color};">${entry.name}</span>
+            <span style="font-size:10px;padding:1px 5px;border-radius:4px;border:1px solid ${catMeta.color}55;color:${catMeta.color};background:${catMeta.color}18;">${catMeta.label}</span>
+          </div>
+          <div style="font-size:10.5px;color:#64748b;font-family:monospace;">${idDisplay}</div>
+        `;
+
+        const tdDesc = document.createElement('td');
+        tdDesc.style.padding = '6px 8px';
+        tdDesc.style.color = '#cbd5e1';
+        tdDesc.style.fontSize = '11.5px';
+        tdDesc.style.lineHeight = '1.45';
+        tdDesc.style.maxWidth = '300px';
+        tdDesc.textContent = entry.description || '暂无技能描述';
 
         const tdSchool = document.createElement('td');
         tdSchool.style.padding = '6px 8px';
@@ -3910,15 +4772,19 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
         vfxSel.value = entry.vfxKind;
         vfxSel.addEventListener('change', () => {
           const nextKind = vfxSel.value as ResolvedCombatPixelVfxKind | 'none';
+          lastEditedUnitRef = unitRef;
           if (classId) {
-            const cnt = syncClassSkillByName(catalog, classId, entry.name, { vfxKind: nextKind });
-            setStatus(`已同步 ${entry.name}（同职业 ${cnt} 项）→ ${nextKind} / ${entry.theme}`);
+            const cnt = syncClassSkillByName(catalog, classId, entry.name, {
+              vfxKind: nextKind,
+              manuallyEdited: true,
+            });
+            persistCatalogChange(`已同步 ${entry.name}（同职业 ${cnt} 项）→ ${nextKind} / ${entry.theme}`);
           } else {
             entry.vfxKind = nextKind;
-            setStatus(`已修改：${entry.name} → ${entry.vfxKind} / ${entry.theme}`);
+            entry.manuallyEdited = true;
+            persistCatalogChange(`已修改：${entry.name} → ${entry.vfxKind} / ${entry.theme}`);
           }
-          saveActiveSkillVfxCatalog(catalog);
-          setPreview(sourceLabel, entry);
+          setPreview(sourceLabel, entry, unitRef, classId, true);
           // Re-render to refresh pinned VFX order for this class/boss/add without losing scroll
           renderTable(true);
         });
@@ -3941,29 +4807,81 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
         themeSel.value = entry.theme;
         themeSel.addEventListener('change', () => {
           const nextTheme = themeSel.value as PixelVfxTheme;
+          lastEditedUnitRef = unitRef;
           if (classId) {
-            const cnt = syncClassSkillByName(catalog, classId, entry.name, { theme: nextTheme });
-            setStatus(`已同步 ${entry.name}（同职业 ${cnt} 项）→ ${entry.vfxKind} / ${nextTheme}`);
+            const cnt = syncClassSkillByName(catalog, classId, entry.name, {
+              theme: nextTheme,
+              manuallyEdited: true,
+            });
+            persistCatalogChange(`已同步 ${entry.name}（同职业 ${cnt} 项）→ ${entry.vfxKind} / ${nextTheme}`);
           } else {
             entry.theme = nextTheme;
-            setStatus(`已修改：${entry.name} → ${entry.vfxKind} / ${entry.theme}`);
+            entry.manuallyEdited = true;
+            persistCatalogChange(`已修改：${entry.name} → ${entry.vfxKind} / ${entry.theme}`);
           }
           dot.style.background = THEME_COLOR_MAP[nextTheme] ?? '#cbd5e1';
-          saveActiveSkillVfxCatalog(catalog);
-          setPreview(sourceLabel, entry);
+          setPreview(sourceLabel, entry, unitRef, classId, true);
+          renderTable(true);
         });
         tdTheme.appendChild(dot);
         tdTheme.appendChild(themeSel);
 
-        tr.appendChild(tdSrc);
+        const tdAnchor = document.createElement('td');
+        tdAnchor.style.padding = '6px 8px';
+        tdAnchor.style.whiteSpace = 'nowrap';
+        const effAnchor = resolveSkillEffectiveAnchorProfile(entry, catalog);
+        const anchorBtn = document.createElement('button');
+        anchorBtn.type = 'button';
+        anchorBtn.style.cssText = entry.anchorOverride
+          ? 'font-size:11px;padding:3px 7px;border-color:#facc15;color:#fde047;background:rgba(250,204,21,0.12);'
+          : 'font-size:11px;padding:3px 7px;border-color:rgba(56,189,248,0.35);color:#cbd5e1;';
+        anchorBtn.textContent = effAnchor
+          ? `${entry.anchorOverride ? '★覆盖' : '默认'} · ${formatVfxAnchorSummary(effAnchor)}`
+          : '无特效';
+        anchorBtn.title = '点击在右侧查看/单独覆盖该技能的锚点配置';
+        anchorBtn.addEventListener('click', () => {
+          setPreview(sourceLabel, entry, unitRef, classId, true);
+          renderTable(true);
+        });
+        tdAnchor.appendChild(anchorBtn);
+
+        const tdEdited = document.createElement('td');
+        tdEdited.style.padding = '6px 8px';
+        tdEdited.style.textAlign = 'center';
+        tdEdited.style.whiteSpace = 'nowrap';
+        const editedMark = document.createElement('span');
+        editedMark.style.cssText = entry.manuallyEdited
+          ? 'display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:999px;background:rgba(74,222,128,0.18);border:1px solid #4ade80;color:#4ade80;font-weight:700;font-size:12px;cursor:pointer;'
+          : 'display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:999px;color:#475569;font-size:12px;cursor:pointer;';
+        editedMark.textContent = entry.manuallyEdited ? '✓' : '—';
+        editedMark.title = entry.manuallyEdited
+          ? '人为已修改（点击可取消勾选）'
+          : '尚未修改（修改后自动打勾，也可点击手动标记）';
+        editedMark.addEventListener('click', () => {
+          const nextFlag = !entry.manuallyEdited;
+          if (classId) {
+            syncClassSkillByName(catalog, classId, entry.name, { manuallyEdited: nextFlag });
+          } else if (nextFlag) {
+            entry.manuallyEdited = true;
+          } else {
+            delete entry.manuallyEdited;
+          }
+          persistCatalogChange(nextFlag ? `已标记「${entry.name}」为已修改` : `已取消「${entry.name}」修改标记`);
+          renderTable(true);
+        });
+        tdEdited.appendChild(editedMark);
+
         tr.appendChild(tdSkill);
+        tr.appendChild(tdDesc);
         tr.appendChild(tdSchool);
         tr.appendChild(tdVfx);
         tr.appendChild(tdTheme);
+        tr.appendChild(tdAnchor);
+        tr.appendChild(tdEdited);
         tbody.appendChild(tr);
       }
       if (!activePreview && rows.length > 0) {
-        setPreview(rows[0].sourceLabel, rows[0].entry);
+        setPreview(rows[0].sourceLabel, rows[0].entry, rows[0].unitRef, rows[0].classId, false);
       }
     }
 
@@ -3986,70 +4904,107 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
   });
 
   groupSel.addEventListener('change', () => {
+    populateUnitSelect();
+    renderTable();
+  });
+  unitSel?.addEventListener('change', () => {
     populateBatchUnitSelect();
     renderTable();
   });
   searchInput?.addEventListener('input', () => renderTable());
 
+  const resolveCurrentBatchTarget = (): BatchUnitTarget | null => {
+    if (!batchUnitSel) return null;
+    const rawTarget = batchUnitSel.value;
+    if (currentScope === 'classes') {
+      return rawTarget === '__ALL__'
+        ? { scope: 'classes', classId: '__ALL__' }
+        : { scope: 'classes', classId: rawTarget.replace(/^class:/, '') };
+    }
+    if (currentScope === 'bosses') {
+      if (rawTarget === '__ALL__') return { scope: 'bosses', bossId: '__ALL__' };
+      if (rawTarget.startsWith('dungeon:')) {
+        return { scope: 'bosses', dungeonId: rawTarget.slice('dungeon:'.length), bossId: '__ALL__' };
+      }
+      const [, dungeonId, bossId] = rawTarget.split(':');
+      return { scope: 'bosses', dungeonId, bossId };
+    }
+    if (rawTarget === '__ALL__') return { scope: 'adds', addId: '__ALL__' };
+    if (rawTarget.startsWith('dungeon:')) {
+      return { scope: 'adds', dungeonId: rawTarget.slice('dungeon:'.length), addId: '__ALL__' };
+    }
+    const [, dungeonId, addId] = rawTarget.split(':');
+    return { scope: 'adds', dungeonId, addId };
+  };
+
   batchApplyBtn?.addEventListener('click', () => {
     if (!batchUnitSel || !batchThemeSel) return;
-    const rawTarget = batchUnitSel.value;
+    const target = resolveCurrentBatchTarget();
+    if (!target) return;
     const theme = batchThemeSel.value as PixelVfxTheme;
-    let target: BatchUnitTarget;
-    if (currentScope === 'classes') {
-      target =
-        rawTarget === '__ALL__'
-          ? { scope: 'classes', classId: '__ALL__' }
-          : { scope: 'classes', classId: rawTarget.replace(/^class:/, '') };
-    } else if (currentScope === 'bosses') {
-      if (rawTarget === '__ALL__') {
-        target = { scope: 'bosses', bossId: '__ALL__' };
-      } else if (rawTarget.startsWith('dungeon:')) {
-        target = { scope: 'bosses', dungeonId: rawTarget.slice('dungeon:'.length), bossId: '__ALL__' };
-      } else {
-        const [, dungeonId, bossId] = rawTarget.split(':');
-        target = { scope: 'bosses', dungeonId, bossId };
-      }
-    } else {
-      if (rawTarget === '__ALL__') {
-        target = { scope: 'adds', addId: '__ALL__' };
-      } else if (rawTarget.startsWith('dungeon:')) {
-        target = { scope: 'adds', dungeonId: rawTarget.slice('dungeon:'.length), addId: '__ALL__' };
-      } else {
-        const [, dungeonId, addId] = rawTarget.split(':');
-        target = { scope: 'adds', dungeonId, addId };
-      }
-    }
     const count = applyBatchThemeToUnit(catalog, target, theme);
-    saveActiveSkillVfxCatalog(catalog);
+    const label = batchUnitSel.options[batchUnitSel.selectedIndex]?.textContent ?? batchUnitSel.value;
+    persistCatalogChange(`🎨 已批量覆盖「${label}」共 ${count} 项技能颜色为 ${theme}`);
     renderTable(true);
-    const label = batchUnitSel.options[batchUnitSel.selectedIndex]?.textContent ?? rawTarget;
-    setStatus(`🎨 已批量覆盖「${label}」共 ${count} 项技能颜色为 ${theme}`);
   });
 
-  // Direct overwrite to src/combat/skillVfxBindings.json with automatic rename backup
-  document.getElementById('btn-vfx-json-save-disk')?.addEventListener('click', async () => {
-    setStatus('正在重命名备份原版并直接覆盖保存...');
-    try {
-      const resp = await fetch('/api/skill-vfx-bindings/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(catalog),
-      });
-      const data = (await resp.json()) as { ok?: boolean; backupFile?: string; error?: string };
-      if (!resp.ok || !data.ok) {
-        throw new Error(data.error || `HTTP ${resp.status}`);
-      }
-      saveActiveSkillVfxCatalog(catalog);
-      setStatus(
-        `✅ 已直接覆盖 src/combat/skillVfxBindings.json（原版已重命名备份：${data.backupFile ?? '无'}）`
-      );
-    } catch (err) {
-      setStatus(
-        `直接保存失败（请确认通过 Vite 开发服务器打开）：${err instanceof Error ? err.message : String(err)}`,
-        true
-      );
+  batchSingleBtn?.addEventListener('click', () => {
+    if (!batchUnitSel || !batchSingleSel) return;
+    const target = resolveCurrentBatchTarget();
+    if (!target) return;
+    const nextKind = batchSingleSel.value as ResolvedCombatPixelVfxKind;
+    const count = applyBatchVfxKindOverride(catalog, target, 'single', nextKind);
+    const label = batchUnitSel.options[batchUnitSel.selectedIndex]?.textContent ?? batchUnitSel.value;
+    persistCatalogChange(`⚔️ 已覆盖「${label}」中 ${count} 项单体攻击特效 → ${nextKind}`);
+    renderTable(true);
+  });
+
+  batchAoeBtn?.addEventListener('click', () => {
+    if (!batchUnitSel || !batchAoeSel) return;
+    const target = resolveCurrentBatchTarget();
+    if (!target) return;
+    const nextKind = batchAoeSel.value as ResolvedCombatPixelVfxKind;
+    const count = applyBatchVfxKindOverride(catalog, target, 'aoe', nextKind);
+    const label = batchUnitSel.options[batchUnitSel.selectedIndex]?.textContent ?? batchUnitSel.value;
+    persistCatalogChange(`💥 已覆盖「${label}」中 ${count} 项 AOE 特效 → ${nextKind}`);
+    renderTable(true);
+  });
+
+  autoApplyBtn?.addEventListener('click', () => {
+    if (!autoCatSel || !autoVfxSel || !autoThemeSel) return;
+    const catFilter = autoCatSel.value as SkillAutoCategory | '__ALL__';
+    const nextVfx = autoVfxSel.value as ResolvedCombatPixelVfxKind | 'none' | '__KEEP__';
+    const nextTheme = autoThemeSel.value as PixelVfxTheme | '__KEEP__';
+    if (nextVfx === '__KEEP__' && nextTheme === '__KEEP__') {
+      setStatus('请至少选择一个目标特效或目标颜色', true);
+      return;
     }
+    const visibleRows = collectRows();
+    let updated = 0;
+    for (const row of visibleRows) {
+      if (catFilter !== '__ALL__' && classifySkillAutoCategory(row.entry) !== catFilter) {
+        continue;
+      }
+      lastEditedUnitRef = row.unitRef;
+      const patch: {
+        vfxKind?: ResolvedCombatPixelVfxKind | 'none';
+        theme?: PixelVfxTheme;
+        manuallyEdited: boolean;
+      } = { manuallyEdited: true };
+      if (nextVfx !== '__KEEP__') patch.vfxKind = nextVfx;
+      if (nextTheme !== '__KEEP__') patch.theme = nextTheme;
+      if (row.classId) {
+        syncClassSkillByName(catalog, row.classId, row.entry.name, patch);
+      } else {
+        if (patch.vfxKind !== undefined) row.entry.vfxKind = patch.vfxKind;
+        if (patch.theme !== undefined) row.entry.theme = patch.theme;
+        row.entry.manuallyEdited = true;
+      }
+      updated++;
+    }
+    const catLabel = autoCatSel.options[autoCatSel.selectedIndex]?.textContent ?? catFilter;
+    persistCatalogChange(`✨ 已按「${catLabel}」修改当前筛选页 ${updated} 项技能`);
+    renderTable(true);
   });
 
   document.getElementById('btn-vfx-json-copy')?.addEventListener('click', async () => {
@@ -4060,6 +5015,12 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
     } catch {
       setStatus('复制失败', true);
     }
+  });
+
+  document.getElementById('btn-vfx-json-clear-marks')?.addEventListener('click', () => {
+    const cleared = resetAllManualEditMarks(catalog);
+    persistCatalogChange(`已清空 ${cleared} 项已改标记，重新开始记录`);
+    renderTable(true);
   });
 
   document.getElementById('btn-vfx-json-reload')?.addEventListener('click', async () => {
@@ -4073,6 +5034,7 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
           updateSummary();
           populateGroupSelect();
           renderTable();
+          window.dispatchEvent(new CustomEvent('vfx_catalog_updated'));
           setStatus('已从磁盘重新导入最新 skillVfxBindings.json');
           return;
         }
@@ -4110,6 +5072,69 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
     }
   });
 
+  const resolveFilteredUnitRef = (): UnitVfxLookupRef | null => {
+    const group = groupSel.value;
+    const uVal = unitSel?.value || '__ALL__';
+    if (currentScope === 'classes') {
+      if (group !== '__ALL__') return { scope: 'classes', classId: group };
+      if (uVal.startsWith('class:')) return { scope: 'classes', classId: uVal.slice('class:'.length) };
+      return null;
+    }
+    if (currentScope === 'bosses') {
+      if (uVal !== '__ALL__' && uVal.includes(':')) {
+        const [dungeonId, bossId] = uVal.split(':');
+        return { scope: 'bosses', dungeonId: dungeonId!, bossId: bossId! };
+      }
+      return null;
+    }
+    if (uVal !== '__ALL__' && uVal.includes(':')) {
+      const [dungeonId, addId] = uVal.split(':');
+      return { scope: 'adds', dungeonId: dungeonId!, addId: addId! };
+    }
+    return null;
+  };
+
+  const drawUnitRefPaperDoll = (
+    pctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    ref: UnitVfxLookupRef | null,
+    now: number
+  ) => {
+    if (!ref) return;
+    if (ref.scope === 'classes' && ref.classId) {
+      renderWowClassPixel64(pctx, x, y, {
+        classId: ref.classId as WowClassId,
+        rad: 0,
+        action: 'cast',
+        timeMs: now,
+        scale: 1.25,
+      });
+      return;
+    }
+    if (ref.scope === 'bosses' && ref.dungeonId && ref.bossId) {
+      const bid = ref.bossId;
+      const drawArgs = { rad: 0, action: 'cast' as PixelAction, timeMs: now, scale: 1.05 };
+      if (ref.dungeonId === 'shadowfang_keep') renderSfkBossPixel(pctx, x, y, { bossId: bid as SfkBossId, ...drawArgs });
+      else if (ref.dungeonId === 'deadmines') renderDmBossPixel(pctx, x, y, { bossId: bid as DmBossId, ...drawArgs });
+      else if (ref.dungeonId === 'zulgurub') renderZgBossPixel(pctx, x, y, { bossId: bid as ZgBossId, ...drawArgs });
+      else if (ref.dungeonId === 'scarlet_monastery') renderSmBossPixel(pctx, x, y, { bossId: bid as SmBossId, ...drawArgs });
+      else if (ref.dungeonId === 'stratholme') renderShBossPixel(pctx, x, y, { bossId: bid as ShBossId, ...drawArgs });
+      else if (ref.dungeonId === 'dragon_soul') renderDsBossPixel(pctx, x, y, { bossId: bid as DsBossId, ...drawArgs });
+      return;
+    }
+    if (ref.scope === 'adds' && ref.dungeonId && ref.addId) {
+      const aid = ref.addId;
+      const drawArgs = { rad: 0, timeMs: now, scale: 1.15 };
+      if (ref.dungeonId === 'shadowfang_keep') renderSfkAddPixel(pctx, x, y, { addId: aid as SfkAddId, ...drawArgs });
+      else if (ref.dungeonId === 'deadmines') renderDmAddPixel(pctx, x, y, { addId: aid as DmAddId, ...drawArgs });
+      else if (ref.dungeonId === 'zulgurub') renderZgAddPixel(pctx, x, y, { addId: aid as ZgAddId, ...drawArgs });
+      else if (ref.dungeonId === 'scarlet_monastery') renderSmAddPixel(pctx, x, y, { addId: aid as SmAddId, ...drawArgs });
+      else if (ref.dungeonId === 'stratholme') renderShAddPixel(pctx, x, y, { addId: aid as ShAddId, ...drawArgs });
+      else if (ref.dungeonId === 'dragon_soul') renderDsAddPixel(pctx, x, y, { addId: aid as DsAddId, ...drawArgs });
+    }
+  };
+
   // Live preview loop for hovered/selected skill
   if (previewCanvas) {
     const pctx = previewCanvas.getContext('2d');
@@ -4122,30 +5147,149 @@ function initSkillVfxJsonTab(isTabActive: () => boolean): void {
         pctx.fillRect(0, 0, W, H);
 
         // Caster & target reference markers
-        const fromX = 54;
-        const fromY = H * 0.56;
-        const toX = W - 54;
-        const toY = H * 0.56;
+        const fromX = 56;
+        const fromY = H * 0.52;
+        const toX = W - 56;
+        const toY = H * 0.52;
+        const previewUnitRef = resolveFilteredUnitRef() ?? lastEditedUnitRef ?? activePreview?.unitRef ?? null;
+        const casterFeetOffsetY =
+          previewUnitRef?.scope === 'bosses'
+            ? 42 * 1.05 - 4
+            : previewUnitRef?.scope === 'adds'
+              ? 29 * 1.15
+              : WOW_CLASS_FEET_Y_OFFSET_PER_SCALE * 1.25;
+        const targetFeetOffsetY = WOW_CLASS_FEET_Y_OFFSET_PER_SCALE * 1.15;
+        const multiFeetOffsetY = WOW_CLASS_FEET_Y_OFFSET_PER_SCALE * 1.05;
+        const activeEffProfile = activePreview
+          ? resolveSkillEffectiveAnchorProfile(activePreview.entry, catalog)
+          : null;
+        const isMultiPreview = activeEffProfile?.topology === 'multi';
+        const multiPts = [
+          { x: W * 0.44, y: H * 0.36 },
+          { x: W * 0.66, y: H * 0.62 },
+          { x: W * 0.85, y: H * 0.40 },
+        ];
+
         pctx.fillStyle = 'rgba(148,163,184,0.22)';
         pctx.beginPath();
-        pctx.ellipse(fromX, fromY + 14, 14, 6, 0, 0, Math.PI * 2);
-        pctx.ellipse(toX, toY + 14, 14, 6, 0, 0, Math.PI * 2);
+        pctx.ellipse(fromX, fromY + casterFeetOffsetY, 14, 6, 0, 0, Math.PI * 2);
+        if (isMultiPreview) {
+          for (const mp of multiPts) {
+            pctx.moveTo(mp.x + 12, mp.y + multiFeetOffsetY);
+            pctx.ellipse(mp.x, mp.y + multiFeetOffsetY, 12, 5, 0, 0, Math.PI * 2);
+          }
+        } else {
+          pctx.moveTo(toX + 14, toY + targetFeetOffsetY);
+          pctx.ellipse(toX, toY + targetFeetOffsetY, 14, 6, 0, 0, Math.PI * 2);
+        }
         pctx.fill();
 
-        if (activePreview && activePreview.entry.vfxKind !== 'none') {
-          const progress = (now % 1400) / 1400;
+        const pvProgress = (now % 1400) / 1400;
+        const pvJx = Math.sin(Math.floor(now / 700) * 1.7) * 0.36;
+        const pvJy = Math.cos(Math.floor(now / 700) * 2.3) * 0.36;
+        const pvSelfGeom = buildUnitAnchorGeometry({
+          unitId: 'pv_self',
+          feetX: fromX,
+          feetY: fromY + casterFeetOffsetY,
+          bodyWidthPx: 34,
+          bodyHeightPx: 48,
+          viewFacingRad: 0,
+        });
+        const pvTargetGeom = buildUnitAnchorGeometry({
+          unitId: 'pv_target',
+          feetX: toX,
+          feetY: toY + targetFeetOffsetY,
+          bodyWidthPx: 34,
+          bodyHeightPx: 48,
+          viewFacingRad: Math.PI,
+        });
+        const pvMultiGeoms = multiPts.map((mp, idx) =>
+          buildUnitAnchorGeometry({
+            unitId: `pv_mt_${idx}`,
+            feetX: mp.x,
+            feetY: mp.y + multiFeetOffsetY,
+            bodyWidthPx: 30,
+            bodyHeightPx: 42,
+            viewFacingRad: Math.PI,
+          })
+        );
+        const pvAnchorCtx = {
+          self: pvSelfGeom,
+          target: pvTargetGeom,
+          targets: pvMultiGeoms,
+          fromCoord: { x: fromX, y: fromY + casterFeetOffsetY },
+          toCoord: { x: toX, y: toY + targetFeetOffsetY },
+          jitterX: pvJx,
+          jitterY: pvJy,
+        };
+        const pvIsSplitWrap = Boolean(
+          activePreview &&
+            activePreview.entry.vfxKind !== 'none' &&
+            isWrapAroundSplitVfxKind(activePreview.entry.vfxKind as PixelVfxKind)
+        );
+        if (pvIsSplitWrap && activePreview && activeEffProfile) {
           pctx.save();
-          renderPixelVfx(pctx, {
+          renderPixelVfxAnchored(pctx, {
             kind: activePreview.entry.vfxKind as PixelVfxKind,
             theme: activePreview.entry.theme,
-            fromX,
-            fromY,
-            toX,
-            toY,
-            progress,
+            profile: activeEffProfile,
+            anchorContext: pvAnchorCtx,
+            progress: pvProgress,
             timeMs: now,
-            scale: 1.05,
+            scale: 1.15,
+            renderPass: 'back',
           });
+          pctx.restore();
+        }
+
+        drawUnitRefPaperDoll(pctx, fromX, fromY, previewUnitRef, now);
+        drawApprovalAnchorDot(pctx, fromX, fromY + casterFeetOffsetY, '#22c55e', 3.0);
+
+        if (isMultiPreview) {
+          for (const mp of multiPts) {
+            renderWowClassPixel64(pctx, mp.x, mp.y, {
+              classId: 'WARRIOR',
+              rad: Math.PI,
+              action: 'idle',
+              timeMs: now,
+              scale: 1.05,
+            });
+            drawApprovalAnchorDot(pctx, mp.x, mp.y + multiFeetOffsetY, '#22c55e', 3.0);
+          }
+        } else {
+          renderWowClassPixel64(pctx, toX, toY, {
+            classId: 'WARRIOR',
+            rad: Math.PI,
+            action: 'idle',
+            timeMs: now,
+            scale: 1.15,
+          });
+          drawApprovalAnchorDot(pctx, toX, toY + targetFeetOffsetY, '#22c55e', 3.0);
+        }
+
+        if (activePreview && activePreview.entry.vfxKind !== 'none' && activeEffProfile) {
+          const linkVariant =
+            activePreview.entry.vfxKind === 'chain_bounce'
+              ? activePreview.entry.theme === 'nature'
+                ? 'chain_heal'
+                : 'chain_lightning'
+              : activePreview.entry.vfxKind === 'link_tether'
+                ? 'resonating_crystal'
+                : undefined;
+
+          pctx.save();
+          const plan = renderPixelVfxAnchored(pctx, {
+            kind: activePreview.entry.vfxKind as PixelVfxKind,
+            theme: activePreview.entry.theme,
+            profile: activeEffProfile,
+            anchorContext: pvAnchorCtx,
+            progress: pvProgress,
+            timeMs: now,
+            scale: 1.15,
+            linkVariant,
+            renderPass: pvIsSplitWrap ? 'front' : 'full',
+          });
+          drawVfxAnchorPlanOverlay(pctx, plan);
           pctx.restore();
         } else if (activePreview) {
           pctx.fillStyle = '#94a3b8';

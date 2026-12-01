@@ -842,10 +842,13 @@ export function App() {
 
   // Resolve completed cast from player - effect table lives in combat/resolvePlayerCast.ts
   const resolvePlayerCast = (spellId: string, totalCdMs?: number): boolean => {
+    const curCast = playerCastRef.current;
     return resolvePlayerCastCore(spellId, totalCdMs, {
       engine: engineRef.current,
       castTargetId: castTargetIdRef.current,
       selectedTargetId,
+      groundX: curCast?.groundX,
+      groundY: curCast?.groundY,
       onScreenShake: (ms) => {
         setScreenShake(true);
         setTimeout(() => setScreenShake(false), ms);
@@ -1416,6 +1419,25 @@ export function App() {
       triggerCooldown,
       triggerGcd,
       clearGroundTarget: () => setGroundTargetState(null),
+      startGroundCast: ({ spellId: castSpellId, spellName, castTimeMs, totalCdMs, x: gx, y: gy }) => {
+        const haste = getUnitHaste(player, player.stats?.haste ?? 0.3);
+        const hastedMs = Math.max(500, Math.round(castTimeMs / (1 + Math.max(0, haste))));
+        const nextCast: PlayerCastState = {
+          spellId: castSpellId,
+          spellName,
+          elapsedMs: 0,
+          totalMs: hastedMs,
+          progress: 0,
+          isChannel: false,
+          isHarmful: false,
+          totalCdMs,
+          groundX: gx,
+          groundY: gy,
+          startedAtMs: Date.now(),
+        };
+        playerCastRef.current = nextCast;
+        setPlayerCast(nextCast);
+      },
       isNetworkGuest: isNetworkGuestRef.current,
       netConnected: netClient.connected,
       activeRoomId: activeRoomIdRef.current,

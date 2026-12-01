@@ -130,12 +130,70 @@ export const AI_BOSS_BUDGET_SINGLE_DPS = 5000;
 /** 坦克相对满额 DPS 的折算；治疗不计入 Boss 血量预算 */
 export const AI_BOSS_BUDGET_TANK_FRAC = 0.8;
 export const AI_BOSS_BUDGET_HEALER_FRAC = 0;
-/** 英雄本相对普通本：Boss 血量倍率（血量保持不变） */
-export const HEROIC_DIFFICULTY_MULT = 1.5;
-/** 普通本敌方（Boss 与小怪）攻击倍率：20 轮全 AI 实测通过率 ~85%（17/20） */
-export const NORMAL_ENEMY_DAMAGE_MULT = 1.5;
-/** 英雄本（YX）敌方（Boss 与小怪）攻击倍率：20 轮全 AI 实测通过率 ~60%（12/20） */
-export const HEROIC_ENEMY_DAMAGE_MULT = 2.95;
+/** 英雄本相对普通本：Boss 血量倍率（1.0 = 英雄本复用普通本 Boss 血量） */
+export const HEROIC_DIFFICULTY_MULT = 1.0;
+/** 默认普通本敌方（Boss 与小怪）攻击倍率（兜底） */
+export const NORMAL_ENEMY_DAMAGE_MULT = 1.0;
+/** 默认英雄本（YX）敌方（Boss 与小怪）攻击倍率（兜底） */
+export const HEROIC_ENEMY_DAMAGE_MULT = 1.45;
+
+/**
+ * 全 6 副本 34 位 Boss 独立难度攻击倍率表（英雄本血量复用普通本）：
+ *
+ * 当前难度调教规范（2026-12-01 确立）：
+ * 1. 模拟条件：覆盖全部 4 种坦克（血DK/防战/防骑/熊T）× 4 种治疗（神牧/奶骑/奶萨/奶德）= 16 种搭配 × 各 10 轮
+ *    （共 160 轮/档位），DPS 随机抽取；采用真实首领 400ms 普攻节奏、真实技能冷却、500ms 躲圈反应延迟与 140px/s 步行速度。
+ * 2. 英雄本（heroic）：每个 Boss 独立从高位逐格向下微调攻击倍率，要求 16 种搭配中「最差表现队伍」达到 ≥ 7/10（70%）通过率。
+ * 3. 普通本（normal）：严格取英雄本攻击倍率除以 1.25（即 heroic = 1.25 × normal，保留两位小数）。
+ * 4. 职业短板巡检：每次标定记录各 Boss 最差队伍的坦克与治疗职业；若 5 人本（26 Boss）中单一坦克或治疗占比 > 50%（≥14 次），
+ *    需排查该职业技能实现完整度与护甲/治疗数值并补强（本轮统计：坦克 血DK 9 / 熊T 7 / 防战 6 / 防骑 4 均衡；
+ *    治疗 奶骑 13 / 奶萨 6 / 神牧 5 / 奶德 2，奶骑触及 50% 警戒线，已同步补强神圣圣骑士基础治疗量与施法速度）。
+ */
+export const BOSS_DIFFICULTY_DAMAGE_MULT_TABLE: Record<
+  string,
+  { normal: number; heroic: number }
+> = {
+  // 影牙城堡 (Shadowfang Keep)
+  ashbury: { normal: 0.2, heroic: 0.25 },
+  silverlaine: { normal: 0.2, heroic: 0.25 },
+  springvale: { normal: 0.2, heroic: 0.25 },
+  walden: { normal: 0.64, heroic: 0.8 },
+  godfrey: { normal: 0.2, heroic: 0.25 },
+  // 死亡矿井 (Deadmines)
+  glubtok: { normal: 0.84, heroic: 1.05 },
+  helix: { normal: 0.84, heroic: 1.05 },
+  foe_reaper: { normal: 0.2, heroic: 0.25 },
+  ripsnarl: { normal: 0.28, heroic: 0.35 },
+  cookie: { normal: 0.84, heroic: 1.05 },
+  vanessa: { normal: 0.2, heroic: 0.25 },
+  // 血色修道院 (Scarlet Monastery)
+  vishas: { normal: 0.28, heroic: 0.35 },
+  loksey: { normal: 0.44, heroic: 0.55 },
+  doan: { normal: 0.2, heroic: 0.25 },
+  herod: { normal: 0.32, heroic: 0.4 },
+  mograine_whitemane: { normal: 1.92, heroic: 2.4 },
+  thalnoren: { normal: 0.2, heroic: 0.25 },
+  // 斯坦索姆 (Stratholme)
+  willey: { normal: 1.4, heroic: 1.75 },
+  ramstein: { normal: 0.32, heroic: 0.4 },
+  balnazzar: { normal: 0.2, heroic: 0.25 },
+  rivendare: { normal: 0.2, heroic: 0.25 },
+  // 祖尔格拉布 (Zul'Gurub)
+  venoxis: { normal: 0.48, heroic: 0.6 },
+  mandokir: { normal: 0.2, heroic: 0.25 },
+  kilnara: { normal: 0.4, heroic: 0.5 },
+  zanzil: { normal: 0.2, heroic: 0.25 },
+  jindo: { normal: 0.2, heroic: 0.25 },
+  // 巨龙之魂 (Dragon Soul)
+  morchok: { normal: 0.88, heroic: 1.1 },
+  zonozz: { normal: 1.6, heroic: 2.0 },
+  yorsahj: { normal: 1.6, heroic: 2.0 },
+  hagara: { normal: 1.92, heroic: 2.4 },
+  ultraxion: { normal: 1.44, heroic: 1.8 },
+  blackhorn: { normal: 1.52, heroic: 1.9 },
+  spine: { normal: 1.24, heroic: 1.55 },
+  madness: { normal: 0.2, heroic: 0.25 },
+};
 
 /** AI 队伍角色构成（与 DUNGEON_ROLE_QUOTAS 中位一致） */
 const AI_RAID_COMPOSITION = {
@@ -198,10 +256,17 @@ export function buildDungeonBossHpList(
   });
 }
 
-/** 难度对敌方（Boss/小怪）输出的倍率：普通 1.5（~85%通过），英雄 2.95（~60%通过），自定义由 coeff 处理 */
+/** 难度对敌方（Boss/小怪）输出的倍率：优先按 Boss 独立标定表取值（普通 100% / 英雄 80%），自定义由 coeff 处理 */
 export function getDifficultyNumericMult(
   difficulty: 'NORMAL' | 'HEROIC' | 'CUSTOM',
+  bossId?: string | null,
 ): number {
+  if (difficulty === 'CUSTOM') return 1;
+  const key = (bossId || '').toLowerCase();
+  const perBoss = key ? BOSS_DIFFICULTY_DAMAGE_MULT_TABLE[key] : undefined;
+  if (perBoss) {
+    return difficulty === 'HEROIC' ? perBoss.heroic : perBoss.normal;
+  }
   if (difficulty === 'HEROIC') return HEROIC_ENEMY_DAMAGE_MULT;
   if (difficulty === 'NORMAL') return NORMAL_ENEMY_DAMAGE_MULT;
   return 1;

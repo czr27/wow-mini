@@ -134,6 +134,105 @@ export function computeAnchoredDrawRect(
   };
 }
 
+/**
+ * 以持有手部 (handX, handY) 为旋转轴心，按武器分类锚点比例计算武器底端到尖端的线段端点：
+ * - 竖向短柄（匕首/刀剑）：握持点在下方 5%（底端向下 5%，刃尖向上 95%）
+ * - 竖向长柄（法杖/长矛）：握持点在下方 30%（柄尾向下 30%，尖端向上 70%）
+ * - 横向武器（书/枪/炮/弓/弩）：握持点在左侧 anchorX（左端向左 anchorX，右端向右 1-anchorX）
+ */
+export function computeWeaponSegmentFromHand(
+  handX: number,
+  handY: number,
+  lengthPx: number,
+  angleRad: number,
+  kind: WeaponAnchorKind
+): { baseX: number; baseY: number; tipX: number; tipY: number; pivotX: number; pivotY: number } {
+  const anchor = resolveWeaponAnchor(kind);
+  const backFrac = anchor.orientation === 'horizontal' ? anchor.anchorX : 1 - anchor.anchorY;
+  const fwdFrac = 1 - backFrac;
+  const dx = Math.cos(angleRad);
+  const dy = Math.sin(angleRad);
+  return {
+    baseX: handX - dx * lengthPx * backFrac,
+    baseY: handY - dy * lengthPx * backFrac,
+    tipX: handX + dx * lengthPx * fwdFrac,
+    tipY: handY + dy * lengthPx * fwdFrac,
+    pivotX: handX,
+    pivotY: handY,
+  };
+}
+
+/**
+ * 竖向武器绕持握手部 (handX, handY) 旋转：按 resolveWeaponAnchor(kind) 锚点比例计算底端/尖端与沿柄插值。
+ */
+export function computeVerticalWeaponFromHand(
+  handX: number,
+  handY: number,
+  lengthPx: number,
+  tiltX: number,
+  kind: WeaponAnchorKind,
+  tiltRefPx = 24
+): {
+  baseX: number;
+  baseY: number;
+  tipX: number;
+  tipY: number;
+  pivotX: number;
+  pivotY: number;
+  at: (t: number) => { x: number; y: number };
+} {
+  const angleRad = -Math.PI / 2 + Math.atan2(tiltX, tiltRefPx);
+  const seg = computeWeaponSegmentFromHand(handX, handY, lengthPx, angleRad, kind);
+  return {
+    baseX: Math.round(seg.baseX),
+    baseY: Math.round(seg.baseY),
+    tipX: Math.round(seg.tipX),
+    tipY: Math.round(seg.tipY),
+    pivotX: Math.round(seg.pivotX),
+    pivotY: Math.round(seg.pivotY),
+    at: (t: number) => ({
+      x: Math.round(seg.baseX + (seg.tipX - seg.baseX) * t),
+      y: Math.round(seg.baseY + (seg.tipY - seg.baseY) * t),
+    }),
+  };
+}
+
+/**
+ * 横向武器（书/枪/炮/弓/弩）绕持握手部 (handX, handY) 旋转：按 resolveWeaponAnchor(kind) 锚点比例计算尾端/前端。
+ */
+export function computeHorizontalWeaponFromHand(
+  handX: number,
+  handY: number,
+  lengthPx: number,
+  facingDir: 1 | -1,
+  tiltY: number,
+  kind: WeaponAnchorKind,
+  tiltRefPx = 20
+): {
+  baseX: number;
+  baseY: number;
+  tipX: number;
+  tipY: number;
+  pivotX: number;
+  pivotY: number;
+  at: (t: number) => { x: number; y: number };
+} {
+  const angleRad = facingDir >= 0 ? Math.atan2(tiltY, tiltRefPx) : Math.PI - Math.atan2(tiltY, tiltRefPx);
+  const seg = computeWeaponSegmentFromHand(handX, handY, lengthPx, angleRad, kind);
+  return {
+    baseX: Math.round(seg.baseX),
+    baseY: Math.round(seg.baseY),
+    tipX: Math.round(seg.tipX),
+    tipY: Math.round(seg.tipY),
+    pivotX: Math.round(seg.pivotX),
+    pivotY: Math.round(seg.pivotY),
+    at: (t: number) => ({
+      x: Math.round(seg.baseX + (seg.tipX - seg.baseX) * t),
+      y: Math.round(seg.baseY + (seg.tipY - seg.baseY) * t),
+    }),
+  };
+}
+
 /** Layer priorities — higher occludes lower. */
 export const RENDER_LAYER_PRIORITY = {
   GROUND_RING: 10,
@@ -146,6 +245,7 @@ export type RenderLayerPriority = (typeof RENDER_LAYER_PRIORITY)[keyof typeof RE
 /** Preemption priorities at equal layer + equal camera depth — higher wins (drawn later). */
 export const RENDER_PREEMPTION_PRIORITY = {
   GROUND_RING: 5,
+  TOTEM: 8,
   TERRAIN: 10,
   CHARACTER: 20,
   ADD: 22,

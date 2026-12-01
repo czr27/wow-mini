@@ -16,6 +16,8 @@ export type ResolvePlayerCastCtx = {
   engine: CombatEngine;
   castTargetId: string | null;
   selectedTargetId: string | null;
+  groundX?: number;
+  groundY?: number;
   onScreenShake: (durationMs: number) => void;
   onFriendlyUnitsChanged: () => void;
   onTriggerCooldown: (spellId: string, totalCdMs: number) => void;
@@ -52,6 +54,47 @@ export function resolvePlayerCast(
       (boss && (boss.isAlive ?? boss.alive) && boss.hp > 0 ? boss : undefined);
 
     const normSpell = getSpellByAnyId(spellId, player.classId);
+
+    // ── 治疗之雨（2s 读条成功落地）：此时才真正生效、扣蓝并进入 CD；读条打断不会走到此处 ──
+    if (spellId === 'healing_rain' || spellId === 'shaman_healing_rain') {
+      const gx = typeof ctx.groundX === 'number' ? ctx.groundX : (player.position?.x ?? 300);
+      const gy = typeof ctx.groundY === 'number' ? ctx.groundY : (player.position?.y ?? 200);
+      const manaCost = normSpell?.resourceKind === 'MANA' ? normSpell.resourceCostAmount : 2400;
+      if (manaCost > 0 && player.maxMp && player.maxMp > 0) {
+        player.mp = Math.max(0, (player.mp ?? 0) - manaCost);
+      }
+      const id = `hrain_${Date.now()}`;
+      engine.effectsManager?.addGroundEffect({
+        id,
+        kind: 'HEAL_ZONE',
+        spellId: 'healing_rain',
+        ownerId: player.id,
+        x: gx,
+        y: gy,
+        radius: 60,
+        colorHex: '#10B981',
+        remainingMs: 10000,
+        tickIntervalMs: 1000,
+        tickElapsedMs: 0,
+        tickValue: 3400,
+      });
+      engine.logCombatAction({
+        actorId: player.id,
+        spellId: 'healing_rain',
+        spellName: normSpell?.name || '治疗之雨',
+        kind: 'GROUND_PLACE',
+        x: gx,
+        y: gy,
+        groundEffectId: id,
+        radius: 60,
+        targetId: null,
+        visualTone: 'HEAL',
+      });
+      onTriggerCooldown('healing_rain', totalCdMs || 10000);
+      playCombatSfx({ kind: 'heal', school: 'frost', role: 'self' });
+      onFriendlyUnitsChanged();
+      return true;
+    }
     const isRevive =
       spellId === 'revive' ||
       spellId === 'ancestral_spirit' ||

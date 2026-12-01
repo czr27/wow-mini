@@ -337,6 +337,34 @@ export function computeDungeonPriorityZone(
     }
   }
 
+  // 莫卓克「大地黑血 · 碎石柱」：优先于一切 Boss 集合信号，每名 AI 自动选择离自己最近的碎石柱躲避
+  const pillarZones = groundEffects.filter(
+    (e) =>
+      e.remainingMs > 0 &&
+      e.kind !== 'DAMAGE_ZONE' &&
+      e.kind !== 'CONE_WARNING' &&
+      (e.spellId === 'morchok_pillar' || /pillar|碎石柱/i.test(e.spellId || ''))
+  );
+  if (pillarZones.length > 0) {
+    const ux = unit.position?.x ?? anchor.x;
+    const uy = unit.position?.y ?? anchor.y;
+    let nearest = pillarZones[0]!;
+    let bestDistSq = Infinity;
+    for (const pz of pillarZones) {
+      const d2 = (pz.x - ux) ** 2 + (pz.y - uy) ** 2;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        nearest = pz;
+      }
+    }
+    return {
+      mode: 'STACK',
+      center: { x: nearest.x, y: nearest.y },
+      radiusPx: Math.max(24, (nearest.radius || 55) * 0.65),
+      label: '副本机制：躲到最近碎石柱后',
+    };
+  }
+
   // 莫卓克「共鸣水晶连线」：被连线 AI 主动走进水晶吸收圈（豁免 DAMAGE_ZONE 躲避）
   if (unit.buffs?.some((b) => b.spellId === 'resonating_crystal_link')) {
     const crystalZone = groundEffects.find(
@@ -375,7 +403,7 @@ export function computeDungeonPriorityZone(
     };
   }
 
-  if (/践踏|分摊|集中|集合|柱子后|暮光时刻/.test(signals)) {
+  if (/践踏|分摊|集中|集合|暮光时刻/.test(signals)) {
     // Ultraxion: units phased out with Heroic Will do not stack
     if (unit.buffs?.some((b) => b.spellId === 'heroic_will')) {
       return null;

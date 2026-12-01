@@ -43,6 +43,9 @@ export interface PlayerCastState {
   startedAtMs?: number;
   /** 读条技能延迟至施法成功结束时再扣除的资源（引导技能起手已扣除，不填此项） */
   deferredCosts?: SpellResourceCostBundle;
+  /** 地面目标读条技能（如治疗之雨 2s 读条）的落点世界坐标 */
+  groundX?: number;
+  groundY?: number;
 }
 
 /** Advance (or finish) a locally owned cast bar. Returns null when complete. */

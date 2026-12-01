@@ -6,9 +6,20 @@ import {
 import {
   MELEE_VFX_CLASS_BINDING,
   type PixelLinkVariant,
+  type PixelVfxKind,
   type PixelVfxTheme,
 } from '../canvas/pixelPaperDoll/pixelVfx.js';
-import { lookupSkillVfxBinding } from './skillVfxBindingStore.js';
+import {
+  buildUnitAnchorGeometry,
+  normalizeVfxAnchorProfile,
+  resolveVfxAnchorPlan,
+  type VfxAnchorProfile,
+  type VfxUnitAnchorGeometry,
+} from '../canvas/vfxAnchorSystem.js';
+import {
+  getEffectiveVfxDefaultAnchor,
+  lookupSkillVfxBinding,
+} from './skillVfxBindingStore.js';
 
 export type ResolvedCombatPixelVfxKind =
   | 'heal_single'
@@ -44,6 +55,8 @@ export interface ResolvedCombatVfxSpec {
   maxRangePx?: number;
   /** Pixel link/chain sub-style variant */
   linkVariant?: PixelLinkVariant;
+  /** 统一锚点配置（优先采用技能覆盖，否则继承特效默认锚点配置） */
+  anchorProfile?: VfxAnchorProfile;
 }
 
 export interface CombatActionVfxInput {
@@ -234,13 +247,23 @@ export function resolveCombatActionPixelVfx(opts: {
       })
     : null;
 
-  if (!jsonBinding) return base;
+  if (!jsonBinding) {
+    if (!base) return null;
+    return {
+      ...base,
+      anchorProfile: base.anchorProfile ?? getEffectiveVfxDefaultAnchor(base.kind),
+    };
+  }
   if (jsonBinding.vfxKind === 'none') return null;
+  const effectiveAnchorProfile = jsonBinding.anchorOverride
+    ? normalizeVfxAnchorProfile(jsonBinding.anchorOverride, jsonBinding.vfxKind)
+    : getEffectiveVfxDefaultAnchor(jsonBinding.vfxKind);
   if (base) {
     return {
       ...base,
       kind: jsonBinding.vfxKind,
       theme: jsonBinding.theme,
+      anchorProfile: effectiveAnchorProfile,
     };
   }
   return {
@@ -248,6 +271,7 @@ export function resolveCombatActionPixelVfx(opts: {
     theme: jsonBinding.theme,
     durationMs: jsonBinding.vfxKind.startsWith('melee_') ? 380 : 520,
     scaleMult: isEnemy ? bossScale : playerScale,
+    anchorProfile: effectiveAnchorProfile,
   };
 }
 
@@ -271,7 +295,10 @@ function resolveCombatActionPixelVfxCore(opts: {
     ? schoolToPixelTheme(spellDef.school, inferThemeFromSpellText(spText, themeClassId))
     : undefined;
 
-  // 1) Special boss/encounter cinematics & chain/tether beams MUST match BEFORE generic INSTANT/Boss fallbacks
+  // 死神 5000 收割（harvest）已由权威 CONE_WARNING 矢量扇形精确绘制覆盖范围，不再叠加错位的像素 boss_cone
+  if (/^harvest$/i.test(act.spellId || '') || spText.includes('收割')) {
+    return null;
+  }
   if (/death_pact|pact_beam|sh_death_pact|死亡契约/i.test(spText)) {
     return {
       kind: 'sh_death_pact_beam',
@@ -365,16 +392,8 @@ function resolveCombatActionPixelVfxCore(opts: {
         spText
       );
     if (isHealingRain) {
-      const rPx = act.radius ?? 60;
-      return {
-        kind: 'ranged_aoe',
-        theme: 'frost', // Exception: Healing Rain is blue frost rain + frost ring
-        durationMs: 1200,
-        loop: true,
-        groundRadiusPx: rPx,
-        scaleMult: playerScale,
-        dedupeRadius: 36,
-      };
+      // 治疗之雨粒子特效由活跃 groundEffects（remainingMs > 0）实时驱动，确保技能倒计时结束立刻消失
+      return null;
     }
     if (isTerrainHeal) {
       // Persistent ground rings & heal_aoe particles already render from groundEffects (`HEAL_ZONE`/`TOTEM`) in GREEN ('nature')
@@ -918,6 +937,8 @@ export interface UnitVfxAnchors {
   weaponPos: { x: number; y: number };
   bodyWidthPx: number;
   bodyHeightPx: number;
+  /** 标准化 5 位置锚点几何体（含 unitCoord / geometricCenter / regions.weapon|head|chest|feet / 包围盒） */
+  geometry: VfxUnitAnchorGeometry;
 }
 
 /**
@@ -996,39 +1017,36 @@ export function resolveUnitVfxAnchors(opts: {
     weaponRightPx = 5 * s;
   }
 
-  const bottomCenter = { x: screenX, y: screenY };
-  const bodyCenter = { x: screenX, y: screenY - bodyHeightPx * 0.5 };
-  const cosF = Math.cos(viewFacingRad);
-  const sinF = Math.sin(viewFacingRad);
-  const rightX = -sinF;
-  const rightY = cosF;
-  const weaponPos = {
-    x: screenX + cosF * weaponForwardPx + rightX * weaponRightPx,
-    y:
-      screenY -
-      bodyHeightPx * weaponLiftRatio +
-      sinF * (weaponForwardPx * 0.45) +
-      rightY * (weaponRightPx * 0.45),
-  };
-
-  return {
-    bottomCenter,
-    bodyCenter,
-    weaponPos,
+  const geometry = buildUnitAnchorGeometry({
+    unitId: unitId || unit?.id,
+    feetX: screenX,
+    feetY: screenY,
     bodyWidthPx,
     bodyHeightPx,
+    viewFacingRad,
+    weaponForwardPx,
+    weaponRightPx,
+    weaponLiftRatio,
+  });
+
+  return {
+    bottomCenter: geometry.unitCoord,
+    bodyCenter: geometry.geometricCenter,
+    weaponPos: geometry.regions.weapon,
+    bodyWidthPx,
+    bodyHeightPx,
+    geometry,
   };
 }
 
 /**
- * Resolve exact VFX start & end screen positions per effect category:
- * - Melee & projectile: from caster weaponPos; projectile ends in middle 30% random body area
- * - Ranged AoE: placed at target's bottomCenter (feet) anchor
- * - Ground rings / ground zones / pillars / foot CC / AoE spins: circle/bottom center at target bottomCenter (ground)
- * - Link / chain / beam: terrain starts at terrain coord; unit starts at weaponPos; ends at target symmetric bodyCenter
+ * Resolve exact VFX start & end screen positions via the unified `vfxAnchorSystem`:
+ * - Uses explicit `anchorProfile` (skill override or VFX default from JSON) when provided,
+ *   otherwise resolves `getEffectiveVfxDefaultAnchor(kind)`.
+ * - Supports all 5 placement modes (`coord`, `unit_coord`, `geometric_center`, `region`, `random_range`).
  */
 export function resolveVfxScreenEndpoints(opts: {
-  kind: ResolvedCombatPixelVfxKind | 'cc_imprison' | 'general_ring';
+  kind: PixelVfxKind;
   fallbackFrom: { x: number; y: number };
   fallbackTo: { x: number; y: number };
   fromAnchor?: UnitVfxAnchors | null;
@@ -1036,6 +1054,9 @@ export function resolveVfxScreenEndpoints(opts: {
   fromIsTerrain?: boolean;
   hitJitterX?: number;
   hitJitterY?: number;
+  anchorProfile?: VfxAnchorProfile | null;
+  /** 多点链式特效的中间跳（from 已是前一个中间节点而非施法者，按 middle 槽位解析起点） */
+  isChainContinuationHop?: boolean;
 }): { from: { x: number; y: number }; to: { x: number; y: number } } {
   const {
     kind,
@@ -1046,56 +1067,70 @@ export function resolveVfxScreenEndpoints(opts: {
     fromIsTerrain = false,
     hitJitterX = 0,
     hitJitterY = 0,
+    anchorProfile,
+    isChainContinuationHop = false,
   } = opts;
 
-  const fromPoint =
-    fromIsTerrain || !fromAnchor ? { ...fallbackFrom } : { ...fromAnchor.weaponPos };
+  const baseProfile = anchorProfile
+    ? normalizeVfxAnchorProfile(anchorProfile, kind)
+    : getEffectiveVfxDefaultAnchor(kind);
 
-  switch (kind) {
-    case 'ranged_single': {
-      const jx = Math.max(-0.15, Math.min(0.15, hitJitterX));
-      const jy = Math.max(-0.15, Math.min(0.15, hitJitterY));
-      return {
-        from: fromPoint,
-        to: toAnchor
-          ? {
-              x: toAnchor.bodyCenter.x + jx * toAnchor.bodyWidthPx,
-              y: toAnchor.bodyCenter.y + jy * toAnchor.bodyHeightPx,
-            }
-          : { ...fallbackTo },
-      };
-    }
+  // 对于单段绘制（包括已拆分成单跳的 multi 段），统一把 multi 映射为当前跳对应的 dual 槽位进行解析
+  const effectiveProfile: VfxAnchorProfile =
+    baseProfile.topology === 'multi'
+      ? {
+          topology: 'dual',
+          start: isChainContinuationHop
+            ? {
+                ...(baseProfile.middle ?? baseProfile.end),
+                object: 'self',
+              }
+            : baseProfile.start ?? { object: 'self', placement: 'region', region: 'weapon' },
+          end: {
+            ...baseProfile.end,
+            object: baseProfile.end.object === 'targets' ? 'target' : baseProfile.end.object,
+          },
+        }
+      : baseProfile;
 
-    case 'link_tether':
-    case 'chain_bounce':
-    case 'sh_death_pact_beam':
-    case 'melee_sword_single':
-    case 'melee_spear_single':
-    case 'ward_shield':
-      return {
-        from: fromPoint,
-        to: toAnchor ? { ...toAnchor.bodyCenter } : { ...fallbackTo },
-      };
+  // 若旧测试/调用方直接传入未带 geometry 的 UnitVfxAnchors，则平滑兼容转换
+  const toGeom = (a: UnitVfxAnchors | null | undefined): VfxUnitAnchorGeometry | null => {
+    if (!a) return null;
+    if (a.geometry) return a.geometry;
+    return {
+      unitCoord: a.bottomCenter,
+      geometricCenter: a.bodyCenter,
+      regions: {
+        weapon: a.weaponPos,
+        head: { x: a.bottomCenter.x, y: a.bottomCenter.y - a.bodyHeightPx * 0.88 },
+        chest: { x: a.bottomCenter.x, y: a.bottomCenter.y - a.bodyHeightPx * 0.56 },
+        feet: a.bottomCenter,
+      },
+      bodyWidthPx: a.bodyWidthPx,
+      bodyHeightPx: a.bodyHeightPx,
+    };
+  };
 
-    // 回春术/单体治疗光柱与复活术光柱均以脚部中点 (bottomCenter) 为底部锚点向上升腾
-    case 'heal_single':
-    case 'boss_beam_resurrect':
-    case 'ranged_aoe':
-    case 'general_ring':
-    case 'boss_ground':
-    case 'heal_aoe':
-    case 'melee_sword_aoe':
-    case 'melee_spear_aoe':
-    case 'charge_afterimage':
-    case 'sm_resurrection_pillar':
-    case 'cc_imprison':
-    case 'boss_cone':
-    case 'void_mists_veil':
-    case 'full_screen_mist':
-    default:
-      return {
-        from: fromPoint,
-        to: toAnchor ? { ...toAnchor.bottomCenter } : { ...fallbackTo },
-      };
+  // 将 [-0.2, 0.2] 抖动范围映射到 [-0.5, 0.5] 归一化范围以匹配中心 40% 体域
+  const normJx = Math.max(-0.5, Math.min(0.5, hitJitterX / 0.4));
+  const normJy = Math.max(-0.5, Math.min(0.5, hitJitterY / 0.4));
+
+  const plan = resolveVfxAnchorPlan(effectiveProfile, {
+    self: toGeom(fromAnchor),
+    target: toGeom(toAnchor),
+    fromCoord: fallbackFrom,
+    toCoord: fallbackTo,
+    fromIsTerrain,
+    jitterX: normJx,
+    jitterY: normJy,
+  });
+
+  const seg = plan.segments[0];
+  if (!seg) {
+    return { from: { ...fallbackFrom }, to: { ...fallbackTo } };
   }
+  return {
+    from: { x: seg.from.x, y: seg.from.y },
+    to: { x: seg.to.x, y: seg.to.y },
+  };
 }

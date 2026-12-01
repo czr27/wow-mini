@@ -151,36 +151,53 @@ export function scaleAddHpByDifficulty(engine: CombatEngine, baseHp: number): nu
 export function spawnCombatUnit(engine: CombatEngine, opts: SpawnUnitOpts): Unit {
   let effectiveOpts = opts;
   if (opts.unitKind === 'ADD' && !opts.skipDifficultyScale) {
-    const baseMaxHp = opts.maxHp ?? opts.hp ?? 50_000;
-    const baseHp = opts.hp ?? baseMaxHp;
-    const scaledMaxHp = scaleAddHpByDifficulty(engine, baseMaxHp);
+    // 战斗内小怪血量统一为当前 Boss 总血量的 1/10（无 Boss 时的独立单元测试保持原难度缩放）
+    const bossMaxHp = engine.bossUnit?.maxHp;
+    const baseMaxHp =
+      typeof bossMaxHp === 'number' && bossMaxHp > 0
+        ? Math.max(1000, Math.round(bossMaxHp / 10))
+        : (opts.maxHp ?? opts.hp ?? 50_000);
+    const baseHp =
+      typeof bossMaxHp === 'number' && bossMaxHp > 0 ? baseMaxHp : (opts.hp ?? baseMaxHp);
+    const scaledMaxHp =
+      typeof bossMaxHp === 'number' && bossMaxHp > 0
+        ? baseMaxHp
+        : scaleAddHpByDifficulty(engine, baseMaxHp);
     const scaledHp =
       baseHp === baseMaxHp ? scaledMaxHp : scaleAddHpByDifficulty(engine, baseHp);
     effectiveOpts = { ...opts, hp: scaledHp, maxHp: scaledMaxHp };
   }
   const unit = createSpawnedUnit(effectiveOpts);
   engine.addUnit(unit);
-  // 敌方小怪出生瞬间主动锁定最近存活友方并写入初始仇恨（便于服务端权威追击与坦克嘲讽）
+  // 敌方小怪出生瞬间：优先给在场坦克写入约 3 秒攻击的初始仇恨（主坦 45000 / 副坦 28000）；无存活坦克时再咬最近友方
   if (unit.unitKind === 'ADD' && unit.role === 'ENEMY') {
     const livingFriendlies = engine.friendlyUnits.filter(
       (u) => (u.isAlive ?? u.alive) && u.hp > 0
     );
-    const nonPets = livingFriendlies.filter((u) => !u.isPet && u.unitKind !== 'PET');
-    const pool = nonPets.length > 0 ? nonPets : livingFriendlies;
-    if (pool.length > 0) {
-      const aPos = unit.position || { x: 400, y: 200 };
-      let nearest = pool[0];
-      let bestDist = Infinity;
-      for (const f of pool) {
-        const fp = f.position || { x: 0, y: 0 };
-        const d = Math.hypot(fp.x - aPos.x, fp.y - aPos.y);
-        if (d < bestDist) {
-          bestDist = d;
-          nearest = f;
+    const livingTanks = livingFriendlies.filter((u) => u.role === 'TANK');
+    if (livingTanks.length > 0) {
+      livingTanks.forEach((tank, idx) => {
+        engine.threatManager.addThreat(unit.id, tank.id, idx === 0 ? 45_000 : 28_000);
+      });
+      unit.targetId = livingTanks[0].id;
+    } else {
+      const nonPets = livingFriendlies.filter((u) => !u.isPet && u.unitKind !== 'PET');
+      const pool = nonPets.length > 0 ? nonPets : livingFriendlies;
+      if (pool.length > 0) {
+        const aPos = unit.position || { x: 400, y: 200 };
+        let nearest = pool[0];
+        let bestDist = Infinity;
+        for (const f of pool) {
+          const fp = f.position || { x: 0, y: 0 };
+          const d = Math.hypot(fp.x - aPos.x, fp.y - aPos.y);
+          if (d < bestDist) {
+            bestDist = d;
+            nearest = f;
+          }
         }
+        unit.targetId = nearest.id;
+        engine.threatManager.addThreat(unit.id, nearest.id, 1);
       }
-      unit.targetId = nearest.id;
-      engine.threatManager.addThreat(unit.id, nearest.id, 1);
     }
   }
   return unit;

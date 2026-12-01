@@ -38,7 +38,7 @@ export interface BossSkillDbmRule {
 }
 
 const MAX_DBM_ALERTS = 32;
-const SAME_NAME_DEDUPE_MS = 7000;
+const SAME_NAME_DEDUPE_MS = 2000;
 
 export class DbmAlertLog {
   private alerts: DbmAlert[] = [];
@@ -56,6 +56,8 @@ export class DbmAlertLog {
       ttlMs?: number;
       dedupeKey?: string;
       cooldownMs?: number;
+      /** true：跳过 2s 同名/去重冷却，确保连续机制（如背脊滚转抓稳、共鸣水晶）不漏报 */
+      bypassDedupe?: boolean;
       /** 同 replaceKey 在短时间窗内（如同时刷多只小怪）自动合并为一条数量/名称汇总提示 */
       mergeWindowMs?: number;
       mergeItemName?: string;
@@ -63,10 +65,11 @@ export class DbmAlertLog {
     }
   ): DbmAlert | null {
     const now = partial.atMs ?? Date.now();
-    if (partial.dedupeKey) {
+    if (partial.dedupeKey && !partial.bypassDedupe) {
       const until = this.dedupeUntilMs.get(partial.dedupeKey) ?? 0;
       if (now < until) return null;
-      this.dedupeUntilMs.set(partial.dedupeKey, now + Math.max(SAME_NAME_DEDUPE_MS, partial.cooldownMs ?? SAME_NAME_DEDUPE_MS));
+      const cd = partial.cooldownMs !== undefined ? Math.max(0, partial.cooldownMs) : SAME_NAME_DEDUPE_MS;
+      this.dedupeUntilMs.set(partial.dedupeKey, now + cd);
     }
 
     let resolvedTitle = partial.title;
@@ -97,9 +100,9 @@ export class DbmAlertLog {
       }
     }
 
-    // 同名 DBM（剥离倒计时数字）7s 内不重复播报两遍（同波次合并更新除外）
+    // 同名 DBM（剥离倒计时数字）2s 内不重复播报两遍（同波次合并更新或 bypassDedupe 除外）
     const normalizedTitle = resolvedTitle.replace(/\s*\(\d+s\)\s*$/, '').trim();
-    if (!isMergedUpdate && normalizedTitle) {
+    if (!isMergedUpdate && !partial.bypassDedupe && normalizedTitle) {
       const lastSameAt = this.recentTitleAtMs.get(normalizedTitle);
       if (lastSameAt !== undefined && now - lastSameAt < SAME_NAME_DEDUPE_MS) {
         return null;

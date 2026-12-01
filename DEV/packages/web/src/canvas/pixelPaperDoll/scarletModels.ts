@@ -10,6 +10,16 @@ import {
   type PixelAction,
   type PixelLayerFlags,
 } from './pixelCore';
+import {
+  computeHorizontalWeaponFromHand,
+  computeVerticalWeaponFromHand,
+} from '../renderLayerSystem';
+import {
+  createCreatureRig3D,
+  drawSpineCapsule,
+  flushDepthSorted,
+  type DepthDrawItem,
+} from './creatureRig3D';
 
 export type SmBossId =
   | 'vishas'
@@ -1185,12 +1195,15 @@ export function renderSmBossPixel(
         b.ellipse(fx, fy, 4.8, 4.8, '#c084fc');
         b.rect(fx - 1, fy - 1, 3, 3, '#ffffff');
       } else {
-        // 右手锯齿审讯短刀（带血滴）
-        b.line(mainX, 58 + wy, mainX + tilt * 1.3, 32 + wy, '#94a3b8', 3);
-        b.px(mainX + Math.round(tilt * 1.3), 32 + wy, '#ef4444');
-        b.px(mainX + Math.round(tilt * 0.6), 44 + wy, '#f8fafc');
-        b.rect(mainX - 4, 57 + wy, 8, 3, '#52525b');
-        b.rect(mainX - 1, 60 + wy, 3, 6, '#27272a');
+        // 右手锯齿审讯短刀（短柄匕首锚点：握持点在底端 5%，绕手旋转）
+        const seg = computeVerticalWeaponFromHand(mainX, 58 + wy, 28, tilt * 1.3, 'dagger');
+        const guard = seg.at(0.14);
+        const mid = seg.at(0.55);
+        b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#94a3b8', 3);
+        b.px(seg.tipX, seg.tipY, '#ef4444');
+        b.px(mid.x, mid.y, '#f8fafc');
+        b.rect(guard.x - 4, guard.y - 1, 8, 3, '#52525b');
+        b.rect(seg.baseX - 1, seg.baseY, 3, 5, '#27272a');
       }
     } else if (opts.bossId === 'thalnoren') {
       if (casting) {
@@ -1205,21 +1218,25 @@ export function renderSmBossPixel(
         b.rect(Math.round(fx + Math.cos(a) * 11), Math.round(fy + Math.sin(a) * 9), 2, 2, '#facc15');
         b.rect(Math.round(fx - Math.cos(a) * 11), Math.round(fy - Math.sin(a) * 9), 2, 2, '#fb923c');
       } else {
-        // 黑曜石烈焰骷髅法杖
-        b.line(mainX, 76 + wy, mainX + tilt, 20 + wy, '#292524', 3);
-        const tx = mainX + tilt;
-        b.ellipse(tx, 17 + wy, 7, 7, '#dc2626');
-        b.ellipse(tx, 17 + wy, 4.5, 4.5, '#f97316');
-        b.ellipse(tx, 16 + wy, 2.5, 2.5, '#fef08a');
+        // 黑曜石烈焰骷髅法杖（长柄法杖锚点：握持点在底端 30%，绕手旋转）
+        const seg = computeVerticalWeaponFromHand(mainX, 58 + wy, 56, tilt, 'staff');
+        b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#292524', 3);
+        const tx = seg.tipX;
+        const ty = seg.tipY - 2;
+        b.ellipse(tx, ty, 7, 7, '#dc2626');
+        b.ellipse(tx, ty, 4.5, 4.5, '#f97316');
+        b.ellipse(tx, ty - 1, 2.5, 2.5, '#fef08a');
       }
     } else if (opts.bossId === 'loksey') {
-      // 洛克希：右手骨柄铁棘驯犬短杖（施法挥杖指敌）
-      const lift = casting ? wy - 6 : wy;
-      b.line(mainX, 62 + lift, mainX + tilt * 1.2, 24 + lift, '#78350f', 3);
-      const tx = mainX + Math.round(tilt * 1.2);
-      b.ellipse(tx, 23 + lift, 5, 5, '#e2e8f0');
-      b.px(tx - 4, 21 + lift, '#94a3b8');
-      b.px(tx + 4, 21 + lift, '#94a3b8');
+      // 洛克希：右手骨柄铁棘驯犬短杖（短柄锤锚点：握持点在底端 5%，绕手旋转）
+      const handY = (casting ? 54 : 60) + wy;
+      const seg = computeVerticalWeaponFromHand(mainX, handY, 38, tilt * 1.2, 'mace');
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#78350f', 3);
+      const tx = seg.tipX;
+      const ty = seg.tipY;
+      b.ellipse(tx, ty, 5, 5, '#e2e8f0');
+      b.px(tx - 4, ty - 2, '#94a3b8');
+      b.px(tx + 4, ty - 2, '#94a3b8');
     } else if (opts.bossId === 'doan') {
       if (casting) {
         // 杜安施法：周身展开奥术气泡护罩 + 胸前奥爆炽焰球
@@ -1238,15 +1255,17 @@ export function renderSmBossPixel(
           );
         }
       } else {
-        // 紫晶奥术星轨大法杖
-        b.line(mainX, 76 + wy, mainX + tilt, 19 + wy, '#78350f', 3);
-        const tx = mainX + tilt;
-        b.ellipse(tx, 16 + wy, 7.5, 7.5, '#facc15');
-        b.ellipse(tx, 16 + wy, 5.2, 5.2, '#6b21a8');
-        b.ellipse(tx, 16 + wy, 3, 3, '#e9d5ff');
+        // 紫晶奥术星轨大法杖（长柄法杖锚点：握持点在底端 30%，绕手旋转）
+        const seg = computeVerticalWeaponFromHand(mainX, 58 + wy, 57, tilt, 'staff');
+        b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#78350f', 3);
+        const tx = seg.tipX;
+        const ty = seg.tipY - 2;
+        b.ellipse(tx, ty, 7.5, 7.5, '#facc15');
+        b.ellipse(tx, ty, 5.2, 5.2, '#6b21a8');
+        b.ellipse(tx, ty, 3, 3, '#e9d5ff');
       }
     } else if (opts.bossId === 'herod') {
-      // 赫洛德：标志性“破坏者”红金双刃长柄战斧（施法进入旋风斩刀风蓄力！）
+      // 赫洛德：标志性“破坏者”红金双刃长柄战斧（长柄锚点：握持点在底端 30%，绕手旋转）
       if (casting) {
         const a = opts.timeMs * 0.022;
         const ax = Math.round(midX + Math.cos(a) * 26);
@@ -1266,40 +1285,47 @@ export function renderSmBossPixel(
         b.ellipse(ax, ay, 8, 6, '#e2e8f0');
         b.ellipse(ax, ay, 4.5, 3.5, '#dc2626');
       } else {
-        b.line(mainX, 74 + wy, mainX + tilt, 16 + wy, '#78350f', 3);
-        const tx = mainX + tilt;
+        const seg = computeVerticalWeaponFromHand(mainX, 56 + wy, 58, tilt, 'polearm');
+        b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#78350f', 3);
+        const head = seg.at(0.9);
+        const tx = head.x;
+        const ty = head.y;
         // 双刃红金战斧头
-        b.ellipse(tx - 6, 22 + wy, 6.5, 8.5, '#cbd5e1');
-        b.ellipse(tx + 6, 22 + wy, 6.5, 8.5, '#94a3b8');
-        b.rect(tx - 3, 16 + wy, 6, 12, '#b91c1c');
-        b.hline(tx - 3, tx + 2, 16 + wy, '#facc15');
-        b.px(tx - 11, 22 + wy, '#ffffff');
-        b.px(tx + 11, 22 + wy, '#ffffff');
+        b.ellipse(tx - 6, ty, 6.5, 8.5, '#cbd5e1');
+        b.ellipse(tx + 6, ty, 6.5, 8.5, '#94a3b8');
+        b.rect(tx - 3, ty - 6, 6, 12, '#b91c1c');
+        b.hline(tx - 3, tx + 2, ty - 6, '#facc15');
+        b.px(tx - 11, ty, '#ffffff');
+        b.px(tx + 11, ty, '#ffffff');
       }
     } else if (opts.bossId === 'mograine') {
-      // 莫格莱尼：施法效果直接复用大检察官怀特迈恩的飞舞爱心效果，常态保留右手战锤
+      // 莫格莱尼：施法效果直接复用大检察官怀特迈恩的飞舞爱心效果，常态保留右手战锤（短柄锤锚点：底端 5%）
       if (casting) {
         drawWhitemaneCastHearts();
       } else {
-        b.line(mainX, 66 + wy, mainX + tilt, 24 + wy, '#78350f', 3);
-        const tx = mainX + tilt;
-        b.rect(tx - 8, 17 + wy, 16, 10, '#64748b');
-        b.rect(tx - 7, 18 + wy, 14, 8, '#cbd5e1');
-        b.rect(tx - 3, 18 + wy, 6, 8, '#dc2626');
-        b.hline(tx - 8, tx + 7, 17 + wy, '#facc15');
-        b.px(tx, 21 + wy, '#fef08a');
+        const seg = computeVerticalWeaponFromHand(mainX, 62 + wy, 42, tilt, 'mace');
+        b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#78350f', 3);
+        const tx = seg.tipX;
+        const ty = seg.tipY - 2;
+        b.rect(tx - 8, ty - 5, 16, 10, '#64748b');
+        b.rect(tx - 7, ty - 4, 14, 8, '#cbd5e1');
+        b.rect(tx - 3, ty - 4, 6, 8, '#dc2626');
+        b.hline(tx - 8, tx + 7, ty - 5, '#facc15');
+        b.px(tx, ty - 1, '#fef08a');
       }
     } else {
-      // 怀特迈恩：施法胸前双手合拢释放多颗飞舞爱心，常态右手大检察官法杖
+      // 怀特迈恩：施法胸前双手合拢释放多颗飞舞爱心，常态右手大检察官法杖（长柄法杖锚点：底端 30%）
       if (casting) {
         drawWhitemaneCastHearts();
       } else {
-        b.line(mainX, 76 + wy, mainX + tilt, 19 + wy, '#f8fafc', 3);
-        b.line(mainX, 75 + wy, mainX + tilt, 20 + wy, '#dc2626', 1);
-        const tx = mainX + tilt;
-        b.ellipse(tx, 16 + wy, 7, 7, '#f59e0b');
-        b.ellipse(tx, 16 + wy, 4.5, 4.5, '#dc2626');
-        b.ellipse(tx, 16 + wy, 2.2, 2.2, '#fef08a');
+        const seg = computeVerticalWeaponFromHand(mainX, 58 + wy, 57, tilt, 'staff');
+        b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#f8fafc', 3);
+        b.line(seg.baseX, seg.baseY - 1, seg.tipX, seg.tipY + 1, '#dc2626', 1);
+        const tx = seg.tipX;
+        const ty = seg.tipY - 2;
+        b.ellipse(tx, ty, 7, 7, '#f59e0b');
+        b.ellipse(tx, ty, 4.5, 4.5, '#dc2626');
+        b.ellipse(tx, ty, 2.2, 2.2, '#fef08a');
       }
     }
   };
@@ -1322,19 +1348,25 @@ export function renderSmBossPixel(
         b.ellipse(offX + 13, hy - 7, 4, 7, '#fef08a');
       }
     } else if (opts.bossId === 'doan' && !casting) {
-      // 左手悬浮金边秘法典籍
+      // 左手悬浮金边秘法典籍（横向书本锚点：握持点在左侧 25%）
       const fl = Math.round(Math.sin(opts.timeMs * 0.007) * 2);
-      b.rect(offX - 6, 44 + wy + fl, 12, 14, '#581c87');
-      b.hline(offX - 6, offX + 5, 44 + wy + fl, '#facc15');
-      b.hline(offX - 6, offX + 5, 57 + wy + fl, '#facc15');
-      b.rect(offX - 3, 47 + wy + fl, 6, 7, '#f8fafc');
+      const dir: 1 | -1 = cos >= -0.1 ? 1 : -1;
+      const seg = computeHorizontalWeaponFromHand(offX, 51 + wy + fl, 12, dir, 0, 'book');
+      const bx0 = Math.min(seg.baseX, seg.tipX);
+      const by0 = seg.pivotY - 7;
+      b.rect(bx0, by0, 12, 14, '#581c87');
+      b.hline(bx0, bx0 + 11, by0, '#facc15');
+      b.hline(bx0, bx0 + 11, by0 + 13, '#facc15');
+      b.rect(bx0 + 3, by0 + 3, 6, 7, '#f8fafc');
     } else if (opts.bossId === 'mograine') {
-      // 指挥官莫格莱尼圣典（加大尺寸，红底黄十字架）
+      // 指挥官莫格莱尼圣典（横向书本锚点：握持点在左侧 25%）
       const fl = Math.round(Math.sin(opts.timeMs * 0.007) * 1.8);
+      const dir: 1 | -1 = cos >= -0.1 ? 1 : -1;
       const bookW = 14;
       const bookH = 16;
-      const bx = offX - 7;
-      const by = 43 + wy + fl;
+      const seg = computeHorizontalWeaponFromHand(offX, 51 + wy + fl, bookW, dir, 0, 'book');
+      const bx = Math.min(seg.baseX, seg.tipX);
+      const by = seg.pivotY - 8;
       b.rect(bx, by, bookW, bookH, '#b91c1c');
       b.rect(bx, by, 2, bookH, '#7f1d1d');
       b.rect(bx + bookW - 2, by, 2, bookH, '#991b1b');
@@ -1503,495 +1535,592 @@ export function renderSmAddPixel(
       const ex = pose.eyeBiasX * 0.85;
 
   if (opts.addId === 'hunting_hound') {
-    // 血色猎犬：带金红项圈的哈士奇 · 黑白双层厚绒毛 · 竖立三角耳与浅棕软毛 · 冰蓝色杏仁眼 · 黑鼻镜 · 面部经典面具斑纹 · 蓬松卷翘尾毛 · 匀称健壮四肢与灰黑肉垫 · 金红色项圈（红底金边与金扣）
-    const dir = cos >= -0.1 ? 1 : -1;
-    const tailCurl = Math.round(Math.sin(opts.timeMs * 0.012) * 1.4);
-    const stepLimb = Math.round(Math.sin(opts.timeMs * 0.011) * 1.2);
+    // 血色猎犬（真 8 向 3D 水平脊柱投影）：哈士奇黑白双层绒毛、竖立三角耳、冰蓝杏仁眼、经典面具斑纹、蓬松卷尾、金红项圈
+    const rig = createCreatureRig3D({ midX, baseY: 64 + bob, cos, sin, pitchY: 0.34 });
+    const tailCurl = Math.round(Math.sin(opts.timeMs * 0.012) * 1.6);
+    const stepPhase = Math.sin(opts.timeMs * 0.011);
+    const items: DepthDrawItem[] = [];
 
-    // 躯干：黑白双层厚绒毛（哑光质感、层次分明）
-    b.ellipse(midX, 49 + bob, 16, 8.8, '#1e293b'); // 深黑底层绒毛
-    b.ellipse(midX - 2, 47 + bob, 12.5, 6.2, '#e2e8f0'); // 哑光白毛主层
-    b.px(midX - 7, 46 + bob, '#cbd5e1');
-    b.px(midX + 3, 46 + bob, '#334155');
-    b.px(midX - 3, 49 + bob, '#475569');
-    b.px(midX + 6, 48 + bob, '#f1f5f9');
-
-    // 脖子完整环绕一圈的金红色项圈（高饱和鲜红底带 + 金色镶边与扣饰，清晰围裹颈部）
-    const hx = midX + dir * 13;
-    const collarCx = midX + dir * 9;
-    const collarCy = 44 + bob;
-    b.ellipse(collarCx, collarCy, 5.2, 5.4, '#eab308'); // 外圈金边
-    b.ellipse(collarCx, collarCy, 4.2, 4.4, '#dc2626'); // 醒目鲜红项圈带
-    b.ellipse(collarCx + dir, collarCy - 0.5, 2.8, 3.0, '#ef4444'); // 红色反光面
-    b.hline(collarCx - 4, collarCx + 4, collarCy - 4, '#fbbf24'); // 上沿金线
-    b.hline(collarCx - 4, collarCx + 4, collarCy + 4, '#f59e0b'); // 下沿金线
-    b.rect(collarCx + dir * 2 - 1, collarCy - 1, 3, 3, '#facc15'); // 金色扣环
-    b.px(collarCx + dir * 2, collarCy, '#ffffff');
-
-    // 四肢匀称健壮 + 灰黑肉垫
-    for (const [lx, lw, lh, furCol, lift] of [
-      [midX - 13, 4, 11, '#e2e8f0', stepLimb],
-      [midX - 6, 4, 11, '#1e293b', -stepLimb],
-      [midX + 5, 4, 11, '#e2e8f0', -stepLimb],
-      [midX + 11, 4, 11, '#1e293b', stepLimb],
-    ] as const) {
-      const topY = 66 - lh + bob + lift;
-      b.rect(lx, topY, lw, lh, furCol);
-      b.px(lx + 1, topY + 1, furCol === '#e2e8f0' ? '#f8fafc' : '#334155');
-      // 灰黑肉垫
-      b.hline(lx, lx + lw - 1, 65 + bob, '#374151');
-      b.px(lx + 1, 65 + bob, '#1f2937');
+    // 四肢（前左/前右/后左/后右，步态沿局部 f 轴前后迈步，按 z 深度排序）
+    const legs: Array<[number, number, number, string]> = [
+      [8, -5, stepPhase, '#e2e8f0'],
+      [8, 5, -stepPhase, '#1e293b'],
+      [-8, -5, -stepPhase, '#1e293b'],
+      [-8, 5, stepPhase, '#e2e8f0'],
+    ];
+    for (const [fLeg, sLeg, phase, furCol] of legs) {
+      const strideF = phase * 2.4;
+      const liftU = Math.max(0, phase * 1.8);
+      const hip = rig.project(fLeg, sLeg, 13);
+      const foot = rig.project(fLeg + strideF, sLeg, liftU);
+      items.push({
+        z: hip.z,
+        draw: () => {
+          b.line(hip.x, hip.y, foot.x, foot.y, furCol, 4);
+          b.px(Math.round((hip.x + foot.x) * 0.5), Math.round((hip.y + foot.y) * 0.5), furCol === '#e2e8f0' ? '#f8fafc' : '#334155');
+          // 灰黑肉垫
+          b.hline(foot.x - 2, foot.x + 2, foot.y, '#374151');
+          b.px(foot.x, foot.y, '#1f2937');
+        },
+      });
     }
 
-    // 头部：竖立三角耳（耳内浅棕软毛） + 冰蓝色杏仁眼 + 黑鼻镜 + 经典面具斑纹
-    b.ellipse(hx, 41 + bob, 7.6, 6.2, '#f1f5f9');
-    b.ellipse(hx + dir * 2, 42 + bob, 5.5, 4.2, '#e2e8f0');
-    // 面部经典面具斑纹（眼周深色面具与鼻梁斑纹）
-    b.rect(hx - 2, 38 + bob, 4, 3, '#1e293b');
-    b.px(hx + dir * 2, 41 + bob, '#1e293b');
-    b.px(hx + dir * 3, 41 + bob, '#334155');
-    // 竖立三角耳 + 耳内浅棕软毛
-    b.rect(hx - 3, 33 + bob, 3, 5, '#1e293b');
-    b.px(hx - 2, 32 + bob, '#334155');
-    b.px(hx - 2, 35 + bob, '#b45309'); // 耳内浅棕软毛
-    b.rect(hx + 2, 33 + bob, 3, 5, '#e2e8f0');
-    b.px(hx + 3, 32 + bob, '#f8fafc');
-    b.px(hx + 3, 35 + bob, '#d97706'); // 耳内浅棕软毛
-    // 冰蓝色杏仁眼 + 黑鼻镜
-    b.ellipse(hx + dir * 2 + Math.round(ex * 0.4), 40 + bob, 1.8, 1.2, '#38bdf8');
-    b.px(hx + dir * 2 + Math.round(ex * 0.4), 40 + bob, '#e0f2fe');
-    b.rect(hx + dir * 6, 41 + bob, 2, 2, '#09090b'); // 黑鼻镜
-    b.px(hx + dir * 6, 41 + bob, '#1e293b');
+    // 蓬松卷翘尾毛（挂载于臀后 f=-11..-19，正视藏于身后、背视在最前景）
+    const t0 = rig.project(-11, 0, 17);
+    const t1 = rig.project(-16, tailCurl * 0.6, 22 + tailCurl * 0.5);
+    const t2 = rig.project(-19, tailCurl, 26 + tailCurl);
+    items.push({
+      z: (t0.z + t2.z) * 0.5,
+      draw: () => {
+        b.line(t0.x, t0.y, t1.x, t1.y, '#1e293b', 4);
+        b.line(t1.x, t1.y, t2.x, t2.y, '#f1f5f9', 3);
+        b.px(t2.x, t2.y - 1, '#e2e8f0');
+      },
+    });
 
-    // 蓬松卷翘尾毛（双层毛色层次）
-    b.line(midX - dir * 15, 45 + bob, midX - dir * 20, 38 + bob + tailCurl, '#1e293b', 4);
-    b.line(midX - dir * 16, 44 + bob, midX - dir * 21, 36 + bob + tailCurl, '#f1f5f9', 2);
-    b.px(midX - dir * 22, 35 + bob + tailCurl, '#e2e8f0');
+    // 躯干：沿脊柱 (f=-10..+9) 透视缩短胶囊体（黑白双层厚绒毛）
+    const torsoCenter = rig.project(0, 0, 15);
+    items.push({
+      z: torsoCenter.z,
+      draw: () => {
+        drawSpineCapsule(b, rig, {
+          fFront: 9,
+          fRear: -10,
+          uFront: 16,
+          uRear: 15,
+          radiusX: rig.foreshortenX(7.5, 8.2),
+          radiusY: 7.2,
+          color: '#1e293b',
+          hiColor: '#e2e8f0',
+          segments: 5,
+        });
+        const chest = rig.project(7, 0, 14);
+        b.ellipse(chest.x, chest.y, rig.foreshortenX(5.2, 6.2), 4.8, '#f1f5f9');
+      },
+    });
+
+    // 金红色项圈（完整环绕颈部 f=+9）
+    const collar = rig.project(9.5, 0, 19);
+    const buckle = rig.project(12.2, 0, 18.5);
+    items.push({
+      z: collar.z + 0.6,
+      draw: () => {
+        const crx = rig.foreshortenX(5.0, 5.8);
+        b.ellipse(collar.x, collar.y, crx + 0.8, 4.8, '#eab308');
+        b.ellipse(collar.x, collar.y, crx, 3.8, '#dc2626');
+        b.hline(collar.x - 4, collar.x + 4, collar.y - 3, '#fbbf24');
+        b.hline(collar.x - 4, collar.x + 4, collar.y + 3, '#f59e0b');
+        if (!rig.isBack) {
+          b.rect(buckle.x - 1, buckle.y - 1, 3, 3, '#facc15');
+          b.px(buckle.x, buckle.y, '#ffffff');
+        }
+      },
+    });
+
+    // 头部：竖立三角耳 + 经典面具斑纹 + 冰蓝杏仁眼 + 突出黑鼻镜
+    const head = rig.project(13, 0, 23);
+    const snout = rig.project(17.5, 0, 21.5);
+    const nose = rig.project(19.5, 0, 21.8);
+    const earL = rig.project(11.5, -3.6, 28.5);
+    const earR = rig.project(11.5, 3.6, 28.5);
+    const eyeL = rig.project(15.2, -2.5, 24);
+    const eyeR = rig.project(15.2, 2.5, 24);
+    items.push({
+      z: head.z + 1.2,
+      draw: () => {
+        // 双耳（按深度先后）
+        const ears = [
+          { p: earL, dark: '#1e293b', inner: '#b45309' },
+          { p: earR, dark: '#e2e8f0', inner: '#d97706' },
+        ].sort((a, b2) => a.p.z - b2.p.z);
+        for (const ear of ears) {
+          b.rect(ear.p.x - 1, ear.p.y - 3, 3, 5, ear.dark);
+          b.px(ear.p.x, ear.p.y - 4, ear.dark);
+          if (!rig.isBack) b.px(ear.p.x, ear.p.y - 1, ear.inner);
+        }
+        // 脑壳
+        b.ellipse(head.x, head.y, rig.foreshortenX(7.2, 6.8), 6.0, '#f1f5f9');
+        b.ellipse(head.x, head.y - 2, rig.foreshortenX(5.4, 5.2), 3.4, '#1e293b');
+        // 突出吻部 + 黑鼻镜（非背视时前景可见）
+        if (!rig.isBack) {
+          b.ellipse(snout.x, snout.y, rig.foreshortenX(4.4, 3.6), 3.2, '#e2e8f0');
+          b.rect(nose.x - 1, nose.y - 1, 2, 2, '#09090b');
+          // 冰蓝杏仁眼（按单眼朝向可见性绘制）
+          if (rig.isFaceFeatureVisible(15.2, -2.5, 13)) {
+            b.ellipse(eyeL.x, eyeL.y, 1.6, 1.2, '#38bdf8');
+            b.px(eyeL.x, eyeL.y, '#e0f2fe');
+          }
+          if (rig.isFaceFeatureVisible(15.2, 2.5, 13)) {
+            b.ellipse(eyeR.x, eyeR.y, 1.6, 1.2, '#38bdf8');
+            b.px(eyeR.x, eyeR.y, '#e0f2fe');
+          }
+        }
+      },
+    });
+
+    flushDepthSorted(items);
   } else if (opts.addId === 'SCARLET_ACOLYTE') {
-    // 血色僧侣：近战苦修武修者 · 光头旧痕与冷峻偏执眉眼 · 素色颈带 · 紧身深红镶白苦修布袍（袖口/下摆磨损泛白 + 赤红徽记） · 腰挂皮质圣徽与祷文卷轴 · 赤手拳脚与淡金圣光微光
+    // 血色僧侣（平滑 360° 连续圆柱插值，无侧面切换顿挫）
     const monkPulse = Math.round(Math.sin(opts.timeMs * 0.01) * 1.5);
     const strikePhase = Math.sin(opts.timeMs * 0.015);
     const punchShift = Math.round(strikePhase * 2.5);
+    const sScale = 1 - pose.sideFactor * 0.34;
 
-    // 周身微弱淡金色圣光微光（克制肃穆，无浮夸大光球）
+    // 周身微弱淡金色圣光微光
     b.px(midX - 12, 34 + bob + monkPulse, '#fef08a');
     b.px(midX + 12, 38 + bob - monkPulse, '#fde047');
     b.px(midX - 10, 52 + bob - monkPulse, '#fef9c3');
     b.px(midX + 10, 55 + bob + monkPulse, '#fef08a');
 
-    // 紧实耐磨的深红镶白苦修布袍与下肢（无重甲、无兵器，下摆磨损泛白）
+    // 左右拳与手臂 3D 圆柱投影（远臂在袍后、近臂在袍前，连续无跳变）
+    const mainDepth = sin * 6 + cos * 11;
+    const offDepth = sin * 5 - cos * 11;
+    const wx = Math.round(midX + cos * (6 + punchShift * 0.7) - sin * 11);
+    const ox = Math.round(midX + cos * (5 - punchShift * 0.7) + sin * 11);
+    const drawMonkArm = (isMain: boolean) => {
+      const hx = isMain ? wx : ox;
+      const hy = 48 + bob + (isMain ? punchShift : -punchShift);
+      const sx = Math.round(midX + (isMain ? -sin : sin) * 7.5);
+      b.line(sx, 38 + bob, hx, hy, isMain ? '#991b1b' : '#7f1d1d', 3);
+      b.px(Math.round((sx + hx) * 0.5), Math.round((38 + bob + hy) * 0.5) + 2, isMain ? '#f8fafc' : '#e2e8f0');
+      b.ellipse(hx, hy, 3.4, 3.4, isMain ? '#ebb48c' : '#d69e76');
+      b.px(hx, hy, isMain ? '#d97706' : '#b45309');
+      if (strikePhase > 0.35) b.px(hx + Math.round(cos * 2), hy - 1, isMain ? '#fef08a' : '#fde047');
+    };
+
+    if (mainDepth < 0) drawMonkArm(true);
+    if (offDepth < 0) drawMonkArm(false);
+
+    // 紧实耐磨的深红镶白苦修布袍（宽度随 sideFactor 平滑收窄）
     for (let y = 37; y <= 64; y++) {
       const t = (y - 37) / 27;
-      const half = Math.round(7.5 + t * 4.5);
+      const half = Math.max(4, Math.round((7.5 + t * 4.5) * sScale));
       const isHemWorn = y >= 62;
       b.hline(midX - half, midX + half, y + bob, isHemWorn ? '#fca5a5' : '#991b1b');
-      b.rect(midX - half, y + bob, 2, 1, isHemWorn ? '#ffffff' : '#f8fafc'); // 左侧镶白边
-      b.rect(midX + half - 2, y + bob, 2, 1, isHemWorn ? '#e2e8f0' : '#f1f5f9'); // 右侧镶白边
-      if (isHemWorn && y % 2 === 0) {
-        b.px(midX - half + 2, y + bob, '#ffffff');
-        b.px(midX + half - 3, y + bob, '#ffffff');
-      }
+      b.rect(midX - half, y + bob, 2, 1, isHemWorn ? '#ffffff' : '#f8fafc');
+      b.rect(midX + half - 2, y + bob, 2, 1, isHemWorn ? '#e2e8f0' : '#f1f5f9');
     }
-    // 苦修布袍收紧腰腹与赤红十字军徽记
-    b.hline(midX - 8, midX + 7, 47 + bob, '#450a0a');
-    b.rect(midX - 2, 39 + bob, 4, 5, '#7f1d1d');
-    b.px(midX - 1, 41 + bob, '#ef4444');
-    b.px(midX, 41 + bob, '#fca5a5');
-    // 腰间悬挂皮质圣徽挂坠与密封圣光祷文卷轴
-    b.rect(midX - 9, 48 + bob, 3, 4, '#78350f'); // 皮质圣徽挂坠
-    b.px(midX - 8, 49 + bob, '#fbbf24');
-    b.rect(midX + 6, 48 + bob, 4, 3, '#fef3c7'); // 密封圣光祷文卷轴
-    b.px(midX + 8, 49 + bob, '#d97706');
-
-    // 脖颈缠绕细窄素色布带
-    b.hline(midX - 5, midX + 4, 34 + bob, '#e2e8f0');
-    b.px(midX - 2, 35 + bob, '#cbd5e1');
-
-    // 锃亮光头（带苦修浅淡旧痕）与冷峻偏执眉眼
-    b.ellipse(midX, 24 + bob, 8.2, 8.2, '#ebb48c');
-    b.ellipse(midX - 2, 20 + bob, 4.5, 3.2, '#ffffff'); // 光头锃亮高光
-    b.line(midX - 5, 18 + bob, midX - 2, 20 + bob, '#c27852', 1); // 头皮苦修浅淡旧痕
-    b.px(midX + 3, 19 + bob, '#c27852');
+    const beltHalf = Math.max(4, Math.round(8 * sScale));
+    b.hline(midX - beltHalf, midX + beltHalf - 1, 47 + bob, '#450a0a');
     if (pose.faceAlpha > 0.1) {
-      // 冷峻紧绷眉眼、偏执肃穆眼神
-      b.hline(midX - 5 + ex, midX - 2 + ex, 22 + bob, '#7c2d12');
-      b.hline(midX + 2 + ex, midX + 5 + ex, 22 + bob, '#7c2d12');
-      b.rect(midX - 4 + ex, 24 + bob, 2, 2, '#09090b');
-      b.rect(midX + 2 + ex, 24 + bob, 2, 2, '#09090b');
-      b.px(midX - 4 + ex, 24 + bob, '#fef08a');
-      b.px(midX + 2 + ex, 24 + bob, '#fef08a');
+      const fx = Math.round(midX + cos * 3.5);
+      b.rect(fx - 2, 39 + bob, 4, 5, '#7f1d1d');
+      b.px(fx - 1, 41 + bob, '#ef4444');
+      b.px(fx, 41 + bob, '#fca5a5');
+    }
+    // 腰间圣徽与祷文卷轴（随圆柱平滑移动）
+    const badgeX = Math.round(midX - sin * 7 - cos * 3);
+    const scrollX = Math.round(midX + sin * 6 + cos * 3);
+    b.rect(badgeX - 1, 48 + bob, 3, 4, '#78350f');
+    b.px(badgeX, 49 + bob, '#fbbf24');
+    b.rect(scrollX - 1, 48 + bob, 3, 3, '#fef3c7');
+    b.px(scrollX, 49 + bob, '#d97706');
+
+    // 脖颈细窄素色布带
+    b.hline(midX - Math.round(5 * sScale), midX + Math.round(4 * sScale), 34 + bob, '#e2e8f0');
+
+    // 锃亮光头与冷峻眉眼（头宽轻微平滑收窄）
+    b.ellipse(midX, 24 + bob, 8.2 * (1 - pose.sideFactor * 0.12), 8.2, '#ebb48c');
+    b.ellipse(midX - 2, 20 + bob, 4.2, 3.0, '#ffffff');
+    b.line(midX - 4, 18 + bob, midX - 1, 20 + bob, '#c27852', 1);
+    if (pose.faceAlpha > 0.1) {
+      const eyeSpread = Math.round(3 * (1 - pose.sideFactor * 0.35));
+      b.hline(midX - eyeSpread - 2 + ex, midX - eyeSpread + 1 + ex, 22 + bob, '#7c2d12');
+      b.hline(midX + eyeSpread - 1 + ex, midX + eyeSpread + 2 + ex, 22 + bob, '#7c2d12');
+      b.rect(midX - eyeSpread - 1 + ex, 24 + bob, 2, 2, '#09090b');
+      b.rect(midX + eyeSpread - 1 + ex, 24 + bob, 2, 2, '#09090b');
+      b.px(midX - eyeSpread - 1 + ex, 24 + bob, '#fef08a');
+      b.px(midX + eyeSpread - 1 + ex, 24 + bob, '#fef08a');
       b.hline(midX - 2 + ex, midX + 2 + ex, 29 + bob, '#9a3412');
     }
 
-    // 凝练苦修双臂与赤裸厚茧拳锋（袖口磨损泛白，仅凭拳脚施展圣光惩戒）
-    const wx = Math.round(midX + cos * 6 - sin * 13);
-    const ox = Math.round(midX + cos * 5 + sin * 13);
-    b.rect(midX - 10, 37 + bob, 3, 9, '#991b1b');
-    b.rect(midX + 7, 37 + bob, 3, 9, '#7f1d1d');
-    b.hline(midX - 10, midX - 7, 45 + bob, '#f8fafc'); // 袖口磨损泛白
-    b.hline(midX + 7, midX + 9, 45 + bob, '#e2e8f0');
-    // 赤裸双拳与掌心老茧/圣光微芒
-    b.ellipse(wx, 48 + bob + punchShift, 3.5, 3.5, '#ebb48c');
-    b.px(wx, 48 + bob + punchShift, '#d97706'); // 掌心厚重老茧
-    b.ellipse(ox, 48 + bob - punchShift, 3.5, 3.5, '#d69e76');
-    b.px(ox, 48 + bob - punchShift, '#b45309');
-    if (strikePhase > 0.35) {
-      b.px(wx + 2, 47 + bob + punchShift, '#fef08a');
-      b.px(ox - 2, 47 + bob - punchShift, '#fde047');
-    }
+    if (offDepth >= 0) drawMonkArm(false);
+    if (mainDepth >= 0) drawMonkArm(true);
   } else if (opts.addId === 'SCARLET_TRACKER') {
-    // 血色追踪者：隐秘斥候与狩猎者 · 红黑哑光轻便皮甲 · 膝盖加厚与轻薄护片 · 暗纹血色徽记 · 皮质束发头套 · 狭长锐利警惕眼神 · 防滑皮手套 · 腰挂短匕首/箭矢囊/追踪药粉包 · 后背短弓箭束与手持猎弓
+    // 血色追踪者（平滑 360° 连续圆柱插值 + 背面清晰披发/束发）
     const crouchBob = bob + Math.round(Math.sin(opts.timeMs * 0.014) * 1.2) + 1;
     const scanPhase = Math.sin(opts.timeMs * 0.012);
-    const sweepShift = Math.round(scanPhase * 1.5);
+    const sweepShift = Math.round(scanPhase * 1.2);
+    const sScale = 1 - pose.sideFactor * 0.32;
+    const isBackView = pose.faceAlpha <= 0.1;
 
-    // 后背斜插制式短弓与箭束（隐秘斥候便携猎具）
-    const backX = midX - Math.round(cos * 5);
-    b.line(backX - 4, 34 + crouchBob, backX + 4, 48 + crouchBob, '#451a03', 2);
-    b.line(backX - 2, 33 + crouchBob, backX + 5, 47 + crouchBob, '#e2e8f0', 1);
-    b.px(backX - 3, 33 + crouchBob, '#dc2626');
-    b.line(backX - 6, 36 + crouchBob, backX - 2, 49 + crouchBob, '#57534e', 2);
-    b.line(backX - 6, 36 + crouchBob, backX - 2, 49 + crouchBob, '#991b1b', 1);
+    // 后背斜插箭束与短弓（背视在前景，正/侧视在后景）
+    const drawQuiver = () => {
+      const backX = midX - Math.round(cos * 6);
+      b.line(backX - 3, 34 + crouchBob, backX + 3, 48 + crouchBob, '#451a03', 2);
+      b.line(backX - 1, 33 + crouchBob, backX + 4, 47 + crouchBob, '#e2e8f0', 1);
+      b.px(backX - 2, 33 + crouchBob, '#dc2626');
+    };
+    if (!isBackView) drawQuiver();
 
-    // 瘦削灵动下肢、加厚护膝与无声潜行步履
-    b.rect(midX - 6, 52 + crouchBob, 4, 13, '#18181b');
-    b.rect(midX + 2, 52 + crouchBob, 4, 13, '#27272a');
-    // 膝盖处加厚耐磨皮片
-    b.rect(midX - 6, 56 + crouchBob, 4, 3, '#7f1d1d');
-    b.rect(midX + 2, 56 + crouchBob, 4, 3, '#991b1b');
-    b.px(midX - 5, 57 + crouchBob, '#fca5a5');
-    b.px(midX + 3, 57 + crouchBob, '#fca5a5');
-    // 轻盈无声潜行足尖
-    b.hline(midX - 7, midX - 2, 65 + crouchBob, '#27272a');
-    b.hline(midX + 2, midX + 7, 65 + crouchBob, '#18181b');
+    // 瘦削灵动下肢（legSpread 随 sideFactor 平滑收拢，侧面自然前后错步）
+    const legSpread = Math.round(4.2 * (1 - pose.sideFactor * 0.65));
+    const walkS = Math.round(Math.sin(opts.timeMs * 0.012) * 2.0 * pose.sideFactor);
+    const lLegX = midX - legSpread - 2 - walkS;
+    const rLegX = midX + legSpread - 2 + walkS;
+    b.rect(lLegX, 52 + crouchBob, 4, 13, '#18181b');
+    b.rect(rLegX, 52 + crouchBob, 4, 13, '#27272a');
+    b.rect(lLegX, 56 + crouchBob, 4, 3, '#7f1d1d');
+    b.rect(rLegX, 56 + crouchBob, 4, 3, '#991b1b');
+    b.px(lLegX + 1, 57 + crouchBob, '#fca5a5');
+    b.px(rLegX + 1, 57 + crouchBob, '#fca5a5');
 
-    // 红黑拼接哑光轻便皮甲躯干（短巧利落衣摆、肩头/小臂轻薄皮护片、低调暗纹血色徽记）
-    b.rect(midX - 7, 36 + crouchBob, 14, 14, '#1f1b1c'); // 哑光黑皮底
-    b.rect(midX - 7, 36 + crouchBob, 4, 14, '#7f1d1d'); // 哑光暗红拼接侧
-    b.rect(midX + 3, 36 + crouchBob, 4, 14, '#18181b');
-    b.hline(midX - 7, midX + 6, 49 + crouchBob, '#450a0a'); // 短巧利落衣摆边
-    // 肩头与小臂轻薄皮护片
-    b.ellipse(midX - 8, 37 + crouchBob, 3.8, 2.6, '#7f1d1d');
-    b.ellipse(midX + 7, 37 + crouchBob, 3.8, 2.6, '#27272a');
-    b.rect(midX - 9, 43 + crouchBob, 3, 4, '#451a03');
-    b.rect(midX + 6, 43 + crouchBob, 3, 4, '#292524');
-    // 胸口小巧暗纹血色徽记
-    b.rect(midX - 2, 39 + crouchBob, 3, 3, '#450a0a');
-    b.px(midX - 1, 40 + crouchBob, '#991b1b');
+    // 红黑拼接哑光轻便皮甲躯干（随 sScale 平滑收窄）
+    const bw = Math.max(9, Math.round(14 * sScale));
+    const bLeft = Math.round(midX - bw / 2);
+    b.rect(bLeft, 36 + crouchBob, bw, 14, '#1f1b1c');
+    b.rect(bLeft, 36 + crouchBob, Math.max(2, Math.round(bw * 0.3)), 14, '#7f1d1d');
+    b.hline(bLeft, bLeft + bw - 1, 49 + crouchBob, '#450a0a');
+    b.ellipse(bLeft, 37 + crouchBob, 3.4, 2.5, '#7f1d1d');
+    b.ellipse(bLeft + bw - 1, 37 + crouchBob, 3.4, 2.5, '#27272a');
+    if (!isBackView) {
+      const fx = Math.round(midX + cos * 3);
+      b.rect(fx - 1, 39 + crouchBob, 3, 3, '#450a0a');
+      b.px(fx, 40 + crouchBob, '#991b1b');
+    }
+    b.hline(bLeft, bLeft + bw - 1, 48 + crouchBob, '#292524');
 
-    // 腰间窄皮带 + 短柄匕首 + 箭矢囊 + 简易追踪药粉小包
-    b.hline(midX - 7, midX + 6, 48 + crouchBob, '#292524');
-    b.px(midX - 1, 48 + crouchBob, '#78716c');
-    b.line(midX - 8, 48 + crouchBob, midX - 10, 53 + crouchBob, '#cbd5e1', 1); // 短柄匕首
-    b.px(midX - 8, 48 + crouchBob, '#78350f');
-    b.rect(midX + 6, 47 + crouchBob, 3, 5, '#451a03'); // 箭矢囊
-    b.px(midX + 7, 46 + crouchBob, '#e2e8f0');
-    b.rect(midX + 2, 49 + crouchBob, 3, 3, '#57534e'); // 追踪药粉小包
-    b.px(midX + 3, 50 + crouchBob, '#a8a29e');
+    // 手持猎弓（3D 圆柱投影：远景先画、近景后画）
+    const bowDepth = sin * 6 + cos * 11;
+    const drawBowHand = () => {
+      const wx = Math.round(midX + cos * 8 - sin * 11);
+      const bDir = cos >= -0.05 ? 1 : -1;
+      b.rect(wx - 2, 43 + crouchBob, 3, 3, '#18181b');
+      b.line(wx - bDir * 2, 26 + crouchBob, wx - bDir * 2, 52 + crouchBob, '#e2e8f0', 1);
+      b.line(wx - bDir * 2, 26 + crouchBob, wx + bDir * 4, 39 + crouchBob, '#78350f', 2);
+      b.line(wx + bDir * 4, 39 + crouchBob, wx - bDir * 2, 52 + crouchBob, '#78350f', 2);
+      b.hline(Math.min(wx - bDir * 3, wx + bDir * 5), Math.max(wx - bDir * 3, wx + bDir * 5), 39 + crouchBob, '#cbd5e1');
+      b.px(wx + bDir * 5, 39 + crouchBob, '#ef4444');
+    };
+    if (bowDepth < 0) drawBowHand();
 
-    // 皮质束发头套（收拢发丝，仅露清冷沉静面容与狭长锐利警惕眼神）
-    b.ellipse(midX, 24 + crouchBob, 8.4, 8.0, '#27272a');
-    b.ellipse(midX - 1, 21 + crouchBob, 5.2, 3.5, '#3f3f46');
-    b.hline(midX - 7, midX + 6, 21 + crouchBob, '#7f1d1d'); // 束发红皮带
-    b.ellipse(midX, 26 + crouchBob, 5.8, 5.2, '#ebb48c'); // 清冷面容
-    if (pose.faceAlpha > 0.1) {
-      // 眉眼狭长锐利、眼神警惕多疑扫视
-      b.hline(midX - 5 + ex + sweepShift, midX - 2 + ex + sweepShift, 24 + crouchBob, '#18181b');
-      b.hline(midX + 2 + ex + sweepShift, midX + 5 + ex + sweepShift, 24 + crouchBob, '#18181b');
-      b.px(midX - 4 + ex + sweepShift, 25 + crouchBob, '#fef08a');
-      b.px(midX + 3 + ex + sweepShift, 25 + crouchBob, '#fef08a');
-      b.px(midX - 1 + ex, 29 + crouchBob, '#c27852');
+    // 头部：皮质束发头套 + 正面清冷面容 / 背面披散束发黑褐长发
+    const headRx = 8.4 * (1 - pose.sideFactor * 0.12);
+    b.ellipse(midX, 24 + crouchBob, headRx, 8.0, '#27272a');
+    b.hline(midX - Math.round(headRx) + 1, midX + Math.round(headRx) - 1, 21 + crouchBob, '#7f1d1d');
+    if (!isBackView) {
+      b.ellipse(midX + Math.round(cos * 2.5), 26 + crouchBob, 5.6 * (1 - pose.sideFactor * 0.22), 5.2, '#ebb48c');
+      const eyeSpread = Math.round(3.2 * (1 - pose.sideFactor * 0.38));
+      b.hline(midX - eyeSpread - 1 + ex + sweepShift, midX - eyeSpread + 1 + ex + sweepShift, 24 + crouchBob, '#18181b');
+      b.hline(midX + eyeSpread - 1 + ex + sweepShift, midX + eyeSpread + 1 + ex + sweepShift, 24 + crouchBob, '#18181b');
+      b.px(midX - eyeSpread + ex + sweepShift, 25 + crouchBob, '#fef08a');
+      b.px(midX + eyeSpread + ex + sweepShift, 25 + crouchBob, '#fef08a');
+      b.px(midX + ex, 29 + crouchBob, '#c27852');
+    } else {
+      // 血色追踪者背面头发：深褐黑束发垂落脑后与肩背，束以暗红皮带
+      const hairWave = Math.round(Math.sin(opts.timeMs * 0.011) * 1.2);
+      b.ellipse(midX, 26 + crouchBob, 7.6, 7.2, '#1c1917');
+      b.rect(midX - 7, 25 + crouchBob, 14, 15, '#1c1917');
+      b.rect(midX - 5, 26 + crouchBob, 10, 14 + Math.max(0, hairWave), '#292524');
+      b.line(midX - 3, 27 + crouchBob, midX - 3 + hairWave, 41 + crouchBob, '#44403c', 2);
+      b.line(midX + 2, 27 + crouchBob, midX + 2 + hairWave, 40 + crouchBob, '#44403c', 1);
+      b.hline(midX - 6, midX + 6, 22 + crouchBob, '#7f1d1d'); // 束发红皮带
+      b.hline(midX - 4, midX + 4, 33 + crouchBob, '#7f1d1d'); // 束马尾红发绳
+      b.rect(midX - 3 + hairWave, 34 + crouchBob, 6, 9, '#1c1917');
+      b.px(midX + hairWave, 43 + crouchBob, '#44403c');
     }
 
-    // 防滑皮手套与手持猎弓/箭矢
-    const wx = Math.round(midX + cos * 5 - sin * 13);
-    b.rect(wx - 2, 44 + crouchBob, 3, 3, '#18181b'); // 轻薄防滑皮手套
-    b.px(wx - 1, 45 + crouchBob, '#52525b');
-    b.line(wx - 2, 25 + crouchBob, wx - 2, 53 + crouchBob, '#e2e8f0', 1);
-    b.line(wx - 2, 25 + crouchBob, wx + 4, 39 + crouchBob, '#78350f', 2);
-    b.line(wx + 4, 39 + crouchBob, wx - 2, 53 + crouchBob, '#78350f', 2);
-    b.hline(wx - 4, wx + 5, 39 + crouchBob, '#cbd5e1');
-    b.px(wx + 5, 39 + crouchBob, '#ef4444');
+    if (isBackView) drawQuiver();
+    if (bowDepth >= 0) drawBowHand();
   } else if (opts.addId === 'SCARLET_FOOTMAN') {
-    // 血色新兵：刚入队年轻人 · 红灰粗布制服与磨毛 · 简易皮护头无面甲 · 青涩紧绷生硬脸庞 · 单薄皮护肩 · 腰挂磨刀石 · 尘土靴 · 简陋铁短剑与褪色红漆小圆木盾
+    // 血色新兵（平滑 360° 连续圆柱插值，无顿挫 + 背面清晰短发）
     const footmanEx = pose.eyeBiasX * 0.34;
     const stiffJitter = Math.round(Math.sin(opts.timeMs * 0.018) * 0.32);
     const stepStiff = Math.round(Math.sin(opts.timeMs * 0.01) * 1.2);
+    const swordLift = Math.round(Math.sin(opts.timeMs * 0.011) * 1.2);
+    const sScale = 1 - pose.sideFactor * 0.35;
+    const isBackView = pose.faceAlpha <= 0.1;
+
+    // 武器与圆木盾 3D 圆柱深度排序（远手在躯干后、近手在躯干前）
+    const mainDepth = sin * 6 + cos * 12;
+    const offDepth = sin * 5 - cos * 12;
+    const wx = Math.round(midX + cos * 7 - sin * 12);
+    const ox = Math.round(midX + cos * 6 + sin * 12);
+    const drawSword = () => {
+      const tilt = Math.round(cos * 3.5);
+      b.line(wx, 52 + bob + swordLift, wx + tilt, 34 + bob + swordLift, '#94a3b8', 2);
+      b.px(wx + tilt, 34 + bob + swordLift, '#cbd5e1');
+      b.hline(wx - 2, wx + 2, 48 + bob + swordLift, '#78350f');
+      b.rect(wx - 1, 49 + bob + swordLift, 2, 4, '#451a03');
+    };
+    const drawShield = () => {
+      const shRx = Math.max(3.2, 5.5 * (1 - pose.sideFactor * 0.32));
+      b.ellipse(ox, 44 + bob, shRx, 6.2, '#78350f');
+      b.ellipse(ox, 44 + bob, shRx * 0.76, 4.8, '#7f1d1d');
+      b.rect(ox - 1, 43 + bob, 2, 2, '#94a3b8');
+    };
+    if (mainDepth < 0) drawSword();
+    if (offDepth < 0) drawShield();
+
+    // 腿部与沾满尘土的靴子（平滑收拢与侧面错步）
+    const legSpread = Math.round(3.8 * (1 - pose.sideFactor * 0.65));
+    const strideX = Math.round(Math.sin(opts.timeMs * 0.01) * 2.0 * pose.sideFactor);
+    const lLegX = midX - legSpread - 2 - strideX;
+    const rLegX = midX + legSpread - 2 + strideX;
     const ly = 52 + bob + stepStiff;
     const ry = 52 + bob - stepStiff;
+    b.rect(lLegX, ly, 5, 13, '#4b5563');
+    b.rect(rLegX, ry, 5, 13, '#374151');
+    b.rect(lLegX - 1, 61 + bob + stepStiff, 6, 4, '#451a03');
+    b.rect(rLegX, 61 + bob - stepStiff, 6, 4, '#292524');
+    b.hline(lLegX - 1, lLegX + 4, 64 + bob + stepStiff, '#a8a29e');
+    b.hline(rLegX, rLegX + 5, 64 + bob - stepStiff, '#78716c');
 
-    // 腿部与沾满尘土的靴子（站姿僵硬，动作生涩）
-    b.rect(midX - 6, ly, 5, 13, '#4b5563');
-    b.rect(midX + 1, ry, 5, 13, '#374151');
-    b.px(midX - 5, ly + 3, '#9ca3af'); // 布料磨毛
-    b.px(midX + 3, ry + 5, '#9ca3af');
-    // 靴子与沾染的灰黄尘土
-    b.rect(midX - 7, 61 + bob + stepStiff, 6, 4, '#451a03');
-    b.rect(midX + 1, 61 + bob - stepStiff, 6, 4, '#292524');
-    b.hline(midX - 7, midX - 2, 64 + bob + stepStiff, '#a8a29e'); // 靴底/靴面尘土
-    b.hline(midX + 1, midX + 6, 64 + bob - stepStiff, '#78716c');
-
-    // 红灰粗布制服躯干（粗糙布纹、磨毛与胸口简易缝制血色徽记）
-    b.rect(midX - 8, 35 + bob, 16, 17, '#6b7280');
-    b.rect(midX - 8, 35 + bob, 3, 17, '#991b1b'); // 粗布红边
-    b.rect(midX + 5, 35 + bob, 3, 17, '#4b5563');
-    // 布料粗糙颗粒与磨毛
-    b.px(midX - 4, 38 + bob, '#9ca3af');
-    b.px(midX + 3, 43 + bob, '#9ca3af');
-    b.px(midX - 8, 42 + bob, '#dc2626');
-    b.px(midX + 8, 46 + bob, '#9ca3af');
-    // 胸口简易缝制血色徽记（红线缝合的简易盾形/十字记号）
-    b.rect(midX - 2, 39 + bob, 4, 5, '#7f1d1d');
-    b.px(midX - 1, 41 + bob, '#ef4444');
-    b.px(midX, 41 + bob, '#fca5a5');
-    b.px(midX - 1, 40 + bob, '#dc2626');
-    b.px(midX - 1, 42 + bob, '#dc2626');
-
-    // 腰带与皮带悬挂的简易磨刀石
-    b.hline(midX - 8, midX + 7, 49 + bob, '#451a03');
-    b.px(midX - 2, 49 + bob, '#9ca3af');
-    b.rect(midX - 9, 50 + bob, 3, 4, '#78716c'); // 简易磨刀石
-    b.px(midX - 9, 51 + bob, '#a8a29e');
-
-    // 仅单薄皮护肩（左侧单薄皮护肩，右侧粗布袖子略微紧绷）
-    b.ellipse(midX - 8, 36 + bob, 4.5, 3.2, '#78350f');
-    b.hline(midX - 11, midX - 5, 35 + bob, '#92400e');
-    b.rect(midX + 6, 36 + bob, 4, 6, '#6b7280');
-
-    // 头部：简易皮制护头（无面甲）+ 青涩紧绷生硬脸庞
-    b.ellipse(midX, 25 + bob, 8.2, 7.8, '#ebb48c'); // 青涩脸庞
-    b.ellipse(midX - 1, 24 + bob, 5.5, 5.5, '#f3cba8');
-    // 简易皮制护头（额箍与侧耳皮带，无面甲遮挡面部）
-    b.ellipse(midX, 20 + bob, 8.4, 4.2, '#78350f');
-    b.hline(midX - 8, midX + 7, 21 + bob, '#92400e');
-    b.rect(midX - 8, 21 + bob, 2, 6, '#78350f');
-    b.rect(midX + 6, 21 + bob, 2, 6, '#78350f');
-    if (pose.faceAlpha > 0.1) {
-      // 生硬紧张的眼神（眼球横向位移减少六成，无狂热红光）
-      b.rect(midX - 4 + footmanEx, 24 + bob + stiffJitter, 2, 2, '#1e293b');
-      b.rect(midX + 2 + footmanEx, 24 + bob - stiffJitter, 2, 2, '#1e293b');
-      b.px(midX - 4 + footmanEx, 24 + bob + stiffJitter, '#f8fafc');
-      b.px(midX + 2 + footmanEx, 24 + bob - stiffJitter, '#f8fafc');
-      // 紧绷的青涩表情与嘴线
-      b.hline(midX - 2 + footmanEx, midX + 2 + footmanEx, 29 + bob, '#9a3412');
+    // 红灰粗布制服躯干（随 sScale 平滑收窄）
+    const bw = Math.max(10, Math.round(16 * sScale));
+    const bLeft = Math.round(midX - bw / 2);
+    b.rect(bLeft, 35 + bob, bw, 17, '#6b7280');
+    b.rect(bLeft, 35 + bob, Math.max(2, Math.round(bw * 0.2)), 17, '#991b1b');
+    b.rect(bLeft + bw - Math.max(2, Math.round(bw * 0.2)), 35 + bob, Math.max(2, Math.round(bw * 0.2)), 17, '#4b5563');
+    if (!isBackView) {
+      const fx = Math.round(midX + cos * 3);
+      b.rect(fx - 2, 39 + bob, 4, 5, '#7f1d1d');
+      b.px(fx - 1, 41 + bob, '#ef4444');
+      b.px(fx, 41 + bob, '#fca5a5');
     }
+    b.hline(bLeft, bLeft + bw - 1, 49 + bob, '#451a03');
+    const stoneX = Math.round(midX - sin * 6 - cos * 4);
+    b.rect(stoneX - 1, 50 + bob, 3, 4, '#78716c');
+    b.px(stoneX, 51 + bob, '#a8a29e');
+    b.ellipse(bLeft, 36 + bob, 4.0, 3.0, '#78350f');
 
-    // 右手打磨简陋的铁短剑 + 左手褪色红漆小圆木盾（站姿生涩紧绷）
-    const wx = Math.round(midX + cos * 5 - sin * 13);
-    const ox = Math.round(midX + cos * 4 + sin * 13);
-    const swordLift = Math.round(Math.sin(opts.timeMs * 0.011) * 1.2);
-    // 简陋铁短剑（短刃、粗糙刃线与木柄）
-    b.line(wx, 52 + bob + swordLift, wx, 34 + bob + swordLift, '#94a3b8', 2);
-    b.px(wx + 1, 38 + bob + swordLift, '#64748b'); // 未精磨的粗糙刃口
-    b.px(wx, 34 + bob + swordLift, '#cbd5e1');
-    b.hline(wx - 2, wx + 2, 48 + bob + swordLift, '#78350f');
-    b.rect(wx - 1, 49 + bob + swordLift, 2, 4, '#451a03');
+    // 头部：正面青涩脸庞 / 背面短发覆盖后脑 + 简易皮护头
+    const headRx = 8.2 * (1 - pose.sideFactor * 0.12);
+    b.ellipse(midX, 25 + bob, headRx, 7.8, isBackView ? '#3b2416' : '#ebb48c');
+    if (!isBackView) {
+      b.ellipse(midX - 1, 24 + bob, headRx * 0.68, 5.5, '#f3cba8');
+      const eyeSpread = Math.round(3.0 * (1 - pose.sideFactor * 0.35));
+      b.rect(midX - eyeSpread - 1 + footmanEx, 24 + bob + stiffJitter, 2, 2, '#1e293b');
+      b.rect(midX + eyeSpread - 1 + footmanEx, 24 + bob - stiffJitter, 2, 2, '#1e293b');
+      b.px(midX - eyeSpread - 1 + footmanEx, 24 + bob + stiffJitter, '#f8fafc');
+      b.px(midX + eyeSpread - 1 + footmanEx, 24 + bob - stiffJitter, '#f8fafc');
+      b.hline(midX - 2 + footmanEx, midX + 2 + footmanEx, 29 + bob, '#9a3412');
+    } else {
+      // 血色新兵背面短发（深棕利落短发覆盖后脑与后颈）
+      b.ellipse(midX, 25 + bob, 8.2, 7.6, '#3b2416');
+      b.rect(midX - 7, 24 + bob, 14, 9, '#4a2e1b');
+      b.hline(midX - 5, midX + 5, 26 + bob, '#5c3a21');
+      b.hline(midX - 4, midX + 4, 30 + bob, '#29170d');
+      b.px(midX - 3, 33 + bob, '#3b2416');
+      b.px(midX + 2, 33 + bob, '#3b2416');
+    }
+    // 简易皮护头（全朝向覆盖头顶与护耳带）
+    b.ellipse(midX, 20 + bob, headRx + 0.2, 4.2, '#78350f');
+    b.hline(midX - Math.round(headRx), midX + Math.round(headRx) - 1, 21 + bob, '#92400e');
+    b.rect(midX - Math.round(headRx), 21 + bob, 2, 6, '#78350f');
+    b.rect(midX + Math.round(headRx) - 2, 21 + bob, 2, 6, '#78350f');
 
-    // 褪色红漆小圆木盾
-    b.ellipse(ox, 44 + bob, 5.5, 6.2, '#78350f'); // 木盾底胎
-    b.ellipse(ox, 44 + bob, 4.2, 4.8, '#7f1d1d'); // 褪色暗红漆面
-    b.px(ox - 1, 42 + bob, '#991b1b'); // 斑驳红漆
-    b.px(ox + 2, 46 + bob, '#78350f'); // 露出的木纹/剥落处
-    b.rect(ox - 1, 43 + bob, 2, 2, '#94a3b8'); // 简易铁盾钉
+    if (offDepth >= 0) drawShield();
+    if (mainDepth >= 0) drawSword();
   } else if (opts.addId === 'scarlet_trainee') {
-    // 血色学徒：身体/服装/头部/步态全部复用血色新兵，仅武器保留圣经与皮鞭（不拿盾），眼球位移减少六成并佩戴眼镜
+    // 血色学徒（平滑 360° 连续圆柱插值，无顿挫 + 背面披发 + 额顶眼镜 + 右手圣经）
     const traineeEx = pose.eyeBiasX * 0.34;
     const stiffJitter = Math.round(Math.sin(opts.timeMs * 0.018) * 0.32);
     const stepStiff = Math.round(Math.sin(opts.timeMs * 0.01) * 1.2);
-    const ly = 52 + bob + stepStiff;
-    const ry = 52 + bob - stepStiff;
-
-    // 腿部与沾满尘土的靴子（站姿僵硬，动作生涩）
-    b.rect(midX - 6, ly, 5, 13, '#4b5563');
-    b.rect(midX + 1, ry, 5, 13, '#374151');
-    b.px(midX - 5, ly + 3, '#9ca3af'); // 布料磨毛
-    b.px(midX + 3, ry + 5, '#9ca3af');
-    // 靴子与沾染的灰黄尘土
-    b.rect(midX - 7, 61 + bob + stepStiff, 6, 4, '#451a03');
-    b.rect(midX + 1, 61 + bob - stepStiff, 6, 4, '#292524');
-    b.hline(midX - 7, midX - 2, 64 + bob + stepStiff, '#a8a29e'); // 靴底/靴面尘土
-    b.hline(midX + 1, midX + 6, 64 + bob - stepStiff, '#78716c');
-
-    // 红灰粗布制服躯干（粗糙布纹、磨毛与胸口简易缝制血色徽记）
-    b.rect(midX - 8, 35 + bob, 16, 17, '#6b7280');
-    b.rect(midX - 8, 35 + bob, 3, 17, '#991b1b'); // 粗布红边
-    b.rect(midX + 5, 35 + bob, 3, 17, '#4b5563');
-    // 布料粗糙颗粒与磨毛
-    b.px(midX - 4, 38 + bob, '#9ca3af');
-    b.px(midX + 3, 43 + bob, '#9ca3af');
-    b.px(midX - 8, 42 + bob, '#dc2626');
-    b.px(midX + 8, 46 + bob, '#9ca3af');
-    // 胸口简易缝制血色徽记（红线缝合的简易盾形/十字记号）
-    b.rect(midX - 2, 39 + bob, 4, 5, '#7f1d1d');
-    b.px(midX - 1, 41 + bob, '#ef4444');
-    b.px(midX, 41 + bob, '#fca5a5');
-    b.px(midX - 1, 40 + bob, '#dc2626');
-    b.px(midX - 1, 42 + bob, '#dc2626');
-
-    // 腰带与皮带悬挂的简易磨刀石
-    b.hline(midX - 8, midX + 7, 49 + bob, '#451a03');
-    b.px(midX - 2, 49 + bob, '#9ca3af');
-    b.rect(midX - 9, 50 + bob, 3, 4, '#78716c'); // 简易磨刀石
-    b.px(midX - 9, 51 + bob, '#a8a29e');
-
-    // 仅单薄皮护肩（左侧单薄皮护肩，右侧粗布袖子略微紧绷）
-    b.ellipse(midX - 8, 36 + bob, 4.5, 3.2, '#78350f');
-    b.hline(midX - 11, midX - 5, 35 + bob, '#92400e');
-    b.rect(midX + 6, 36 + bob, 4, 6, '#6b7280');
-
-    // 头部：简易皮制护头（无面甲）+ 飘逸长发 + 青涩紧绷生硬脸庞
     const hairSway = Math.round(Math.sin(opts.timeMs * 0.011) * 1.5);
-    b.rect(midX - 10, 21 + bob, 3, 22, '#451a03');
-    b.rect(midX - 9, 22 + bob, 2, 23 + Math.max(0, hairSway), '#78350f');
-    b.px(midX - 9 + hairSway, 46 + bob, '#92400e');
-    b.rect(midX + 7, 21 + bob, 3, 22, '#292524');
-    b.rect(midX + 7, 22 + bob, 2, 23 + Math.max(0, -hairSway), '#5c2d0c');
-    b.px(midX + 8 - hairSway, 46 + bob, '#78350f');
-    b.ellipse(midX, 25 + bob, 8.2, 7.8, '#ebb48c'); // 青涩脸庞
-    b.ellipse(midX - 1, 24 + bob, 5.5, 5.5, '#f3cba8');
-    // 简易皮制护头（额箍与侧耳皮带，无面甲遮挡面部） + 戴在头上的圆框眼镜
-    b.ellipse(midX, 20 + bob, 8.4, 4.2, '#78350f');
-    b.hline(midX - 8, midX + 7, 21 + bob, '#92400e');
-    b.rect(midX - 8, 21 + bob, 2, 6, '#78350f');
-    b.rect(midX + 6, 21 + bob, 2, 6, '#78350f');
-    // 头顶圆框眼镜（双圆镜框、鼻梁桥与浅蓝镜片高光）
-    const headGlassX = Math.round(midX + traineeEx * 0.5);
-    b.ellipse(headGlassX - 4, 16 + bob, 2.5, 2.4, '#b45309');
-    b.ellipse(headGlassX - 4, 16 + bob, 1.5, 1.4, '#bae6fd');
-    b.px(headGlassX - 5, 15 + bob, '#ffffff');
-    b.ellipse(headGlassX + 4, 16 + bob, 2.5, 2.4, '#b45309');
-    b.ellipse(headGlassX + 4, 16 + bob, 1.5, 1.4, '#bae6fd');
-    b.px(headGlassX + 3, 15 + bob, '#ffffff');
-    b.hline(headGlassX - 1, headGlassX + 1, 16 + bob, '#d97706');
-    if (pose.faceAlpha > 0.1) {
-      // 眼睛完全照搬血色新兵
-      b.rect(midX - 4 + traineeEx, 24 + bob + stiffJitter, 2, 2, '#1e293b');
-      b.rect(midX + 2 + traineeEx, 24 + bob - stiffJitter, 2, 2, '#1e293b');
-      b.px(midX - 4 + traineeEx, 24 + bob + stiffJitter, '#f8fafc');
-      b.px(midX + 2 + traineeEx, 24 + bob - stiffJitter, '#f8fafc');
-      // 紧绷的青涩表情与嘴线
-      b.hline(midX - 2 + traineeEx, midX + 2 + traineeEx, 29 + bob, '#9a3412');
+    const traineeBookLift = Math.round(Math.sin(opts.timeMs * 0.011) * 1.2);
+    const sScale = 1 - pose.sideFactor * 0.35;
+    const isBackView = pose.faceAlpha <= 0.1;
+
+    // 右手圣经 3D 圆柱投影
+    const bookDepth = sin * 6 + cos * 12;
+    const drawBible = () => {
+      const traineeWx = Math.round(midX + cos * 7 - sin * 12);
+      const traineeBx = traineeWx + 1;
+      const traineeBy = 37 + bob + traineeBookLift;
+      b.rect(traineeBx - 3, traineeBy, 7, 9, '#7f1d1d');
+      b.hline(traineeBx - 3, traineeBx + 3, traineeBy, '#eab308');
+      b.hline(traineeBx - 3, traineeBx + 3, traineeBy + 8, '#eab308');
+      b.rect(traineeBx - 1, traineeBy + 1, 4, 7, '#fef3c7');
+      b.px(traineeBx, traineeBy + 3, '#dc2626');
+      b.hline(traineeBx - 1, traineeBx + 2, traineeBy + 4, '#dc2626');
+      b.px(traineeBx + 1, traineeBy + 1, '#ffffff');
+    };
+    if (bookDepth < 0) drawBible();
+
+    // 正/侧视垂落脑后的飘逸长发（平滑随 -cos 移向脑后）
+    if (!isBackView) {
+      const backHairX = midX - Math.round(cos * 6);
+      b.rect(backHairX - 8, 21 + bob, 3, 22, '#451a03');
+      b.rect(backHairX - 7, 22 + bob, 2, 23 + Math.max(0, hairSway), '#78350f');
+      b.rect(backHairX + 5, 21 + bob, 3, 22, '#292524');
+      b.rect(backHairX + 5, 22 + bob, 2, 23 + Math.max(0, -hairSway), '#5c2d0c');
     }
 
-    // 右手持有圣经，左手空手自然垂落（不拿盾也不拿鞭）
-    const traineeWx = Math.round(midX + cos * 5 - sin * 13);
-    const traineeBookLift = Math.round(Math.sin(opts.timeMs * 0.011) * 1.2);
-    const traineeBx = traineeWx + 1;
-    const traineeBy = 37 + bob + traineeBookLift;
-    b.rect(traineeBx - 3, traineeBy, 7, 9, '#7f1d1d'); // 圣经深红皮面
-    b.hline(traineeBx - 3, traineeBx + 3, traineeBy, '#eab308'); // 书脊/书角金边
-    b.hline(traineeBx - 3, traineeBx + 3, traineeBy + 8, '#eab308');
-    b.rect(traineeBx - 1, traineeBy + 1, 4, 7, '#fef3c7'); // 泛黄书页
-    b.px(traineeBx, traineeBy + 3, '#dc2626'); // 圣经十字印记
-    b.hline(traineeBx - 1, traineeBx + 2, traineeBy + 4, '#dc2626');
-    b.px(traineeBx + 1, traineeBy + 1, '#ffffff'); // 圣光微光点
+    // 腿部与沾满尘土的靴子（平滑收拢与侧面错步）
+    const legSpread = Math.round(3.8 * (1 - pose.sideFactor * 0.65));
+    const strideX = Math.round(Math.sin(opts.timeMs * 0.01) * 2.0 * pose.sideFactor);
+    const lLegX = midX - legSpread - 2 - strideX;
+    const rLegX = midX + legSpread - 2 + strideX;
+    const ly = 52 + bob + stepStiff;
+    const ry = 52 + bob - stepStiff;
+    b.rect(lLegX, ly, 5, 13, '#4b5563');
+    b.rect(rLegX, ry, 5, 13, '#374151');
+    b.rect(lLegX - 1, 61 + bob + stepStiff, 6, 4, '#451a03');
+    b.rect(rLegX, 61 + bob - stepStiff, 6, 4, '#292524');
+    b.hline(lLegX - 1, lLegX + 4, 64 + bob + stepStiff, '#a8a29e');
+    b.hline(rLegX, rLegX + 5, 64 + bob - stepStiff, '#78716c');
+
+    // 红灰粗布制服躯干（随 sScale 平滑收窄）
+    const bw = Math.max(10, Math.round(16 * sScale));
+    const bLeft = Math.round(midX - bw / 2);
+    b.rect(bLeft, 35 + bob, bw, 17, '#6b7280');
+    b.rect(bLeft, 35 + bob, Math.max(2, Math.round(bw * 0.2)), 17, '#991b1b');
+    b.rect(bLeft + bw - Math.max(2, Math.round(bw * 0.2)), 35 + bob, Math.max(2, Math.round(bw * 0.2)), 17, '#4b5563');
+    if (!isBackView) {
+      const fx = Math.round(midX + cos * 3);
+      b.rect(fx - 2, 39 + bob, 4, 5, '#7f1d1d');
+      b.px(fx - 1, 41 + bob, '#ef4444');
+      b.px(fx, 41 + bob, '#fca5a5');
+    }
+    b.hline(bLeft, bLeft + bw - 1, 49 + bob, '#451a03');
+    b.ellipse(bLeft, 36 + bob, 4.0, 3.0, '#78350f');
+
+    // 头部：正面青涩脸庞 + 额顶眼镜 / 背面完整披散长发
+    const headRx = 8.2 * (1 - pose.sideFactor * 0.12);
+    b.ellipse(midX, 25 + bob, headRx, 7.8, '#ebb48c');
+    b.ellipse(midX - 1, 24 + bob, headRx * 0.68, 5.5, '#f3cba8');
+    b.ellipse(midX, 20 + bob, headRx + 0.2, 4.2, '#78350f');
+    b.hline(midX - Math.round(headRx), midX + Math.round(headRx) - 1, 21 + bob, '#92400e');
+    // 头顶圆框眼镜（间距随 sideFactor 平滑透视收窄）
+    const headGlassX = Math.round(midX + cos * 3 + traineeEx * 0.3);
+    const glassSpread = Math.round(4 * (1 - pose.sideFactor * 0.65));
+    b.ellipse(headGlassX - glassSpread, 16 + bob, 2.3, 2.2, '#b45309');
+    b.ellipse(headGlassX - glassSpread, 16 + bob, 1.4, 1.3, '#bae6fd');
+    b.px(headGlassX - glassSpread - 1, 15 + bob, '#ffffff');
+    b.ellipse(headGlassX + glassSpread, 16 + bob, 2.3, 2.2, '#b45309');
+    b.ellipse(headGlassX + glassSpread, 16 + bob, 1.4, 1.3, '#bae6fd');
+    b.px(headGlassX + glassSpread - 1, 15 + bob, '#ffffff');
+    b.hline(headGlassX - glassSpread, headGlassX + glassSpread, 16 + bob, '#d97706');
+
+    if (!isBackView) {
+      const eyeSpread = Math.round(3.0 * (1 - pose.sideFactor * 0.35));
+      b.rect(midX - eyeSpread - 1 + traineeEx, 24 + bob + stiffJitter, 2, 2, '#1e293b');
+      b.rect(midX + eyeSpread - 1 + traineeEx, 24 + bob - stiffJitter, 2, 2, '#1e293b');
+      b.px(midX - eyeSpread - 1 + traineeEx, 24 + bob + stiffJitter, '#f8fafc');
+      b.px(midX + eyeSpread - 1 + traineeEx, 24 + bob - stiffJitter, '#f8fafc');
+      b.hline(midX - 2 + traineeEx, midX + 2 + traineeEx, 29 + bob, '#9a3412');
+    } else {
+      // 背面披散飘逸长发（覆盖后脑与上背）
+      b.ellipse(midX, 25 + bob, 9.2, 8.2, '#451a03');
+      b.rect(midX - 9, 24 + bob, 18, 20 + Math.max(0, hairSway), '#451a03');
+      b.rect(midX - 7, 25 + bob, 14, 19 + Math.max(0, hairSway), '#5c2d0c');
+      b.rect(midX - 5, 26 + bob, 4, 18 + Math.max(0, hairSway), '#78350f');
+      b.rect(midX + 1, 26 + bob, 4, 17 + Math.max(0, -hairSway), '#78350f');
+      b.line(midX - 3, 28 + bob, midX - 3 + hairSway, 44 + bob, '#92400e', 1);
+      b.line(midX + 3, 28 + bob, midX + 3 + hairSway, 43 + bob, '#92400e', 1);
+      b.hline(midX - 8, midX + 7, 21 + bob, '#92400e');
+    }
+
+    if (bookDepth >= 0) drawBible();
   } else {
-    // 血色百夫长：中层战场指挥官、高大魁梧健硕体魄、脸颊浅淡刀疤与锐利凌厉眼神、赤红银白镶边重型板甲、规整甲片与密布铆钉、高耸棱角肩甲镌刻简化十字军图腾、刀剑划痕/磕碰凹痕与干涸暗色血渍、宽厚皮质战带挂制式佩剑剑鞘与军用皮囊、灵活关节护片、封闭式半覆面熏染斑驳铁盔、精致血色军团长枪与厚重铁护手、挺拔端正沉稳如山
+    // 血色百夫长（平滑 360° 连续圆柱插值，无顿挫 + 背面全封闭斑驳铁盔）
     const breathPhase = Math.sin(opts.timeMs * 0.0065);
     const stalwartBrace = Math.round(breathPhase * 1.2);
     const marchStep = Math.round(Math.sin(opts.timeMs * 0.009) * 1.5);
     const spearSteady = Math.round(Math.cos(opts.timeMs * 0.008) * 1.4);
+    const sScale = 1 - pose.sideFactor * 0.34;
+    const isBackView = pose.faceAlpha <= 0.1;
+
+    // 军团长枪与铁护手 3D 圆柱深度排序
+    const mainDepth = sin * 6 + cos * 13;
+    const offDepth = sin * 5 - cos * 13;
+    const wx = Math.round(midX + cos * 7 - sin * 13);
+    const ox = Math.round(midX + cos * 5 + sin * 13);
+    const drawSpear = () => {
+      const tilt = Math.round(cos * 3);
+      b.line(wx - tilt * 0.4, 62 + stalwartBrace + spearSteady, wx + tilt, 18 + stalwartBrace + spearSteady, '#78350f', 2);
+      b.rect(wx - 2, 46 + stalwartBrace + spearSteady, 4, 2, '#dc2626');
+      b.hline(wx + tilt - 2, wx + tilt + 2, 22 + stalwartBrace + spearSteady, '#e2e8f0');
+      b.line(wx + tilt, 22 + stalwartBrace + spearSteady, wx + tilt, 11 + stalwartBrace + spearSteady, '#f8fafc', 3);
+      b.px(wx + tilt, 11 + stalwartBrace + spearSteady, '#ffffff');
+      b.px(wx + tilt, 16 + stalwartBrace + spearSteady, '#dc2626');
+    };
+    const drawGauntlet = () => {
+      b.rect(ox - 3, 42 + stalwartBrace, 6, 7, '#64748b');
+      b.hline(ox - 3, ox + 2, 42 + stalwartBrace, '#e2e8f0');
+      b.px(ox - 2, 45 + stalwartBrace, '#991b1b');
+    };
+    if (mainDepth < 0) drawSpear();
+    if (offDepth < 0) drawGauntlet();
+
+    // 健硕厚重双腿（随 sideFactor 平滑收拢错步）
+    const legSpread = Math.round(4.0 * (1 - pose.sideFactor * 0.65));
+    const strideX = Math.round(Math.sin(opts.timeMs * 0.009) * 2.0 * pose.sideFactor);
+    const lLegX = midX - legSpread - 3 - strideX;
+    const rLegX = midX + legSpread - 3 + strideX;
     const lLegY = 51 + Math.min(0, marchStep);
     const rLegY = 51 + Math.min(0, -marchStep);
+    b.rect(lLegX, lLegY, 6, 14, '#7f1d1d');
+    b.rect(rLegX, rLegY, 6, 14, '#6b1616');
+    b.rect(lLegX, lLegY, 6, 2, '#cbd5e1');
+    b.rect(rLegX, rLegY, 6, 2, '#94a3b8');
+    b.rect(lLegX, lLegY + 5, 6, 3, '#b91c1c');
+    b.rect(rLegX, rLegY + 5, 6, 3, '#991b1b');
+    b.rect(lLegX - 1, lLegY + 11, 7, 3, '#451a03');
+    b.rect(rLegX, rLegY + 11, 7, 3, '#292524');
 
-    // 健硕厚重双腿与灵活关节护片、赤红银白胫甲/战靴
-    b.rect(midX - 7, lLegY, 6, 14, '#7f1d1d');
-    b.rect(midX + 1, rLegY, 6, 14, '#6b1616');
-    b.rect(midX - 7, lLegY, 6, 2, '#cbd5e1');
-    b.rect(midX + 1, rLegY, 6, 2, '#94a3b8');
-    // 膝关节灵活护片与铆钉
-    b.rect(midX - 7, lLegY + 5, 6, 3, '#b91c1c');
-    b.rect(midX + 1, rLegY + 5, 6, 3, '#991b1b');
-    b.px(midX - 6, lLegY + 6, '#e2e8f0');
-    b.px(midX + 2, rLegY + 6, '#cbd5e1');
-    // 战靴与暗血/划痕印记
-    b.rect(midX - 8, lLegY + 11, 7, 3, '#451a03');
-    b.rect(midX + 1, rLegY + 11, 7, 3, '#292524');
-    b.px(midX - 5, lLegY + 12, '#7f1d1d');
-    b.px(midX + 4, rLegY + 12, '#450a0a');
-
-    // 高大魁梧躯干：赤红战甲搭配银白镶边、规整紧实甲片、密布铆钉、划痕/凹痕/干涸暗血渍
-    b.rect(midX - 10, 34 + stalwartBrace, 20, 17, '#991b1b');
-    b.rect(midX - 9, 34 + stalwartBrace, 3, 17, '#dc2626');
-    b.rect(midX + 6, 34 + stalwartBrace, 3, 17, '#7f1d1d');
-    // 银白镶边与规整拼接甲片横缝
-    b.hline(midX - 10, midX + 9, 34 + stalwartBrace, '#e2e8f0');
-    b.hline(midX - 10, midX + 9, 40 + stalwartBrace, '#cbd5e1');
-    b.hline(midX - 10, midX + 9, 45 + stalwartBrace, '#94a3b8');
-    // 密布铆钉
-    for (let rx = midX - 8; rx <= midX + 8; rx += 4) {
-      b.px(rx, 36 + stalwartBrace, '#f1f5f9');
-      b.px(rx, 42 + stalwartBrace, '#cbd5e1');
+    // 高大魁梧赤红银白战甲躯干（随 sScale 平滑收窄）
+    const bw = Math.max(12, Math.round(20 * sScale));
+    const bLeft = Math.round(midX - bw / 2);
+    b.rect(bLeft, 34 + stalwartBrace, bw, 17, '#991b1b');
+    b.rect(bLeft + 1, 34 + stalwartBrace, 3, 17, '#dc2626');
+    b.rect(bLeft + bw - 4, 34 + stalwartBrace, 3, 17, '#7f1d1d');
+    b.hline(bLeft, bLeft + bw - 1, 34 + stalwartBrace, '#e2e8f0');
+    b.hline(bLeft, bLeft + bw - 1, 40 + stalwartBrace, '#cbd5e1');
+    b.hline(bLeft, bLeft + bw - 1, 45 + stalwartBrace, '#94a3b8');
+    if (!isBackView) {
+      const fx = Math.round(midX + cos * 3.5);
+      b.rect(fx - 1, 36 + stalwartBrace, 2, 7, '#fca5a5');
+      b.hline(fx - 3, fx + 2, 39 + stalwartBrace, '#fca5a5');
     }
-    // 胸甲简化十字军印记
-    b.rect(midX - 1, 36 + stalwartBrace, 2, 7, '#fca5a5');
-    b.hline(midX - 3, midX + 2, 39 + stalwartBrace, '#fca5a5');
-    // 刀剑划痕、磕碰凹痕与干涸暗色血渍
-    b.line(midX - 7, 37 + stalwartBrace, midX - 4, 41 + stalwartBrace, '#475569', 1);
-    b.px(midX + 5, 38 + stalwartBrace, '#334155');
-    b.line(midX + 3, 41 + stalwartBrace, midX + 6, 44 + stalwartBrace, '#450a0a', 1);
-    b.px(midX - 6, 43 + stalwartBrace, '#450a0a');
+    b.rect(bLeft, 48 + stalwartBrace, bw, 3, '#451a03');
+    b.hline(bLeft, bLeft + bw - 1, 48 + stalwartBrace, '#92400e');
+    // 高耸棱角肩甲（随 3D 圆柱深度前后平滑过渡）
+    const shHalf = Math.round(bw * 0.5 + 1);
+    const lShX = Math.round(midX - sin * shHalf);
+    const rShX = Math.round(midX + sin * shHalf);
+    for (const [sx, col] of [
+      [lShX, '#991b1b'],
+      [rShX, '#7f1d1d'],
+    ] as const) {
+      b.rect(sx - 3, 32 + stalwartBrace, 6, 9, col);
+      b.hline(sx - 3, sx + 2, 32 + stalwartBrace, '#f8fafc');
+      b.px(sx, 30 + stalwartBrace, '#e2e8f0');
+      b.px(sx, 35 + stalwartBrace, '#fde047');
+    }
 
-    // 宽厚皮质战带 + 制式佩剑剑鞘 + 军用皮囊
-    b.rect(midX - 10, 48 + stalwartBrace, 20, 3, '#451a03');
-    b.hline(midX - 10, midX + 9, 48 + stalwartBrace, '#92400e');
-    b.rect(midX - 2, 48 + stalwartBrace, 4, 3, '#e2e8f0');
-    // 军用皮囊（左侧腰带）
-    b.rect(midX - 11, 50 + stalwartBrace, 4, 5, '#78350f');
-    b.hline(midX - 11, midX - 8, 50 + stalwartBrace, '#a16207');
-    // 制式佩剑剑鞘（右侧斜挂）
-    b.line(midX + 7, 50 + stalwartBrace, midX + 12, 60 + stalwartBrace, '#451a03', 2);
-    b.px(midX + 12, 60 + stalwartBrace, '#cbd5e1');
-
-    // 宽大高耸棱角肩甲（镌刻简化十字军图腾、银白镶边、磨损与暗血渍）
-    b.rect(midX - 14, 32 + stalwartBrace, 6, 9, '#991b1b');
-    b.rect(midX + 8, 32 + stalwartBrace, 6, 9, '#7f1d1d');
-    b.hline(midX - 14, midX - 8, 32 + stalwartBrace, '#f8fafc');
-    b.hline(midX + 8, midX + 13, 32 + stalwartBrace, '#e2e8f0');
-    // 高耸棱角尖端与简化十字军图腾
-    b.px(midX - 12, 30 + stalwartBrace, '#e2e8f0');
-    b.px(midX + 11, 30 + stalwartBrace, '#cbd5e1');
-    b.px(midX - 11, 35 + stalwartBrace, '#fde047');
-    b.px(midX + 11, 35 + stalwartBrace, '#fde047');
-    // 战损划痕与干涸暗血
-    b.px(midX - 10, 37 + stalwartBrace, '#475569');
-    b.px(midX + 10, 38 + stalwartBrace, '#450a0a');
-
-    // 封闭式半覆面铁盔（熏染斑驳痕迹、露凌厉双眼与脸颊浅淡刀疤）
-    b.rect(midX - 8, 16 + stalwartBrace, 16, 15, '#64748b');
-    b.rect(midX - 7, 16 + stalwartBrace, 14, 4, '#94a3b8');
-    b.hline(midX - 8, midX + 7, 16 + stalwartBrace, '#e2e8f0');
-    // 盔体熏染斑驳痕迹与十字盔脊
+    // 封闭式斑驳铁盔（正面半覆面露凌厉双眼与刀疤；背面全封闭铁盔无开口）
+    const helmW = Math.max(12, Math.round(16 * (1 - pose.sideFactor * 0.14)));
+    const hLeft = Math.round(midX - helmW / 2);
+    b.rect(hLeft, 16 + stalwartBrace, helmW, 15, '#64748b');
+    b.rect(hLeft + 1, 16 + stalwartBrace, helmW - 2, 4, '#94a3b8');
+    b.hline(hLeft, hLeft + helmW - 1, 16 + stalwartBrace, '#e2e8f0');
     b.rect(midX - 1, 16 + stalwartBrace, 2, 14, '#cbd5e1');
-    b.px(midX - 6, 18 + stalwartBrace, '#334155');
-    b.px(midX + 5, 19 + stalwartBrace, '#475569');
-    b.px(midX - 5, 28 + stalwartBrace, '#27272a');
-    // 半覆面开口露出刚毅面容、凌厉双眼与脸颊浅淡刀疤
-    b.rect(midX - 6, 22 + stalwartBrace, 12, 8, '#ebb48c');
-    b.rect(midX - 7, 26 + stalwartBrace, 14, 5, '#475569');
-    if (pose.faceAlpha > 0.1) {
-      b.rect(midX - 5 + ex, 23 + stalwartBrace, 3, 2, '#09090b');
-      b.rect(midX + 2 + ex, 23 + stalwartBrace, 3, 2, '#09090b');
-      b.px(midX - 4 + ex, 23 + stalwartBrace, '#f87171');
-      b.px(midX + 3 + ex, 23 + stalwartBrace, '#f87171');
-      // 脸颊浅淡刀疤
-      b.line(midX + 4 + ex, 25 + stalwartBrace, midX + 6 + ex, 28 + stalwartBrace, '#b45309', 1);
+    if (!isBackView) {
+      const faceW = Math.max(8, Math.round(12 * (1 - pose.sideFactor * 0.25)));
+      const fLeft = Math.round(midX + cos * 2 - faceW / 2);
+      b.rect(fLeft, 22 + stalwartBrace, faceW, 8, '#ebb48c');
+      b.rect(hLeft, 26 + stalwartBrace, helmW, 5, '#475569');
+      const eyeSpread = Math.round(3.2 * (1 - pose.sideFactor * 0.35));
+      b.rect(midX - eyeSpread - 1 + ex, 23 + stalwartBrace, 2, 2, '#09090b');
+      b.rect(midX + eyeSpread - 1 + ex, 23 + stalwartBrace, 2, 2, '#09090b');
+      b.px(midX - eyeSpread + ex, 23 + stalwartBrace, '#f87171');
+      b.px(midX + eyeSpread + ex, 23 + stalwartBrace, '#f87171');
+      b.line(midX + eyeSpread + ex, 25 + stalwartBrace, midX + eyeSpread + 2 + ex, 28 + stalwartBrace, '#b45309', 1);
+    } else {
+      // 背面全封闭斑驳铁盔（无开口、护颈铁板与铆钉）
+      b.rect(hLeft + 1, 20 + stalwartBrace, helmW - 2, 11, '#475569');
+      b.rect(midX - 1, 16 + stalwartBrace, 2, 15, '#94a3b8'); // 背面十字盔脊
+      b.hline(hLeft, hLeft + helmW - 1, 27 + stalwartBrace, '#334155'); // 后护颈接缝
+      b.hline(hLeft, hLeft + helmW - 1, 30 + stalwartBrace, '#94a3b8'); // 护颈银边
+      b.px(hLeft + 3, 23 + stalwartBrace, '#cbd5e1');
+      b.px(hLeft + helmW - 4, 23 + stalwartBrace, '#cbd5e1');
+      b.px(hLeft + 4, 28 + stalwartBrace, '#1e293b'); // 战损熏痕
     }
 
-    // 右手握持精致血色军团长枪 + 左手厚重铁护手
-    const wx = Math.round(midX + cos * 6 - sin * 14);
-    const ox = Math.round(midX + cos * 5 + sin * 14);
-    // 精致血色军团长枪：沉稳厚重枪杆 + 锋利雪亮枪头
-    b.line(wx, 62 + stalwartBrace + spearSteady, wx, 18 + stalwartBrace + spearSteady, '#78350f', 2);
-    b.rect(wx - 2, 46 + stalwartBrace + spearSteady, 4, 2, '#dc2626');
-    b.hline(wx - 2, wx + 2, 22 + stalwartBrace + spearSteady, '#e2e8f0');
-    b.line(wx, 22 + stalwartBrace + spearSteady, wx, 11 + stalwartBrace + spearSteady, '#f8fafc', 3);
-    b.px(wx, 11 + stalwartBrace + spearSteady, '#ffffff');
-    b.px(wx, 16 + stalwartBrace + spearSteady, '#dc2626');
-    // 厚重铁护手
-    b.rect(ox - 3, 42 + stalwartBrace, 6, 7, '#64748b');
-    b.hline(ox - 3, ox + 2, 42 + stalwartBrace, '#e2e8f0');
-    b.px(ox - 2, 45 + stalwartBrace, '#991b1b');
+    if (offDepth >= 0) drawGauntlet();
+    if (mainDepth >= 0) drawSpear();
   }
 
   const outlined = applyPixelOutline(b.canvas, '#0b0e14');
@@ -2013,22 +2142,22 @@ export function renderSmPropPixel(
   cy: number,
   propId: SmPropId,
   timeMs: number,
-  scale = 2.2
+  scale = 2.2,
+  anchor?: 'center' | 'bottom-center'
 ) {
   const W = 80;
   const H = 64;
+  const resolvedAnchor =
+    anchor ??
+    (propId === 'sm_arcane_ring' || propId === 'sm_whirlwind_zone' ? 'center' : 'bottom-center');
   const bucket =
     ((Math.floor(Math.max(0, timeMs) / SM_PROP_BUCKET_MS) % SM_PROP_BUCKET_COUNT) +
       SM_PROP_BUCKET_COUNT) %
     SM_PROP_BUCKET_COUNT;
   const cacheKey = `${propId}:${bucket}`;
   const bucketTimeMs = bucket * SM_PROP_BUCKET_MS;
-  const propModelHash = hashModelSpec({
-    v: SM_MODEL_HASH_VERSION,
-    propId,
-    bucket,
-    outlineBypass: propId === 'sm_resurrection_beam',
-  });
+  // 使用轻量字符串签名，避免迷宫每帧对每个火盆/旗帜重复 JSON.stringify 导致血色迷宫掉帧
+  const propModelHash = `${SM_MODEL_HASH_VERSION}|${propId}|b${bucket}`;
 
   const out = smPropSpriteCache.getOrCreate(cacheKey, propModelHash, () => {
     const b = makePixBuf(W, H);
@@ -2052,7 +2181,7 @@ export function renderSmPropPixel(
       b.ellipse(midX, 42, 10, 4.5, '#7e22ce');
       b.ellipse(midX, 42, 5, 2.2, '#f8fafc');
     } else if (propId === 'sm_whirlwind_zone') {
-      // 赫洛德：高速旋风斩猩红刀风路径区（仅保留旋转刀风粒子，不绘制底座光圈）
+      // 赫洛德：高速旋风斩猩红刀风路径区（粒子严格以画布圆心 midY=32 为锚点旋转）
       const rot = bucketTimeMs * 0.014;
       for (let ring = 0; ring < 3; ring++) {
         const rr = 12 + ring * 9;
@@ -2060,7 +2189,7 @@ export function renderSmPropPixel(
           const a = rot * (ring % 2 === 0 ? 1 : -1.3) + (i / 12) * Math.PI * 2;
           b.rect(
             Math.round(midX + Math.cos(a) * rr),
-            Math.round(44 - ring * 5 + Math.sin(a) * (rr * 0.38)),
+            Math.round(32 - (ring - 1) * 3 + Math.sin(a) * (rr * 0.38)),
             2,
             2,
             ring === 2 ? '#fef08a' : '#ef4444'
@@ -2227,9 +2356,17 @@ export function renderSmPropPixel(
   });
 
   ctx.save();
-  ctx.imageSmoothingEnabled = false;
-  const dw = Math.round(W * scale);
-  const dh = Math.round(H * scale);
-  ctx.drawImage(out, 0, 0, W, H, Math.round(cx - dw / 2), Math.round(cy - dh / 2), dw, dh);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'medium';
+  const dw = W * scale;
+  const dh = H * scale;
+  const baseDy = resolvedAnchor === 'bottom-center' ? cy - dh : cy - dh / 2;
+  const offsetY =
+    resolvedAnchor === 'bottom-center'
+      ? Math.round((H - 54) * scale)
+      : propId === 'sm_arcane_ring'
+        ? Math.round((H / 2 - 42) * scale)
+        : 0;
+  ctx.drawImage(out, 0, 0, W, H, cx - dw / 2, baseDy + offsetY, dw, dh);
   ctx.restore();
 }

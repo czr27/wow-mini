@@ -539,7 +539,7 @@ const RaidMemberCard = React.memo<RaidMemberCardProps>(
           isResizing ? 'transition-none' : 'transition-all'
         } overflow-hidden flex flex-col justify-between ${
           isOT
-            ? 'border-red-600 ring-2 ring-red-500 shadow-[0_0_16px_rgba(239,68,68,0.95)] animate-pulse'
+            ? 'border-red-600 ring-2 ring-red-500 shadow-[0_0_12px_rgba(239,68,68,0.85)]'
             : isSelected
             ? 'border-yellow-400 ring-2 ring-yellow-400/95 shadow-[0_0_12px_rgba(250,204,21,0.7)]'
             : activeDispelType
@@ -890,6 +890,8 @@ interface Props {
   onQuickDispel?: (unitId: string) => void;
   onSetFocus?: (unitId: string) => void;
   bossTargetId?: string | null;
+  /** Living enemy add target unit IDs (non-tank targeted by any living add also triggers OT red border) */
+  enemyAddTargetIds?: ReadonlyArray<string>;
   revivingUnitId?: string | null;
   reviveProgress?: number;
   is20Man?: boolean;
@@ -919,6 +921,7 @@ export const RaidFrames: React.FC<Props> = ({
   onQuickDispel,
   onSetFocus,
   bossTargetId = null,
+  enemyAddTargetIds = [],
   revivingUnitId = null,
   reviveProgress = 0,
   is20Man = false,
@@ -1228,7 +1231,9 @@ export const RaidFrames: React.FC<Props> = ({
               {squad.map((unit) => {
                 const isAlive = Boolean((unit.isAlive ?? unit.alive) && unit.hp > 0);
                 const isSelected = unit.id === selectedUnitId;
-                const isBossTarget = unit.id === bossTargetId && isAlive;
+                const isBossTarget =
+                  isAlive &&
+                  (unit.id === bossTargetId || enemyAddTargetIds.includes(unit.id));
                 const isBeingRevived = !isAlive && revivingUnitId === unit.id;
                 let isOutOfRange = false;
                 if (playerPos && unit.position) {

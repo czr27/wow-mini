@@ -14,13 +14,13 @@
 
 /**
  * Pitch = look-down angle from horizontal (degrees).
- * RMB vertical: mouse down → 90° (steep top-down); mouse up → 3° (low oblique).
- * Squash linear: 3°→0.40, 90°→1.0.
+ * RMB vertical: mouse down → 110°; mouse up → -20° (player and GM share [-20, 110]).
+ * Squash linear: -20°→0.40, 110°→1.0.
  */
-export const ISO_PITCH_DEG_MIN = 3;
-export const ISO_PITCH_DEG_MAX = 90;
+export const ISO_PITCH_DEG_MIN = -20;
+export const ISO_PITCH_DEG_MAX = 120;
 export const ISO_PITCH_DEG_GM_MIN = -20;
-export const ISO_PITCH_DEG_GM_MAX = 110;
+export const ISO_PITCH_DEG_GM_MAX = 120;
 export const ISO_PITCH_DEG_DEFAULT = 60;
 /** Ground view-depth scale at 3° / 90°. */
 export const ISO_PITCH_SQUASH_AT_MIN = 0.4;

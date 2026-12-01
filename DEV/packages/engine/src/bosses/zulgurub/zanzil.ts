@@ -198,6 +198,37 @@ export const ZanzilEncounter: BossEncounterModule = {
       });
     }
 
+    // 玩家走近对应药锅（半径 42px 内）即可自动饮用获得对应抗性 Buff（冰/火/毒釜）
+    {
+      const bPos = boss.position || { x: 500, y: 200 };
+      const pots: Array<{ kind: ZanzilElixir; x: number; y: number; label: string }> = [
+        { kind: 'frost', x: bPos.x - 100, y: bPos.y + 100, label: '冰釜抗性' },
+        { kind: 'fire', x: bPos.x, y: bPos.y + 100, label: '火釜抗性' },
+        { kind: 'toxic', x: bPos.x + 100, y: bPos.y + 100, label: '毒釜抗性' },
+      ];
+      for (const u of living(engine)) {
+        const up = u.position;
+        if (!up) continue;
+        for (const pot of pots) {
+          if (Math.hypot(up.x - pot.x, up.y - pot.y) <= 42) {
+            const cur = u.buffs?.find((b) => b.spellId === CAULDRON_BUFF[pot.kind]);
+            if (!cur || (cur.remainingMs ?? 0) < 20_000) {
+              drinkZanzilCauldron(engine, u, pot.kind);
+              if (u.isPlayer || u.isHumanControlled) {
+                engine.effectsManager?.addFloatingText({
+                  targetId: u.id,
+                  text: `🍲 获得${pot.label} (30s)`,
+                  category: 'HEAL',
+                  isCrit: false,
+                });
+              }
+            }
+            break;
+          }
+        }
+      }
+    }
+
     if (ai.zanzilActiveElixir && (ai.zanzilElixirLeftMs || 0) > 0) {
       ai.zanzilElixirLeftMs = Math.max(0, (ai.zanzilElixirLeftMs || 0) - deltaMs);
       const kind = ai.zanzilActiveElixir;

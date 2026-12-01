@@ -409,6 +409,20 @@ export interface UnitCrowdControlInfo {
 /**
  * 统一判定单位当前是否处于硬控/沉默状态（窒息术、冰霜之墓、变形术、恐惧、心控、制裁之锤、沉默等）。
  */
+const WANDER_CC_REGEX = /fear|polymorph|sheep|howl|psychic_scream|intimidating_shout|恐惧|变羊|变形/i;
+
+/** 判定单位是否处于“恐惧 / 变羊”类随机游荡控制中（期间在 10 码 / 80px 范围内自动乱走）。 */
+export function isUnitWanderCrowdControlled(
+  unit: { buffs?: Buff[] } | null | undefined
+): boolean {
+  if (!unit?.buffs?.length) return false;
+  return unit.buffs.some((b) => {
+    const tags = b.tags as string[] | undefined;
+    if (tags?.includes('FEAR') || tags?.includes('POLYMORPH')) return true;
+    return WANDER_CC_REGEX.test(b.spellId ?? '') || WANDER_CC_REGEX.test(b.name ?? '');
+  });
+}
+
 export function getUnitCrowdControlInfo(
   unit: { buffs?: Buff[] } | null | undefined
 ): UnitCrowdControlInfo {
@@ -420,7 +434,11 @@ export function getUnitCrowdControlInfo(
       b.spellId === 'asphyxiate' ||
       b.spellId === 'ice_tomb' ||
       (b.tags as string[] | undefined)?.includes('STUN') ||
-      (b.tags as string[] | undefined)?.includes('CC')
+      (b.tags as string[] | undefined)?.includes('CC') ||
+      (b.tags as string[] | undefined)?.includes('FEAR') ||
+      (b.tags as string[] | undefined)?.includes('POLYMORPH') ||
+      WANDER_CC_REGEX.test(b.spellId ?? '') ||
+      WANDER_CC_REGEX.test(b.name ?? '')
   );
   if (stunBuff) {
     return {
@@ -449,7 +467,7 @@ export function getUnitCrowdControlInfo(
 }
 
 /**
- * 统一判定单位当前移动速度倍率（如窒息/冰墓/昏迷/定身返回 0，减速按 moveSpeedMod 乘算）。
+ * 统一判定单位当前移动速度倍率（如窒息/冰墓/昏迷/定身/恐惧/变羊返回 0，减速按 moveSpeedMod 乘算）。
  */
 export function getUnitMoveSpeedMultiplier(
   unit: { buffs?: Buff[] } | null | undefined
@@ -468,7 +486,11 @@ export function getUnitMoveSpeedMultiplier(
       tags?.includes('STUN') ||
       tags?.includes('CC') ||
       tags?.includes('ROOT') ||
-      tags?.includes('FREEZE')
+      tags?.includes('FREEZE') ||
+      tags?.includes('FEAR') ||
+      tags?.includes('POLYMORPH') ||
+      WANDER_CC_REGEX.test(b.spellId ?? '') ||
+      WANDER_CC_REGEX.test(b.name ?? '')
     ) {
       return 0;
     }
@@ -503,6 +525,10 @@ export class CombatEngine {
   private schoolLockouts: Map<string, Map<SpellSchool, number>> = new Map();
   private earthShieldLastProcMs: Map<string, number> = new Map();
   private boneShieldLastProcMs: Map<string, number> = new Map();
+  private ccWanderState: Map<
+    string,
+    { anchorX: number; anchorY: number; targetX: number; targetY: number; retargetAtMs: number }
+  > = new Map();
   private elapsedMs = 0;
 
   /** 影牙1号等首领战窒息术后安全治疗窗口剩余时长 (ms)，在此期间首领无法对友方造成任何伤害 */
@@ -551,6 +577,7 @@ export class CombatEngine {
       ttlMs?: number;
       dedupeKey?: string;
       cooldownMs?: number;
+      bypassDedupe?: boolean;
       mergeWindowMs?: number;
       mergeItemName?: string;
       mergeTitlePrefix?: string;
@@ -720,8 +747,60 @@ export class CombatEngine {
     tickTimedSummons(this);
     syncPetFollowPositions(this);
 
+    // 4.6 恐惧 / 变羊期间：角色在 10 码（80px）范围内自动随机游荡
+    this.tickCcWander(deltaMs);
+
     // 5. Advance pending casts
     this.tickPendingCasts(deltaMs);
+  }
+
+  /** 恐惧 / 变羊期间的权威随机游荡（10 码 = 80px 半径） */
+  private tickCcWander(deltaMs: number): void {
+    const WANDER_RADIUS_PX = 80; // 10 码 (1 码 = 8px)
+    const WANDER_SPEED_PX_PER_SEC = 105;
+    const step = WANDER_SPEED_PX_PER_SEC * (deltaMs / 1000);
+    for (const u of this.units.values()) {
+      const alive = Boolean((u.isAlive ?? u.alive) && u.hp > 0);
+      if (!alive || !u.position || !isUnitWanderCrowdControlled(u)) {
+        this.ccWanderState.delete(u.id);
+        continue;
+      }
+      let st = this.ccWanderState.get(u.id);
+      const pickWaypoint = (ax: number, ay: number) => {
+        const angle = Math.random() * Math.PI * 2;
+        const r = (0.35 + Math.random() * 0.65) * WANDER_RADIUS_PX;
+        return {
+          targetX: Math.max(36, Math.min(744, ax + Math.cos(angle) * r)),
+          targetY: Math.max(36, Math.min(324, ay + Math.sin(angle) * r)),
+          retargetAtMs: this.elapsedMs + 650 + Math.random() * 650,
+        };
+      };
+      if (!st) {
+        const ax = u.position.x;
+        const ay = u.position.y;
+        const wp = pickWaypoint(ax, ay);
+        st = { anchorX: ax, anchorY: ay, ...wp };
+        this.ccWanderState.set(u.id, st);
+      } else if (
+        this.elapsedMs >= st.retargetAtMs ||
+        Math.hypot(st.targetX - u.position.x, st.targetY - u.position.y) <= 6
+      ) {
+        const wp = pickWaypoint(st.anchorX, st.anchorY);
+        st.targetX = wp.targetX;
+        st.targetY = wp.targetY;
+        st.retargetAtMs = wp.retargetAtMs;
+      }
+      const dx = st.targetX - u.position.x;
+      const dy = st.targetY - u.position.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 0.5) {
+        const move = Math.min(dist, step);
+        u.position.x = Math.max(36, Math.min(744, u.position.x + (dx / dist) * move));
+        u.position.y = Math.max(36, Math.min(324, u.position.y + (dy / dist) * move));
+        (u as { isMoving?: boolean }).isMoving = true;
+        (u as { facingRad?: number }).facingRad = Math.atan2(dy, dx);
+      }
+    }
   }
 
   // ── Pending casts queue ───────────────────────────────────────
@@ -1538,10 +1617,17 @@ export class CombatEngine {
       }
     }
 
-    target.hp = Math.max(0, target.hp - effective);
+    // 血色莫格莱尼保底：在怀特迈恩尚未阵亡前，莫格莱尼不可被单次爆发直接打死（锁血 >= 1）
+    const isProtectedMograine =
+      target.id === 'mograine_whitemane' &&
+      !(target as { _mwWhitemaneKilled?: boolean })._mwWhitemaneKilled;
+    target.hp = isProtectedMograine
+      ? Math.max(1, target.hp - effective)
+      : Math.max(0, target.hp - effective);
 
-    // Threat: 1:1 ratio for damage
-    this.threatManager.addThreat(targetId, sourceId, effective);
+    // Threat: Tank 攻击享有 4× 仇恨倍率（对齐原味魔兽坦克姿态），其余职业 1:1
+    const threatMult = source?.role === 'TANK' ? 4.0 : 1.0;
+    this.threatManager.addThreat(targetId, sourceId, Math.round(effective * threatMult));
 
     // 统一战斗统计更新（避免漏计）
     if (source) {
@@ -2150,6 +2236,17 @@ export class CombatEngine {
       },
     };
     this.addUnit(boss);
+    // Boss 生成时给在场坦克写入约 3 秒攻击的初始仇恨（主坦 45000 / 副坦 28000），避免开怪瞬间治疗/DPS 直接 OT
+    const livingTanks = this.friendlyUnits.filter(
+      (u) => u.role === 'TANK' && (u.isAlive ?? u.alive) && u.hp > 0
+    );
+    if (livingTanks.length > 0) {
+      livingTanks.forEach((tank, idx) => {
+        const initThreat = idx === 0 ? 45_000 : 28_000;
+        this.threatManager.addThreat(boss.id, tank.id, initThreat);
+      });
+      boss.targetId = livingTanks[0].id;
+    }
     return boss;
   }
 
@@ -2272,8 +2369,8 @@ export class CombatEngine {
         finalAmount *= (this.customDifficulty.enemyDamageCoeff ?? 1.0);
       }
     } else if (!isAsphyxiate && source.role === 'ENEMY' && target.role !== 'ENEMY') {
-      // 英雄本敌方伤害 ×1.2（相对普通本）；血量另用 HEROIC_DIFFICULTY_MULT ×1.5
-      finalAmount *= getDifficultyNumericMult(this.difficulty);
+      // 按当前 Boss 独立标定表施加攻击倍率（英雄=16组合最差队伍≥7/10；普通=英雄/1.25）
+      finalAmount *= getDifficultyNumericMult(this.difficulty, this.bossUnit?.id);
     }
     finalAmount = Math.max(0, Math.round(finalAmount));
 

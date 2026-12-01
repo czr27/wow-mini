@@ -147,8 +147,31 @@ export const VenoxisEncounter: BossEncounterModule = {
         engine.auraManager.removeBuff(linked[0], TOXIC_LINK_ID);
       }
     } else if (linked.length >= 2) {
-      const d = dist(linked[0].position || {}, linked[1].position || {});
-      if (linkAgeMs >= 500 && d >= breakDist) {
+      const p0 = linked[0].position || { x: 300, y: 200 };
+      const p1 = linked[1].position || { x: 320, y: 200 };
+      const d = dist(p0, p1);
+      // 被点名的 AI 自动反向拉开直到扯断毒性链接（速度复用玩家标准移动速度 140 px/s）
+      if (d < breakDist) {
+        const stepPx = (140 * Math.max(0, deltaMs)) / 1000;
+        const dx = p0.x - p1.x;
+        const dy = p0.y - p1.y;
+        const len = Math.hypot(dx, dy);
+        const ux = len > 0.5 ? dx / len : 1;
+        const uy = len > 0.5 ? dy / len : 0;
+        const moveAiAway = (u: Unit, dirX: number, dirY: number) => {
+          if (u.isPlayer || u.isHumanControlled) return;
+          const pos = u.position || { x: 300, y: 200 };
+          u.position = {
+            x: Math.max(50, Math.min(730, pos.x + dirX * stepPx)),
+            y: Math.max(50, Math.min(310, pos.y + dirY * stepPx)),
+          };
+          (u as { isMoving?: boolean }).isMoving = true;
+        };
+        moveAiAway(linked[0], ux, uy);
+        moveAiAway(linked[1], -ux, -uy);
+      }
+      const dAfter = dist(linked[0].position || p0, linked[1].position || p1);
+      if (dAfter >= breakDist) {
         for (const u of linked) {
           engine.auraManager.removeBuff(u, TOXIC_LINK_ID);
           engine.effectsManager?.addFloatingText({

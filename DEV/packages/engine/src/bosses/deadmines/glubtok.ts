@@ -51,8 +51,14 @@ export const GlubtokEncounter: BossEncounterModule = {
             }
           }
           ai.glubtokFist = 'frost';
-          // 闪现：重置威胁表现
+          // 闪现：重置仇恨并短距位移
           for (const u of living(engine)) u.threatTable = [];
+          engine.threatManager?.resetThreat?.(boss.id);
+          if (boss.position) {
+            const ang = Math.random() * Math.PI * 2;
+            boss.position.x = Math.max(120, Math.min(660, boss.position.x + Math.cos(ang) * 48));
+            boss.position.y = Math.max(90, Math.min(280, boss.position.y + Math.sin(ang) * 36));
+          }
           engine.effectsManager?.addFloatingText({
             targetId: boss.id,
             text: '🔥→❄️ 换拳闪现！坦克接怪！',
@@ -87,6 +93,12 @@ export const GlubtokEncounter: BossEncounterModule = {
           }
           ai.glubtokFist = 'flame';
           for (const u of living(engine)) u.threatTable = [];
+          engine.threatManager?.resetThreat?.(boss.id);
+          if (boss.position) {
+            const ang = Math.random() * Math.PI * 2;
+            boss.position.x = Math.max(120, Math.min(660, boss.position.x + Math.cos(ang) * 48));
+            boss.position.y = Math.max(90, Math.min(280, boss.position.y + Math.sin(ang) * 36));
+          }
           engine.effectsManager?.addFloatingText({
             targetId: boss.id,
             text: '❄️→🔥 换拳闪现！坦克接怪！',

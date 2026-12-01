@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-30T06:47:51.022Z",
+  "updatedAt": "2026-12-01T04:09:57.598Z",
   "classes": [
     {
       "classId": "DK",
@@ -17,7 +17,8 @@
               "description": "死亡骑士（鲜血（主坦））基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_death_strike",
@@ -25,7 +26,8 @@
               "description": "对目标造成物理伤害；自疗约4550点生命值（约最大生命值7%）；生成鲜血护盾（吸收约5200点伤害，持续10s）",
               "school": "SHADOW",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_heart_strike",
@@ -33,15 +35,17 @@
               "description": "高仇恨物理AOE顺劈（对主目标+周围敌人）",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_aoe",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_dnd",
               "name": "枯萎凋零",
               "description": "主动点地放置暗红法阵（与治疗之雨相同操作；10s，周期性暗影伤害）",
               "school": "SHADOW",
-              "vfxKind": "melee_sword_aoe",
-              "theme": "fire"
+              "vfxKind": "ranged_aoe",
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_rune_strike",
@@ -49,23 +53,26 @@
               "description": "高仇恨物理单体（泄符文能量，脱离GCD）",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_outbreak",
               "name": "爆发",
               "description": "血之疫病：暗影DoT，持续21s，每3s跳一次（80级满级标定）；冰霜疫病：冰霜DoT，持续21s，每3s跳一次（80级满级标定）；双疾病附带攻速降低10%，持续30s",
               "school": "SHADOW",
-              "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "vfxKind": "none",
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_bone_shield",
               "name": "白骨之盾",
               "description": "6层减伤20% buff（每次被击消耗一层，内置2秒CD）",
               "school": "SHADOW",
-              "vfxKind": "none",
-              "theme": "fire"
+              "vfxKind": "ward_shield",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_vampiric_blood",
@@ -73,7 +80,8 @@
               "description": "+15%最大血量，+25%受疗效果，持续10s，CD 60s（不进GCD）",
               "school": "SHADOW",
               "vfxKind": "ward_shield",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_icebound_fortitude",
@@ -81,7 +89,8 @@
               "description": "50%减伤并免疫昏迷，持续12s，CD 180s（不进GCD）",
               "school": "FROST",
               "vfxKind": "ward_shield",
-              "theme": "fire"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_anti_magic_shell",
@@ -89,7 +98,8 @@
               "description": "吸收最多32,500点魔法伤害（约最大生命值50%），持续5s，CD 45s（不进GCD）",
               "school": "SHADOW",
               "vfxKind": "ward_shield",
-              "theme": "fire"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_blood_boil",
@@ -97,7 +107,8 @@
               "description": "使周围所有敌人血液沸腾，造成高仇恨群体暗影伤害",
               "school": "SHADOW",
               "vfxKind": "melee_sword_aoe",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_dark_command",
@@ -105,7 +116,8 @@
               "description": "嘲讽：仇恨成为首位×110%，CD 8s",
               "school": "SHADOW",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_mind_freeze",
@@ -113,23 +125,33 @@
               "description": "打断施法，CD 10s",
               "school": "FROST",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_horn_of_winter",
               "name": "寒冬号角",
               "description": "全团力量+敏捷10% Buff，持续1h（长效Buff）",
               "school": "PHYSICAL",
-              "vfxKind": "none",
-              "theme": "fire"
+              "vfxKind": "heal_single",
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_army_of_the_dead",
               "name": "亡者大军",
               "description": "引导施法4秒，期间受到所有伤害降低30%；召唤大量食尸鬼围攻敌人（总输出约80,000）",
               "school": "SHADOW",
-              "vfxKind": "ranged_aoe",
-              "theme": "fire"
+              "vfxKind": "heal_aoe",
+              "theme": "fire",
+              "manuallyEdited": true,
+              "anchorOverride": {
+                "topology": "single",
+                "end": {
+                  "object": "self",
+                  "placement": "unit_coord"
+                }
+              }
             }
           ]
         },
@@ -144,7 +166,8 @@
               "description": "死亡骑士（冰霜（输出））基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_dnd",
@@ -152,15 +175,17 @@
               "description": "主动点地放置暗红法阵（与治疗之雨相同操作；10s，周期性暗影伤害）",
               "school": "SHADOW",
               "vfxKind": "ranged_aoe",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_outbreak",
               "name": "爆发",
               "description": "血之疫病：暗影DoT，持续21s，每3s跳一次（80级满级标定）；冰霜疫病：冰霜DoT，持续21s，每3s跳一次（80级满级标定）；双疾病附带攻速降低10%，持续30s",
               "school": "SHADOW",
-              "vfxKind": "ranged_single",
-              "theme": "fire"
+              "vfxKind": "none",
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_icebound_fortitude",
@@ -168,7 +193,8 @@
               "description": "50%减伤并免疫昏迷，持续12s，CD 180s（不进GCD）",
               "school": "FROST",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_anti_magic_shell",
@@ -176,7 +202,8 @@
               "description": "吸收最多32,500点魔法伤害（约最大生命值50%），持续5s，CD 45s（不进GCD）",
               "school": "SHADOW",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_mind_freeze",
@@ -184,15 +211,17 @@
               "description": "打断施法，CD 10s",
               "school": "FROST",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_horn_of_winter",
               "name": "寒冬号角",
               "description": "全团力量+敏捷10% Buff，持续1h（长效Buff）",
               "school": "PHYSICAL",
-              "vfxKind": "none",
-              "theme": "fire"
+              "vfxKind": "heal_single",
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_obliterate",
@@ -200,7 +229,8 @@
               "description": "高伤害物理攻击，消耗1冰+1邪符文",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_frost_strike",
@@ -208,31 +238,42 @@
               "description": "消耗符文能量的冰霜物理攻击",
               "school": "FROST",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_howling_blast",
               "name": "凛风冲击",
               "description": "冰霜AOE爆发，消耗1枚冰霜符文对周围所有敌人造成冰霜伤害",
               "school": "FROST",
-              "vfxKind": "ranged_aoe",
-              "theme": "fire"
+              "vfxKind": "melee_sword_aoe",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_pillar_of_frost",
               "name": "冰霜之柱",
               "description": "提升力量20%，持续20s，CD 60s；本身也是高单体爆发窗口；冰霜之柱激活时单体高伤",
               "school": "FROST",
-              "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "vfxKind": "ward_shield",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_army_of_the_dead",
               "name": "亡者大军",
               "description": "引导施法4秒，期间受到所有伤害降低30%；召唤大量食尸鬼围攻敌人（总输出约80,000）",
               "school": "SHADOW",
-              "vfxKind": "ranged_aoe",
-              "theme": "fire"
+              "vfxKind": "heal_aoe",
+              "theme": "fire",
+              "manuallyEdited": true,
+              "anchorOverride": {
+                "topology": "single",
+                "end": {
+                  "object": "self",
+                  "placement": "unit_coord"
+                }
+              }
             }
           ]
         },
@@ -247,7 +288,8 @@
               "description": "死亡骑士（邪恶（输出））基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_dnd",
@@ -255,15 +297,17 @@
               "description": "主动点地放置暗红法阵（与治疗之雨相同操作；10s，周期性暗影伤害）",
               "school": "SHADOW",
               "vfxKind": "ranged_aoe",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_outbreak",
               "name": "爆发",
               "description": "血之疫病：暗影DoT，持续21s，每3s跳一次（80级满级标定）；冰霜疫病：冰霜DoT，持续21s，每3s跳一次（80级满级标定）；双疾病附带攻速降低10%，持续30s",
               "school": "SHADOW",
-              "vfxKind": "ranged_single",
-              "theme": "fire"
+              "vfxKind": "none",
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_icebound_fortitude",
@@ -271,7 +315,8 @@
               "description": "50%减伤并免疫昏迷，持续12s，CD 180s（不进GCD）",
               "school": "FROST",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_anti_magic_shell",
@@ -279,7 +324,8 @@
               "description": "吸收最多32,500点魔法伤害（约最大生命值50%），持续5s，CD 45s（不进GCD）",
               "school": "SHADOW",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_mind_freeze",
@@ -287,15 +333,17 @@
               "description": "打断施法，CD 10s",
               "school": "FROST",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_horn_of_winter",
               "name": "寒冬号角",
               "description": "全团力量+敏捷10% Buff，持续1h（长效Buff）",
               "school": "PHYSICAL",
-              "vfxKind": "none",
-              "theme": "fire"
+              "vfxKind": "heal_single",
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_scourge_strike",
@@ -303,7 +351,8 @@
               "description": "强力的邪恶打击（邪恶灵气1.0s GCD），造成物理与暗影双重伤害；附加暗影天灾打击伤害，受目标身上疾病数量加成",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_festering_strike",
@@ -311,39 +360,51 @@
               "description": "造成高额物理伤害并延长双病持续时间6秒；使目标身上的冰霜疫病与血之疫病持续时间延长6秒",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_death_coil",
               "name": "凋零缠绕",
               "description": "消耗符文能量发射暗影死亡之火，叠加暗影灌注；为食尸鬼注入暗影力量叠加暗影灌注（最高5层）",
               "school": "SHADOW",
-              "vfxKind": "ranged_single",
-              "theme": "fire"
+              "vfxKind": "none",
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_dark_transformation",
               "name": "黑暗突变",
               "description": "消耗5层暗影灌注，强化食尸鬼为狂暴巨怪，造成伤害提升100%，持续30s",
               "school": "SHADOW",
-              "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "vfxKind": "none",
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_summon_gargoyle",
               "name": "召唤石像鬼",
               "description": "召唤一只黑锋石像鬼飞入战场轰炸目标，持续30秒；石像鬼连续俯冲轰炸（总伤害约52,500）",
               "school": "SHADOW",
-              "vfxKind": "ranged_single",
-              "theme": "fire"
+              "vfxKind": "ranged_aoe",
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "dk_army_of_the_dead",
               "name": "亡者大军",
               "description": "引导施法4秒，期间受到所有伤害降低30%；召唤大量食尸鬼围攻敌人（总输出约80,000）",
               "school": "SHADOW",
-              "vfxKind": "ranged_aoe",
-              "theme": "fire"
+              "vfxKind": "heal_aoe",
+              "theme": "fire",
+              "manuallyEdited": true,
+              "anchorOverride": {
+                "topology": "single",
+                "end": {
+                  "object": "self",
+                  "placement": "unit_coord"
+                }
+              }
             }
           ]
         }
@@ -363,8 +424,9 @@
               "name": "普通攻击",
               "description": "德鲁伊（恢复（治疗））基础普通攻击",
               "school": "PHYSICAL",
-              "vfxKind": "ranged_single",
-              "theme": "fire"
+              "vfxKind": "melee_sword_single",
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_lifebloom",
@@ -372,7 +434,8 @@
               "description": "基础持续15秒，每2秒一跳HOT；最多叠3层，多层共用同一个倒计时条，层数只加每跳治疗量；可被治疗之触、愈合、滋养单体刷新",
               "school": "NATURE",
               "vfxKind": "heal_single",
-              "theme": "nature"
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_rejuvenation",
@@ -380,7 +443,8 @@
               "description": "HoT，持续12s，每3s跳一次",
               "school": "NATURE",
               "vfxKind": "heal_single",
-              "theme": "nature"
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_regrowth",
@@ -388,7 +452,8 @@
               "description": "1.5s快速急救治疗（80级满急速1.0s），附加6秒HoT并刷新生命绽放；附加6s持续治疗HoT",
               "school": "NATURE",
               "vfxKind": "heal_single",
-              "theme": "nature"
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_healing_touch",
@@ -396,39 +461,44 @@
               "description": "2.5s重型单抬大治疗（80级满急速1.67s），刷新目标生命绽放",
               "school": "NATURE",
               "vfxKind": "heal_single",
-              "theme": "nature"
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_nourish",
               "name": "滋养",
               "description": "省蓝常规读条治疗（2.5s基础，满急速1.67s），刷新生命绽放",
               "school": "NATURE",
-              "vfxKind": "ranged_single",
-              "theme": "nature"
+              "vfxKind": "heal_single",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_swiftmend",
               "name": "迅捷治愈",
               "description": "必须消耗目标身上的回春术或愈合效果，立即造成巨额瞬发治疗；在目标脚下放置7s百花齐放治疗绿法阵（HEAL_ZONE，每秒治疗范围内友方）",
               "school": "NATURE",
-              "vfxKind": "none",
-              "theme": "nature"
+              "vfxKind": "heal_single",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_wild_growth",
               "name": "野性成长",
               "description": "40码施放；以选中友方为圆心，15码内血量百分比最低的最多5名友方施加7s HoT",
               "school": "NATURE",
-              "vfxKind": "heal_single",
-              "theme": "nature"
+              "vfxKind": "heal_aoe",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_tranquility",
               "name": "宁静",
               "description": "引导8s，每2s对全团治疗（大型团刷），CD 3min",
               "school": "NATURE",
-              "vfxKind": "heal_single",
-              "theme": "nature"
+              "vfxKind": "heal_aoe",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_remove_corruption",
@@ -436,7 +506,8 @@
               "description": "驱散 1 个诅咒与 1 个中毒，CD 8s",
               "school": "NATURE",
               "vfxKind": "heal_single",
-              "theme": "holy"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_natures_cure",
@@ -444,7 +515,8 @@
               "description": "驱散魔法/诅咒/中毒各 1 个，CD 8s（恢复专精）",
               "school": "NATURE",
               "vfxKind": "heal_single",
-              "theme": "nature"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_rebirth",
@@ -452,7 +524,8 @@
               "description": "战斗复活大招：在战斗中复活阵亡盟友，恢复60%生命值与法力值，CD 10min",
               "school": "NATURE",
               "vfxKind": "sm_resurrection_pillar",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_revive",
@@ -460,7 +533,8 @@
               "description": "非战斗复活，脱离战斗后复活已阵亡的盟友（无CD）",
               "school": "NATURE",
               "vfxKind": "sm_resurrection_pillar",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_barkskin",
@@ -468,15 +542,17 @@
               "description": "20%减伤，12s，CD 60s；不打断施法",
               "school": "NATURE",
               "vfxKind": "ward_shield",
-              "theme": "holy"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_natures_swiftness",
               "name": "自然迅捷",
               "description": "激活后，使你的下一个基础施法时间小于10秒的自然法术变为瞬发法术，并且治疗效果提高50%。",
               "school": "NATURE",
-              "vfxKind": "none",
-              "theme": "fire"
+              "vfxKind": "heal_aoe",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_innervate",
@@ -484,7 +560,8 @@
               "description": "回蓝大招：施放后目标下次施法法力消耗-100%（持续10s或耗尽法力），CD 3min",
               "school": "NATURE",
               "vfxKind": "heal_single",
-              "theme": "frost"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_mark_of_the_wild",
@@ -492,7 +569,8 @@
               "description": "30码内对友方施放：若目标在队伍/团队中，全团所有属性+5%（含抗性），持续1h",
               "school": "NATURE",
               "vfxKind": "none",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             }
           ]
         },
@@ -506,8 +584,9 @@
               "name": "普通攻击",
               "description": "德鲁伊（平衡（输出））基础普通攻击",
               "school": "PHYSICAL",
-              "vfxKind": "ranged_single",
-              "theme": "fire"
+              "vfxKind": "melee_sword_single",
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_remove_corruption",
@@ -515,7 +594,8 @@
               "description": "驱散 1 个诅咒与 1 个中毒，CD 8s",
               "school": "NATURE",
               "vfxKind": "heal_single",
-              "theme": "holy"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_rebirth",
@@ -523,7 +603,8 @@
               "description": "战斗复活大招：在战斗中复活阵亡盟友，恢复60%生命值与法力值，CD 10min",
               "school": "NATURE",
               "vfxKind": "sm_resurrection_pillar",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_revive",
@@ -531,7 +612,8 @@
               "description": "非战斗复活，脱离战斗后复活已阵亡的盟友（无CD）",
               "school": "NATURE",
               "vfxKind": "sm_resurrection_pillar",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_barkskin",
@@ -539,7 +621,8 @@
               "description": "20%减伤，12s，CD 60s；不打断施法",
               "school": "NATURE",
               "vfxKind": "ward_shield",
-              "theme": "holy"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_mark_of_the_wild",
@@ -547,7 +630,8 @@
               "description": "30码内对友方施放：若目标在队伍/团队中，全团所有属性+5%（含抗性），持续1h",
               "school": "NATURE",
               "vfxKind": "none",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_wrath",
@@ -555,7 +639,8 @@
               "description": "自然系直伤法术（主力输出技能）",
               "school": "NATURE",
               "vfxKind": "ranged_single",
-              "theme": "fire"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_starfire",
@@ -563,7 +648,8 @@
               "description": "奥术系直伤（大技能，读条长）；附加奥术DoT",
               "school": "ARCANE",
               "vfxKind": "ranged_single",
-              "theme": "fire"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_starsurge",
@@ -571,7 +657,8 @@
               "description": "星界爆发直伤（2.0s读条），CD 15s",
               "school": "ARCANE",
               "vfxKind": "ranged_single",
-              "theme": "fire"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_moonfire",
@@ -579,7 +666,8 @@
               "description": "奥术系直伤部分；月火DoT，持续12s",
               "school": "ARCANE",
               "vfxKind": "ranged_single",
-              "theme": "fire"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_sunfire",
@@ -587,7 +675,8 @@
               "description": "一道烈日灼烧敌人，造成瞬发自然伤害；日火DoT，持续18s，每3秒造成一次自然伤害",
               "school": "NATURE",
               "vfxKind": "ranged_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_hurricane",
@@ -595,7 +684,8 @@
               "description": "召唤风暴席卷目标区域所有敌人（平衡德持续AOE）",
               "school": "NATURE",
               "vfxKind": "ranged_aoe",
-              "theme": "fire"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_starfall",
@@ -603,7 +693,8 @@
               "description": "召唤流星群轰击周围所有敌人（平衡德爆发AOE）",
               "school": "ARCANE",
               "vfxKind": "ranged_aoe",
-              "theme": "fire"
+              "theme": "shadow",
+              "manuallyEdited": true
             }
           ]
         },
@@ -617,8 +708,9 @@
               "name": "普通攻击",
               "description": "德鲁伊（野性（坦克/输出））基础普通攻击",
               "school": "PHYSICAL",
-              "vfxKind": "melee_spear_single",
-              "theme": "fire"
+              "vfxKind": "melee_sword_single",
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_remove_corruption",
@@ -626,7 +718,8 @@
               "description": "驱散 1 个诅咒与 1 个中毒，CD 8s",
               "school": "NATURE",
               "vfxKind": "heal_single",
-              "theme": "holy"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_rebirth",
@@ -634,7 +727,8 @@
               "description": "战斗复活大招：在战斗中复活阵亡盟友，恢复60%生命值与法力值，CD 10min",
               "school": "NATURE",
               "vfxKind": "sm_resurrection_pillar",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_revive",
@@ -642,7 +736,8 @@
               "description": "非战斗复活，脱离战斗后复活已阵亡的盟友（无CD）",
               "school": "NATURE",
               "vfxKind": "sm_resurrection_pillar",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_barkskin",
@@ -650,7 +745,8 @@
               "description": "20%减伤，12s，CD 60s；不打断施法",
               "school": "NATURE",
               "vfxKind": "ward_shield",
-              "theme": "holy"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_mark_of_the_wild",
@@ -658,7 +754,8 @@
               "description": "30码内对友方施放：若目标在队伍/团队中，全团所有属性+5%（含抗性），持续1h",
               "school": "NATURE",
               "vfxKind": "none",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_mangle",
@@ -666,7 +763,8 @@
               "description": "裂伤目标，造成物理伤害并奖励1个连击点数；生成1点连击点数；使目标受到的流血伤害提高30%，持续1分钟",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_lacerate",
@@ -674,7 +772,8 @@
               "description": "熊形态撕扯目标造成物理伤害与大量仇恨；割伤流血效果，最多叠3层（3层每跳5400）",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_shred",
@@ -682,7 +781,8 @@
               "description": "撕碎目标造成高额物理伤害（对流血目标伤害提升），奖励1点连击点数；生成1点连击点数",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_rake",
@@ -690,7 +790,8 @@
               "description": "斜掠目标造成物理伤害并奖励1点连击点数；生成1点连击点数；斜掠流血效果，持续15秒，每3秒造成一次物理流血伤害",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_rip",
@@ -698,7 +799,8 @@
               "description": "5星终结技：在16秒内每2秒造成高额流血伤害（共8跳，总伤害约19,200）",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_ferocious_bite",
@@ -706,15 +808,17 @@
               "description": "终结技：消耗连击点数对目标造成高额物理伤害（80级满级爆发终结技）",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_frenzied_regeneration",
               "name": "狂暴回复",
               "description": "使最大生命值提高30%，并将怒气转化为生命值，持续20秒；每秒恢复3200生命值（总自愈约64,000）",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "vfxKind": "ward_shield",
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_growl",
@@ -722,15 +826,17 @@
               "description": "嘲讽目标强制攻击德鲁伊，仇恨复制为最高仇恨×110%，CD 8s",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_swipe",
               "name": "横扫",
               "description": "横扫面前所有敌人造成群体物理伤害（野性核心AOE）",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_aoe",
-              "theme": "fire"
+              "vfxKind": "melee_spear_aoe",
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_skull_bash",
@@ -738,15 +844,17 @@
               "description": "冲向目标并打断施法，使该系法术封锁4秒，CD 10s（不进GCD）",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "druid_berserk",
               "name": "狂暴",
               "description": "进入狂暴状态，持续15秒：使所有猎豹技能能量消耗降低50%，熊形态可打击最多3个目标（不进GCD）",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "fire"
+              "vfxKind": "ward_shield",
+              "theme": "fire",
+              "manuallyEdited": true
             }
           ]
         }
@@ -766,8 +874,9 @@
               "name": "普通攻击",
               "description": "萨满祭司（恢复（治疗））基础普通攻击",
               "school": "PHYSICAL",
-              "vfxKind": "melee_spear_single",
-              "theme": "frost"
+              "vfxKind": "melee_sword_single",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_riptide",
@@ -775,31 +884,35 @@
               "description": "瞬发治疗；附加15s HoT，每3s跳一次；CD 6s",
               "school": "NATURE",
               "vfxKind": "heal_single",
-              "theme": "nature"
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_healing_wave",
               "name": "治疗波",
               "description": "低耗省蓝常规单体治疗（2.5s基础读条，80级满急速1.67s）",
               "school": "NATURE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "link_tether",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_greater_healing_wave",
               "name": "强效治疗波",
               "description": "重型单抬大治疗（2.5s基础读条，80级满急速1.67s），坦克危急核心技能",
               "school": "NATURE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "link_tether",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_healing_surge",
               "name": "治疗之涌",
               "description": "快速单抬急救治疗（1.5s基础读条，80级满急速1.0s），高HPS无CD",
               "school": "NATURE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "heal_single",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_chain_heal",
@@ -807,7 +920,8 @@
               "description": "2.5s基础读条（满急速1.67s），无CD；主目标治疗后智能弹跳最多4名低血量友方（每跳衰减30%）",
               "school": "NATURE",
               "vfxKind": "chain_bounce",
-              "theme": "frost"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_healing_rain",
@@ -815,79 +929,89 @@
               "description": "40码内点地放置治疗绿光阵（HEAL_ZONE，10s，每2s治疗范围内所有友方）",
               "school": "NATURE",
               "vfxKind": "ranged_aoe",
-              "theme": "frost"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_spirit_link_totem",
               "name": "灵魂链接图腾",
               "description": "40码内点地插下灵魂链接图腾：持续6s，范围内队友血量均摊+10%减伤（图腾半径约10码，增益黄圈）",
               "school": "NATURE",
-              "vfxKind": "link_tether",
-              "theme": "frost"
+              "vfxKind": "heal_aoe",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_mana_tide_totem",
               "name": "法力之潮图腾",
               "description": "法力之潮图腾：持续12s，全团每5s回蓝（总回蓝约为施法者最大法力的25%，增益黄圈）",
               "school": "NATURE",
-              "vfxKind": "ranged_aoe",
-              "theme": "frost"
+              "vfxKind": "heal_aoe",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_healing_tide_totem",
               "name": "治疗之潮图腾",
               "description": "治疗之潮图腾：持续10s，每2s为40码内最多5名伤势最重的友方恢复约5200生命值（80级满级标定，治疗绿圈）",
               "school": "NATURE",
-              "vfxKind": "ranged_aoe",
-              "theme": "frost"
+              "vfxKind": "heal_aoe",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_earth_shield",
               "name": "大地之盾",
               "description": "大地之盾：9层护盾，受击时消耗1层回复约6800生命（3s内置CD）；同时使该目标受到你的治疗效果提高20%",
               "school": "NATURE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "none",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_unleash_life",
               "name": "生命释放",
               "description": "瞬发治疗友方目标约8500点生命值；使你的下一次直接治疗或治疗之雨效果提高30%，持续10秒",
               "school": "NATURE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "heal_single",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_ascendance",
               "name": "升腾",
               "description": "升腾15秒：造成的伤害提高35%；恢复专精额外将你的治疗量100%均摊复制给附近最多5名受伤友方",
               "school": "NATURE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "ward_shield",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_ancestral_guidance",
               "name": "先祖指引",
               "description": "先祖指引10秒：造成直接伤害的40%、直接治疗的60%转化为智能群体治疗（最多3名伤员）",
               "school": "NATURE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "ward_shield",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_windfury_totem",
               "name": "风怒图腾",
               "description": "风怒图腾光环：全团近战攻速提高16%，持续2分钟；风怒图腾：持续2min，范围内近战攻速+16%（近战急速Buff，增益黄圈）",
               "school": "NATURE",
-              "vfxKind": "ranged_aoe",
-              "theme": "frost"
+              "vfxKind": "heal_aoe",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_heroism",
               "name": "嗜血",
               "description": "全团30%急速，持续40s；之后施加\"疲惫\"（Exhaustion，10min内不可再嗜血），CD 5min；占GCD",
               "school": "NATURE",
-              "vfxKind": "melee_spear_single",
-              "theme": "frost"
+              "vfxKind": "none",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_wind_shear",
@@ -895,7 +1019,8 @@
               "description": "远程打断施法，CD 6s",
               "school": "NATURE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_cleanse_spirit",
@@ -903,15 +1028,17 @@
               "description": "驱散友方目标身上的诅咒与魔法效果（恢复天赋强化）",
               "school": "NATURE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_ancestral_spirit",
               "name": "先祖之魂",
               "description": "非战斗复活，读条3s（无CD），只能在脱战阶段使用",
               "school": "NATURE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "sm_resurrection_pillar",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_flame_shock",
@@ -919,7 +1046,8 @@
               "description": "火焰直伤部分；火焰DoT，持续18s，每3s跳一次",
               "school": "FIRE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "fire",
+              "manuallyEdited": true
             }
           ]
         },
@@ -933,40 +1061,45 @@
               "name": "普通攻击",
               "description": "萨满祭司（元素（输出））基础普通攻击",
               "school": "PHYSICAL",
-              "vfxKind": "melee_spear_single",
-              "theme": "frost"
+              "vfxKind": "melee_sword_single",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_ascendance",
               "name": "升腾",
               "description": "升腾15秒：造成的伤害提高35%；恢复专精额外将你的治疗量100%均摊复制给附近最多5名受伤友方",
               "school": "NATURE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "ward_shield",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_ancestral_guidance",
               "name": "先祖指引",
               "description": "先祖指引10秒：造成直接伤害的40%、直接治疗的60%转化为智能群体治疗（最多3名伤员）",
               "school": "NATURE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "ward_shield",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_windfury_totem",
               "name": "风怒图腾",
               "description": "风怒图腾光环：全团近战攻速提高16%，持续2分钟；风怒图腾：持续2min，范围内近战攻速+16%（近战急速Buff，增益黄圈）",
               "school": "NATURE",
-              "vfxKind": "ranged_aoe",
-              "theme": "frost"
+              "vfxKind": "heal_aoe",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_heroism",
               "name": "嗜血",
               "description": "全团30%急速，持续40s；之后施加\"疲惫\"（Exhaustion，10min内不可再嗜血），CD 5min；占GCD",
               "school": "NATURE",
-              "vfxKind": "melee_spear_single",
-              "theme": "frost"
+              "vfxKind": "none",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_wind_shear",
@@ -974,23 +1107,26 @@
               "description": "远程打断施法，CD 6s",
               "school": "NATURE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_ancestral_spirit",
               "name": "先祖之魂",
               "description": "非战斗复活，读条3s（无CD），只能在脱战阶段使用",
               "school": "NATURE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "sm_resurrection_pillar",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_lightning_bolt",
               "name": "闪电箭",
               "description": "自然系直伤法术；命中敌人时通过大地之流为施法者恢复法力值（元素萨主力输出与产能）",
               "school": "NATURE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "link_tether",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_flame_shock",
@@ -998,7 +1134,8 @@
               "description": "火焰直伤部分；火焰DoT，持续18s，每3s跳一次",
               "school": "FIRE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_lava_burst",
@@ -1006,7 +1143,8 @@
               "description": "火焰爆发直伤（有烈焰震击DoT时必然暴击），CD 8s；附加短暂火焰DoT（2次跳字）",
               "school": "FIRE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_chain_lightning",
@@ -1022,7 +1160,8 @@
               "description": "瞬发自然直伤，与烈焰震击共享震荡CD（6s）",
               "school": "NATURE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_thunderstorm",
@@ -1044,40 +1183,45 @@
               "name": "普通攻击",
               "description": "萨满祭司（增强（输出））基础普通攻击",
               "school": "PHYSICAL",
-              "vfxKind": "melee_spear_single",
-              "theme": "frost"
+              "vfxKind": "melee_sword_single",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_ascendance",
               "name": "升腾",
               "description": "升腾15秒：造成的伤害提高35%；恢复专精额外将你的治疗量100%均摊复制给附近最多5名受伤友方",
               "school": "NATURE",
-              "vfxKind": "melee_spear_single",
-              "theme": "frost"
+              "vfxKind": "ward_shield",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_ancestral_guidance",
               "name": "先祖指引",
               "description": "先祖指引10秒：造成直接伤害的40%、直接治疗的60%转化为智能群体治疗（最多3名伤员）",
               "school": "NATURE",
-              "vfxKind": "melee_spear_single",
-              "theme": "frost"
+              "vfxKind": "ward_shield",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_windfury_totem",
               "name": "风怒图腾",
               "description": "风怒图腾光环：全团近战攻速提高16%，持续2分钟；风怒图腾：持续2min，范围内近战攻速+16%（近战急速Buff，增益黄圈）",
               "school": "NATURE",
-              "vfxKind": "ranged_aoe",
-              "theme": "frost"
+              "vfxKind": "heal_aoe",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_heroism",
               "name": "嗜血",
               "description": "全团30%急速，持续40s；之后施加\"疲惫\"（Exhaustion，10min内不可再嗜血），CD 5min；占GCD",
               "school": "NATURE",
-              "vfxKind": "melee_spear_single",
-              "theme": "frost"
+              "vfxKind": "none",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_wind_shear",
@@ -1085,15 +1229,17 @@
               "description": "远程打断施法，CD 6s",
               "school": "NATURE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_ancestral_spirit",
               "name": "先祖之魂",
               "description": "非战斗复活，读条3s（无CD），只能在脱战阶段使用",
               "school": "NATURE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "sm_resurrection_pillar",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_flame_shock",
@@ -1101,39 +1247,44 @@
               "description": "火焰直伤部分；火焰DoT，持续18s，每3s跳一次",
               "school": "FIRE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_stormstrike",
               "name": "风暴打击",
               "description": "双持双手武器强力打击，造成高额物理伤害；使目标受到施法者的自然法术爆击几率提高25%，持续15秒",
               "school": "PHYSICAL",
-              "vfxKind": "melee_spear_single",
-              "theme": "frost"
+              "vfxKind": "melee_sword_single",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_lava_lash",
               "name": "熔岩猛击",
               "description": "副手火舌附魔重击，造成巨额火焰伤害并扩散烈焰震击",
               "school": "FIRE",
-              "vfxKind": "melee_spear_single",
-              "theme": "frost"
+              "vfxKind": "ranged_single",
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_feral_spirit",
               "name": "野性狼魂",
               "description": "召唤两只幽魂之狼协助作战，攻击敌人并为萨满祭司提供治疗，持续30秒；幽魂狼扑咬爆发伤害",
               "school": "PHYSICAL",
-              "vfxKind": "melee_spear_single",
-              "theme": "frost"
+              "vfxKind": "none",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_shamanistic_rage",
               "name": "萨满之怒",
               "description": "受到的所有伤害降低30%，持续15秒，脱离GCD；大幅恢复法力值",
               "school": "PHYSICAL",
-              "vfxKind": "melee_spear_single",
-              "theme": "frost"
+              "vfxKind": "ward_shield",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_unleash_elements",
@@ -1141,7 +1292,8 @@
               "description": "释放风怒与火舌附魔之力，造成火焰伤害；近战攻速提升40%，下一个火焰法术伤害提高30%，持续8秒",
               "school": "FIRE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "shaman_fire_nova",
@@ -1149,7 +1301,8 @@
               "description": "引爆烈焰震击目标周围所有敌人，造成群体火焰AOE伤害",
               "school": "FIRE",
               "vfxKind": "ranged_aoe",
-              "theme": "frost"
+              "theme": "fire",
+              "manuallyEdited": true
             }
           ]
         }
@@ -1170,7 +1323,8 @@
               "description": "法师（火焰（输出））基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_fireball",
@@ -1178,7 +1332,8 @@
               "description": "读条直伤（主力输出技能）；有几率触发热streak效果",
               "school": "FIRE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_living_bomb",
@@ -1186,7 +1341,8 @@
               "description": "DoT，持续12s，每3s跳一次；DoT到期爆炸产生额外火焰AOE伤害",
               "school": "FIRE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_pyroblast",
@@ -1194,7 +1350,8 @@
               "description": "长读条大伤技能（3.5s）；法术连击触发时瞬发；附加火焰DoT",
               "school": "FIRE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_combustion",
@@ -1202,7 +1359,8 @@
               "description": "点燃DoT，2s爆发窗口：合并当前目标身上所有火焰DoT tick一次；重置热streak；点燃DoT，每秒跳字",
               "school": "FIRE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_counterspell",
@@ -1210,7 +1368,8 @@
               "description": "打断施法，并锁定该系法术6s，CD 24s",
               "school": "ARCANE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_time_warp",
@@ -1218,7 +1377,8 @@
               "description": "全团30%急速，持续40s；之后施加\"疲惫\"（与嗜血共享，10min内不可再触发），CD 5min",
               "school": "ARCANE",
               "vfxKind": "none",
-              "theme": "frost"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_arcane_brilliance",
@@ -1226,23 +1386,26 @@
               "description": "全团暴击/攻击强度+5% Buff，持续1h（长效Buff，赶路阶段AI自动补充）",
               "school": "ARCANE",
               "vfxKind": "none",
-              "theme": "frost"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_ice_block",
               "name": "寒冰屏障",
               "description": "10s完全免疫所有伤害与有害效果并清除减益，CD 5min（不进GCD）",
               "school": "FROST",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "ward_shield",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_ice_barrier",
               "name": "寒冰护体",
               "description": "吸收大量伤害的寒冰护盾，持续60s，CD 30s",
               "school": "FROST",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "ward_shield",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_flamestorm",
@@ -1250,23 +1413,33 @@
               "description": "召唤烈焰柱轰击目标区域所有敌人并留存灼烧地面（火法核心AOE）",
               "school": "FIRE",
               "vfxKind": "ranged_aoe",
-              "theme": "frost"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_evocation",
               "name": "唤醒",
               "description": "引导6s，每秒回复最大法力10%，共恢复60%法力，CD 4min",
               "school": "ARCANE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "heal_single",
+              "theme": "frost",
+              "manuallyEdited": true,
+              "anchorOverride": {
+                "topology": "single",
+                "end": {
+                  "object": "self",
+                  "placement": "unit_coord"
+                }
+              }
             },
             {
               "spellId": "mage_remove_curse",
               "name": "解除诅咒",
               "description": "解除一名友方目标身上的 1 个诅咒效果，CD 8s",
               "school": "ARCANE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "heal_single",
+              "theme": "defense",
+              "manuallyEdited": true
             }
           ]
         },
@@ -1281,7 +1454,8 @@
               "description": "法师（冰霜（输出））基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_frostbolt",
@@ -1289,7 +1463,8 @@
               "description": "冰霜直伤；使目标减速40%，持续9s",
               "school": "FROST",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_counterspell",
@@ -1297,7 +1472,8 @@
               "description": "打断施法，并锁定该系法术6s，CD 24s",
               "school": "ARCANE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_time_warp",
@@ -1305,7 +1481,8 @@
               "description": "全团30%急速，持续40s；之后施加\"疲惫\"（与嗜血共享，10min内不可再触发），CD 5min",
               "school": "ARCANE",
               "vfxKind": "none",
-              "theme": "frost"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_arcane_brilliance",
@@ -1313,23 +1490,26 @@
               "description": "全团暴击/攻击强度+5% Buff，持续1h（长效Buff，赶路阶段AI自动补充）",
               "school": "ARCANE",
               "vfxKind": "none",
-              "theme": "frost"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_ice_block",
               "name": "寒冰屏障",
               "description": "10s完全免疫所有伤害与有害效果并清除减益，CD 5min（不进GCD）",
               "school": "FROST",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "ward_shield",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_ice_barrier",
               "name": "寒冰护体",
               "description": "吸收大量伤害的寒冰护盾，持续60s，CD 30s",
               "school": "FROST",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "ward_shield",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_blizzard",
@@ -1337,15 +1517,24 @@
               "description": "点地降下暴风雪（伤害地形，红圈）：持续8s引导，每秒打击圈内敌人并附带减速效果",
               "school": "FROST",
               "vfxKind": "ranged_aoe",
-              "theme": "frost"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_evocation",
               "name": "唤醒",
               "description": "引导6s，每秒回复最大法力10%，共恢复60%法力，CD 4min",
               "school": "ARCANE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "heal_single",
+              "theme": "frost",
+              "manuallyEdited": true,
+              "anchorOverride": {
+                "topology": "single",
+                "end": {
+                  "object": "self",
+                  "placement": "unit_coord"
+                }
+              }
             },
             {
               "spellId": "mage_ice_lance",
@@ -1353,7 +1542,8 @@
               "description": "瞬发冰霜法术，对被冻结或寒冰指目标造成双倍至三倍伤害（基准4500）",
               "school": "FROST",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_deep_freeze",
@@ -1361,7 +1551,8 @@
               "description": "使目标昏迷5秒；若目标免疫昏迷（如首领），则造成16000点巨额碎冰伤害，CD 30s；对免疫昏迷的首领直接造成16000点冰霜直伤",
               "school": "FROST",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_frozen_orb",
@@ -1369,15 +1560,17 @@
               "description": "发射旋转的冰霜宝珠，减缓敌人速度并在经过路径上持续造成范围冰霜伤害，CD 60s",
               "school": "FROST",
               "vfxKind": "ranged_aoe",
-              "theme": "frost"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_remove_curse",
               "name": "解除诅咒",
               "description": "解除一名友方目标身上的 1 个诅咒效果，CD 8s",
               "school": "ARCANE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "heal_single",
+              "theme": "defense",
+              "manuallyEdited": true
             }
           ]
         },
@@ -1392,7 +1585,8 @@
               "description": "法师（奥术（输出））基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_counterspell",
@@ -1400,7 +1594,8 @@
               "description": "打断施法，并锁定该系法术6s，CD 24s",
               "school": "ARCANE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_time_warp",
@@ -1408,7 +1603,8 @@
               "description": "全团30%急速，持续40s；之后施加\"疲惫\"（与嗜血共享，10min内不可再触发），CD 5min",
               "school": "ARCANE",
               "vfxKind": "none",
-              "theme": "frost"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_arcane_brilliance",
@@ -1416,23 +1612,26 @@
               "description": "全团暴击/攻击强度+5% Buff，持续1h（长效Buff，赶路阶段AI自动补充）",
               "school": "ARCANE",
               "vfxKind": "none",
-              "theme": "frost"
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_ice_block",
               "name": "寒冰屏障",
               "description": "10s完全免疫所有伤害与有害效果并清除减益，CD 5min（不进GCD）",
               "school": "FROST",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "ward_shield",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_ice_barrier",
               "name": "寒冰护体",
               "description": "吸收大量伤害的寒冰护盾，持续60s，CD 30s",
               "school": "FROST",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "ward_shield",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_arcane_explosion",
@@ -1440,15 +1639,24 @@
               "description": "瞬发奥术冲击波打击周围所有敌人（奥法核心AOE）",
               "school": "ARCANE",
               "vfxKind": "ranged_aoe",
-              "theme": "frost"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_evocation",
               "name": "唤醒",
               "description": "引导6s，每秒回复最大法力10%，共恢复60%法力，CD 4min",
               "school": "ARCANE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "heal_single",
+              "theme": "frost",
+              "manuallyEdited": true,
+              "anchorOverride": {
+                "topology": "single",
+                "end": {
+                  "object": "self",
+                  "placement": "unit_coord"
+                }
+              }
             },
             {
               "spellId": "mage_arcane_blast",
@@ -1456,7 +1664,8 @@
               "description": "奥术直伤主力；叠加奥术冲击效果提高伤害与法力消耗；奥术冲击Buff：每层提升奥术伤害与法力消耗",
               "school": "ARCANE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_arcane_missiles",
@@ -1464,7 +1673,8 @@
               "description": "引导2.5秒向目标发射5波奥术飞弹，每波造成3000点伤害，共计15000点",
               "school": "ARCANE",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_arcane_barrage",
@@ -1472,23 +1682,26 @@
               "description": "瞬发奥术弹幕，消耗并清空奥术冲击层数，CD 3s",
               "school": "ARCANE",
               "vfxKind": "ranged_aoe",
-              "theme": "frost"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_arcane_power",
               "name": "奥术强化",
               "description": "使你造成的法术伤害提高20%，法力消耗提高10%，持续15s，脱离GCD，CD 2min",
               "school": "ARCANE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "ward_shield",
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "mage_remove_curse",
               "name": "解除诅咒",
               "description": "解除一名友方目标身上的 1 个诅咒效果，CD 8s",
               "school": "ARCANE",
-              "vfxKind": "ranged_single",
-              "theme": "frost"
+              "vfxKind": "heal_single",
+              "theme": "defense",
+              "manuallyEdited": true
             }
           ]
         }
@@ -1509,7 +1722,8 @@
               "description": "潜行者（战斗（输出））基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_sinister_strike",
@@ -1517,7 +1731,8 @@
               "description": "消耗40能量，直伤+生成1连击点；生成1连击点（由ResourceManager处理）",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_slice_and_dice",
@@ -1525,7 +1740,8 @@
               "description": "终结技：消耗3+连击点，附加40%攻速buff持续20s（连击点越多持续越久）",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_eviscerate",
@@ -1533,7 +1749,8 @@
               "description": "终结技：消耗3+连击点，高爆发直伤（连击点越多伤害越高）",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_kick",
@@ -1541,55 +1758,62 @@
               "description": "打断目标施法并封锁法术系5s，消耗15能量，CD 10s（不进GCD）",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_adrenaline_rush",
               "name": "冲动",
               "description": "能量回复速率翻倍（+10/s变为+20/s），持续15s，CD 2min",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "ward_shield",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_blade_flurry",
               "name": "剑刃乱舞",
               "description": "AOE顺劈：消耗25能量，对周围所有敌人造成物理伤害，CD 10s",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_aoe",
-              "theme": "holy"
+              "vfxKind": "melee_spear_aoe",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_fan_of_knives",
               "name": "刀扇",
               "description": "向四周投掷飞刀并附带毒药伤害，盗贼三系通用核心AOE（固定1.0s GCD）",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_aoe",
-              "theme": "holy"
+              "vfxKind": "melee_spear_aoe",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_feint",
               "name": "佯攻",
               "description": "自身受到AOE伤害降低50%，持续5s，消耗20能量，CD 10s",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "ward_shield",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_evasion",
               "name": "闪避",
               "description": "闪避几率提高50%，持续15s，CD 3min（不进GCD）",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "ward_shield",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_cloak_of_shadows",
               "name": "暗影斗篷",
               "description": "5s魔法免疫（清除所有有害魔法效果），CD 2min",
               "school": "SHADOW",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "ward_shield",
+              "theme": "shadow",
+              "manuallyEdited": true
             }
           ]
         },
@@ -1604,7 +1828,8 @@
               "description": "潜行者（刺杀（输出））基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_slice_and_dice",
@@ -1612,7 +1837,8 @@
               "description": "终结技：消耗3+连击点，附加40%攻速buff持续20s（连击点越多持续越久）",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_eviscerate",
@@ -1620,7 +1846,8 @@
               "description": "终结技：消耗3+连击点，高爆发直伤（连击点越多伤害越高）",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_kick",
@@ -1628,39 +1855,44 @@
               "description": "打断目标施法并封锁法术系5s，消耗15能量，CD 10s（不进GCD）",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_fan_of_knives",
               "name": "刀扇",
               "description": "向四周投掷飞刀并附带毒药伤害，盗贼三系通用核心AOE（固定1.0s GCD）",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_aoe",
-              "theme": "holy"
+              "vfxKind": "melee_spear_aoe",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_feint",
               "name": "佯攻",
               "description": "自身受到AOE伤害降低50%，持续5s，消耗20能量，CD 10s",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "ward_shield",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_evasion",
               "name": "闪避",
               "description": "闪避几率提高50%，持续15s，CD 3min（不进GCD）",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "ward_shield",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_cloak_of_shadows",
               "name": "暗影斗篷",
               "description": "5s魔法免疫（清除所有有害魔法效果），CD 2min",
               "school": "SHADOW",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "ward_shield",
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_mutilate",
@@ -1668,7 +1900,8 @@
               "description": "同时用双持武器攻击目标，造成物理伤害并奖励2个连击点数，消耗60点能量；生成2连击点（由ResourceManager处理）",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_envenom",
@@ -1676,7 +1909,8 @@
               "description": "终结技：消耗连击点数对目标造成直接自然伤害，并使毒药生效几率提高15%，重置切割持续时间；提升毒药施加几率15%，持续6s",
               "school": "NATURE",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_rupture",
@@ -1684,15 +1918,17 @@
               "description": "终结技：给目标施加流血伤害，持续16秒，每2秒造成一次物理流血伤害",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_vendetta",
               "name": "宿敌",
               "description": "将目标标记为仇敌，使你对其造成的伤害提高20%，持续30秒，脱离GCD，CD 2min",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "none",
+              "theme": "holy",
+              "manuallyEdited": true
             }
           ]
         },
@@ -1707,7 +1943,8 @@
               "description": "潜行者（敏锐（输出））基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_slice_and_dice",
@@ -1715,7 +1952,8 @@
               "description": "终结技：消耗3+连击点，附加40%攻速buff持续20s（连击点越多持续越久）",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_eviscerate",
@@ -1723,7 +1961,8 @@
               "description": "终结技：消耗3+连击点，高爆发直伤（连击点越多伤害越高）",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_kick",
@@ -1731,47 +1970,53 @@
               "description": "打断目标施法并封锁法术系5s，消耗15能量，CD 10s（不进GCD）",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_fan_of_knives",
               "name": "刀扇",
               "description": "向四周投掷飞刀并附带毒药伤害，盗贼三系通用核心AOE（固定1.0s GCD）",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_aoe",
-              "theme": "holy"
+              "vfxKind": "melee_spear_aoe",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_feint",
               "name": "佯攻",
               "description": "自身受到AOE伤害降低50%，持续5s，消耗20能量，CD 10s",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "ward_shield",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_evasion",
               "name": "闪避",
               "description": "闪避几率提高50%，持续15s，CD 3min（不进GCD）",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "ward_shield",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_cloak_of_shadows",
               "name": "暗影斗篷",
               "description": "5s魔法免疫（清除所有有害魔法效果），CD 2min",
               "school": "SHADOW",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "ward_shield",
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_shadow_dance",
               "name": "暗影之舞",
               "description": "激活暗影之舞，持续8秒，期间可直接施放伏击等潜行限定技能，脱离GCD，CD 60s",
               "school": "SHADOW",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "ward_shield",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_hemorrhage",
@@ -1779,7 +2024,8 @@
               "description": "出血打击造成物理伤害并奖励1个连击点数，消耗35点能量；生成1连击点；使目标受到的物理与流血伤害提高，持续1分钟",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_backstab",
@@ -1787,7 +2033,8 @@
               "description": "背刺目标，造成高额物理伤害并奖励1个连击点数，消耗40点能量；生成1连击点",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_ambush",
@@ -1795,31 +2042,42 @@
               "description": "伏击目标，造成巨额物理伤害并奖励2个连击点数，潜行或暗影之舞期间可用，消耗60点能量；生成2连击点",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_premeditation",
               "name": "预谋",
               "description": "立即为目标增加2个连击点数，潜行或暗影之舞时可用，脱离GCD，CD 20s",
               "school": "SHADOW",
-              "vfxKind": "ranged_single",
-              "theme": "holy"
+              "vfxKind": "none",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_shadowstep",
               "name": "暗影步",
               "description": "踏入暗影瞬移至目标背后，使你下一次技能伤害提高25%，脱离GCD，CD 24s",
               "school": "SHADOW",
-              "vfxKind": "ranged_single",
-              "theme": "holy"
+              "vfxKind": "charge_afterimage",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "rogue_preparation",
               "name": "伺机待发",
               "description": "立即重置疾跑、消失、暗影步等技能的冷却时间，脱离GCD，CD 5min",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "heal_single",
+              "theme": "holy",
+              "manuallyEdited": true,
+              "anchorOverride": {
+                "topology": "single",
+                "end": {
+                  "object": "self",
+                  "placement": "unit_coord"
+                }
+              }
             }
           ]
         }
@@ -1840,31 +2098,35 @@
               "description": "战士（防护）基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_shield_slam",
               "name": "盾牌猛击",
               "description": "用盾牌猛击目标，造成高额物理伤害与超高仇恨。",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "vfxKind": "melee_spear_single",
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_revenge",
               "name": "复仇",
               "description": "躲闪、招架或格挡后顺劈反击，低怒耗高仇恨。",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "vfxKind": "ward_shield",
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_devastate",
               "name": "毁灭打击",
               "description": "打破目标护甲并造成物理伤害，附加破甲易伤。",
               "school": "PHYSICAL",
-              "vfxKind": "ranged_single",
-              "theme": "physical"
+              "vfxKind": "melee_sword_single",
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_thunder_clap",
@@ -1872,15 +2134,17 @@
               "description": "震击周围所有敌人造成群体伤害与高仇恨，降低敌人攻速20%。",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_aoe",
-              "theme": "physical"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_shockwave",
               "name": "震荡波",
               "description": "向前方锥形区域发出震荡波，造成群体伤害并昏迷4秒。",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_aoe",
-              "theme": "physical"
+              "vfxKind": "melee_spear_aoe",
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_taunt",
@@ -1888,23 +2152,26 @@
               "description": "强制目标攻击你，复制当前最高仇恨（不进GCD）。",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_shield_wall",
               "name": "盾墙",
               "description": "12秒内受到的所有伤害降低40%（不进GCD）。",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "vfxKind": "ward_shield",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_last_stand",
               "name": "破釜沉舟",
               "description": "临时提升30%最大生命值并立即恢复等量血量，持续20秒（不进GCD）。",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "vfxKind": "ward_shield",
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_pummel",
@@ -1912,7 +2179,8 @@
               "description": "打断目标施法并封锁该系法术4秒（不进GCD）。",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_battle_shout",
@@ -1920,7 +2188,8 @@
               "description": "恢复20点怒气，并使全团力量与敏捷提升，持续2分钟。",
               "school": "PHYSICAL",
               "vfxKind": "none",
-              "theme": "physical"
+              "theme": "physical",
+              "manuallyEdited": true
             }
           ]
         },
@@ -1935,7 +2204,8 @@
               "description": "战士（武器）基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_mortal_strike",
@@ -1943,15 +2213,17 @@
               "description": "猛烈一击造成高额武器伤害并附加致死创伤。",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_colossus_smash",
               "name": "巨人打击",
               "description": "击碎目标防御，6秒内攻击无视100%护甲。",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "vfxKind": "melee_spear_single",
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_overpower",
@@ -1959,15 +2231,17 @@
               "description": "高暴击率低怒耗的顺手压制打击。",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_slam",
               "name": "猛击",
               "description": "蓄力重击目标（1.5s基础读条，80级满急速1.0s）。",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "vfxKind": "melee_spear_single",
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_execute",
@@ -1975,7 +2249,8 @@
               "description": "对低血量目标发动终结斩击，造成极高伤害。",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_bladestorm",
@@ -1983,7 +2258,8 @@
               "description": "化作旋风利刃，对周围所有敌人造成毁灭性群体伤害。",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_aoe",
-              "theme": "physical"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_whirlwind",
@@ -1991,7 +2267,8 @@
               "description": "旋转武器打击周围所有敌人（多目标核心AOE）。",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_aoe",
-              "theme": "physical"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_pummel",
@@ -1999,7 +2276,8 @@
               "description": "打断目标施法并封锁该系法术4秒（不进GCD）。",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_battle_shout",
@@ -2007,7 +2285,8 @@
               "description": "恢复20点怒气，并使全团力量与敏捷提升，持续2分钟。",
               "school": "PHYSICAL",
               "vfxKind": "none",
-              "theme": "physical"
+              "theme": "physical",
+              "manuallyEdited": true
             }
           ]
         },
@@ -2022,31 +2301,35 @@
               "description": "战士（狂怒）基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_bloodthirst",
               "name": "嗜血",
               "description": "狂暴斩击目标并回复少量生命，触发激怒。",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "vfxKind": "ward_shield",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_raging_blow",
               "name": "怒击",
               "description": "激怒状态下双持重击目标，造成爆发物理伤害。",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "vfxKind": "melee_spear_single",
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_colossus_smash",
               "name": "巨人打击",
               "description": "击碎目标防御，6秒内攻击无视100%护甲。",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "vfxKind": "melee_spear_single",
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_whirlwind",
@@ -2054,7 +2337,8 @@
               "description": "旋转武器打击周围所有敌人（多目标核心AOE）。",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_aoe",
-              "theme": "physical"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_execute",
@@ -2062,15 +2346,17 @@
               "description": "对低血量目标发动终结斩击，造成极高伤害。",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_berserker_rage",
               "name": "狂暴之怒",
               "description": "进入激怒状态并回复25怒气（不进GCD）。",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "vfxKind": "ward_shield",
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_pummel",
@@ -2078,7 +2364,8 @@
               "description": "打断目标施法并封锁该系法术4秒（不进GCD）。",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "warrior_battle_shout",
@@ -2086,7 +2373,8 @@
               "description": "恢复20点怒气，并使全团力量与敏捷提升，持续2分钟。",
               "school": "PHYSICAL",
               "vfxKind": "none",
-              "theme": "physical"
+              "theme": "physical",
+              "manuallyEdited": true
             }
           ]
         }
@@ -2107,103 +2395,116 @@
               "description": "圣骑士（神圣）基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_holy_shock",
               "name": "神圣震击",
               "description": "瞬发治疗友方目标，高暴击率并产生1层神圣能量。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "holy"
+              "vfxKind": "heal_single",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_flash_of_light",
               "name": "圣光闪现",
               "description": "快速急救治疗（1.5s基础读条，80级满急速1.0s），高耗蓝高爆发。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "holy"
+              "vfxKind": "heal_single",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_holy_light",
               "name": "圣光术",
               "description": "极高法力性价比的常规单抬法术（2.5s基础，满急速1.67s）。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "holy"
+              "vfxKind": "heal_single",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_divine_light",
               "name": "神圣之光",
               "description": "重型大治疗法术，迅速抬满危急坦克血线（2.5s基础，满急速1.67s）。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "holy"
+              "vfxKind": "heal_single",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_word_of_glory",
               "name": "荣耀圣令",
               "description": "消耗神圣能量瞬发恢复目标大量生命值（不消耗法力）。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "holy"
+              "vfxKind": "heal_single",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_light_of_dawn",
               "name": "黎明圣光",
               "description": "圣光扇形治疗最多5名受伤盟友（核心群体瞬发AOE）。",
               "school": "HOLY",
-              "vfxKind": "none",
-              "theme": "holy"
+              "vfxKind": "link_tether",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_holy_radiance",
               "name": "圣光普照",
               "description": "治疗目标及周围所有受伤盟友并附加持续圣光治疗（无CD团刷技能）。",
               "school": "HOLY",
-              "vfxKind": "none",
-              "theme": "holy"
+              "vfxKind": "heal_single",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_beacon_of_light",
               "name": "圣光道标",
               "description": "使坦克成为圣光道标，持续复制你50%的直接治疗。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "holy"
+              "vfxKind": "heal_single",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_divine_plea",
               "name": "神圣恳求",
               "description": "9秒内恢复18%最大法力值。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "holy"
+              "vfxKind": "ward_shield",
+              "theme": "frost",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_cleanse",
               "name": "清洁术",
               "description": "驱散友方目标身上的魔法、中毒与疾病效果。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "holy"
+              "vfxKind": "heal_single",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_avenging_wrath",
               "name": "复仇之怒",
               "description": "20秒内所有治疗与伤害提高20%（不进GCD）。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "holy"
+              "vfxKind": "ward_shield",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_redemption",
               "name": "救赎",
               "description": "脱战复活阵亡队友（仅非战斗状态可用，无CD）。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "holy"
+              "vfxKind": "sm_resurrection_pillar",
+              "theme": "holy",
+              "manuallyEdited": true
             }
           ]
         },
@@ -2218,31 +2519,35 @@
               "description": "圣骑士（防护）基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_shield_of_the_righteous",
               "name": "正义盾击",
               "description": "消耗神圣能量用圣盾重击目标，造成爆发神圣伤害与高仇恨。",
               "school": "HOLY",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "melee_spear_aoe",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_avengers_shield",
               "name": "复仇者之盾",
               "description": "投掷圣盾弹射3名敌人，造成高额神圣伤害、仇恨并沉默主目标。",
               "school": "HOLY",
-              "vfxKind": "ranged_aoe",
-              "theme": "holy"
+              "vfxKind": "link_tether",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_hammer_of_the_righteous",
               "name": "正义之锤",
               "description": "神圣战锤横扫周围所有敌人并产生1层神圣能量（群体拉怪核心）。",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_aoe",
-              "theme": "holy"
+              "vfxKind": "melee_spear_aoe",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_consecration",
@@ -2250,7 +2555,8 @@
               "description": "祝圣脚下大地，10秒内持续灼烧区域内所有敌人并建立稳定群拉仇恨。",
               "school": "HOLY",
               "vfxKind": "ranged_aoe",
-              "theme": "holy"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_judgement",
@@ -2258,15 +2564,17 @@
               "description": "远程神圣审判，造成伤害并恢复法力值。",
               "school": "HOLY",
               "vfxKind": "ranged_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_hand_of_reckoning",
               "name": "清算之手",
               "description": "强迫敌人攻击你，复制最高仇恨（不进GCD）。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "holy"
+              "vfxKind": "melee_spear_single",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_rebuke",
@@ -2274,31 +2582,35 @@
               "description": "打断敌人施法并封锁该系法术4秒（不进GCD）。",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_divine_protection",
               "name": "圣佑术",
               "description": "10秒内受到的魔法/全部伤害降低20%（不进GCD）。",
               "school": "HOLY",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "ward_shield",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_ardent_defender",
               "name": "炽热防御者",
               "description": "10秒内减伤20%，且致命一击不会致死反而回复15%生命（不进GCD）。",
               "school": "HOLY",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "ward_shield",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_divine_shield",
               "name": "圣盾术",
               "description": "8秒内免疫所有伤害与有害效果。",
               "school": "HOLY",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "ward_shield",
+              "theme": "defense",
+              "manuallyEdited": true
             }
           ]
         },
@@ -2313,7 +2625,8 @@
               "description": "圣骑士（惩戒）基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_crusader_strike",
@@ -2321,15 +2634,17 @@
               "description": "近战神圣打击，造成高额武器伤害并获得1层神圣能量。",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_templars_verdict",
               "name": "圣殿骑士的裁决",
               "description": "消耗3层神圣能量发动强力终结裁决。",
               "school": "HOLY",
-              "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "vfxKind": "melee_spear_single",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_judgement",
@@ -2337,7 +2652,8 @@
               "description": "远程神圣审判，造成伤害并恢复法力值。",
               "school": "HOLY",
               "vfxKind": "ranged_single",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_divine_storm",
@@ -2345,7 +2661,8 @@
               "description": "圣光风暴打击周围所有敌人并治疗附近3名盟友（多目标核心AOE）。",
               "school": "HOLY",
               "vfxKind": "melee_sword_aoe",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_consecration",
@@ -2353,7 +2670,8 @@
               "description": "祝圣脚下大地，10秒内持续灼烧区域内所有敌人并建立稳定群拉仇恨。",
               "school": "HOLY",
               "vfxKind": "ranged_aoe",
-              "theme": "holy"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_rebuke",
@@ -2361,15 +2679,17 @@
               "description": "打断敌人施法并封锁该系法术4秒（不进GCD）。",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "holy"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_avenging_wrath",
               "name": "复仇之怒",
               "description": "20秒内所有治疗与伤害提高20%（不进GCD）。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "holy"
+              "vfxKind": "ward_shield",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "paladin_blessing_of_kings",
@@ -2377,7 +2697,8 @@
               "description": "使全团所有基础属性提升5%，持续1小时。",
               "school": "HOLY",
               "vfxKind": "none",
-              "theme": "holy"
+              "theme": "holy",
+              "manuallyEdited": true
             }
           ]
         }
@@ -2398,15 +2719,17 @@
               "description": "猎人（野兽控制）基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "nature"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_kill_command",
               "name": "杀戮命令",
               "description": "命令野兽宠物发动致命撕咬，造成极高单体伤害。",
               "school": "PHYSICAL",
-              "vfxKind": "ranged_single",
-              "theme": "nature"
+              "vfxKind": "none",
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_cobra_shot",
@@ -2414,7 +2737,8 @@
               "description": "2.0s基础读条（80级满急速1.33s），造成自然伤害并回复14点集中值。",
               "school": "NATURE",
               "vfxKind": "ranged_single",
-              "theme": "nature"
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_arcane_shot",
@@ -2422,7 +2746,8 @@
               "description": "瞬发消耗集中值造成奥术伤害。",
               "school": "ARCANE",
               "vfxKind": "ranged_single",
-              "theme": "nature"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_serpent_sting",
@@ -2430,7 +2755,8 @@
               "description": "15秒自然剧毒DoT，每3秒造成持续伤害。",
               "school": "NATURE",
               "vfxKind": "ranged_single",
-              "theme": "nature"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_multi_shot",
@@ -2438,7 +2764,8 @@
               "description": "齐射箭雨攻击目标周围所有敌人（多目标核心AOE）。",
               "school": "PHYSICAL",
               "vfxKind": "ranged_aoe",
-              "theme": "nature"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_explosive_trap",
@@ -2446,15 +2773,17 @@
               "description": "投掷火焰陷阱，点燃周围所有敌人持续灼烧。",
               "school": "FIRE",
               "vfxKind": "ranged_aoe",
-              "theme": "nature"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_bestial_wrath",
               "name": "狂野怒火",
               "description": "10秒内伤害提升20%且集中值消耗减半（不进GCD）。",
               "school": "PHYSICAL",
-              "vfxKind": "ranged_single",
-              "theme": "nature"
+              "vfxKind": "ward_shield",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_silencing_shot",
@@ -2462,7 +2791,8 @@
               "description": "远程打断敌方施法并沉默3秒（不进GCD）。",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "nature"
+              "theme": "physical",
+              "manuallyEdited": true
             }
           ]
         },
@@ -2477,7 +2807,8 @@
               "description": "猎人（射击）基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "nature"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_chimera_shot",
@@ -2485,7 +2816,8 @@
               "description": "瞬发爆发射击并刷新毒蛇钉刺，回复少量生命。",
               "school": "NATURE",
               "vfxKind": "ranged_single",
-              "theme": "nature"
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_aimed_shot",
@@ -2493,7 +2825,8 @@
               "description": "高伤精确狙击（2.5s基础读条，80级满急速1.67s）。",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "nature"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_steady_shot",
@@ -2501,7 +2834,8 @@
               "description": "稳定射击并回复14点集中值（2.0s基础，满急速1.33s）。",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "nature"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_arcane_shot",
@@ -2509,7 +2843,8 @@
               "description": "瞬发消耗集中值造成奥术伤害。",
               "school": "ARCANE",
               "vfxKind": "ranged_single",
-              "theme": "nature"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_kill_shot",
@@ -2517,7 +2852,8 @@
               "description": "零消耗远程斩杀射击。",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "nature"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_multi_shot",
@@ -2525,15 +2861,17 @@
               "description": "齐射箭雨攻击目标周围所有敌人（多目标核心AOE）。",
               "school": "PHYSICAL",
               "vfxKind": "ranged_aoe",
-              "theme": "nature"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_rapid_fire",
               "name": "急速射击",
               "description": "15秒内远程攻速提升40%（不进GCD）。",
               "school": "PHYSICAL",
-              "vfxKind": "ranged_single",
-              "theme": "nature"
+              "vfxKind": "ward_shield",
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_silencing_shot",
@@ -2541,7 +2879,8 @@
               "description": "远程打断敌方施法并沉默3秒（不进GCD）。",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "nature"
+              "theme": "physical",
+              "manuallyEdited": true
             }
           ]
         },
@@ -2556,15 +2895,17 @@
               "description": "猎人（生存）基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "nature"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_explosive_shot",
               "name": "爆炸射击",
               "description": "发射高爆火焰弹，瞬间与2秒内连续引爆三次高额火焰伤害。",
               "school": "FIRE",
-              "vfxKind": "ranged_single",
-              "theme": "nature"
+              "vfxKind": "ranged_aoe",
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_black_arrow",
@@ -2572,7 +2913,8 @@
               "description": "20秒暗影持续伤害，触发荷枪实弹免费爆炸射击。",
               "school": "SHADOW",
               "vfxKind": "ranged_single",
-              "theme": "nature"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_cobra_shot",
@@ -2580,7 +2922,8 @@
               "description": "2.0s基础读条（80级满急速1.33s），造成自然伤害并回复14点集中值。",
               "school": "NATURE",
               "vfxKind": "ranged_single",
-              "theme": "nature"
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_arcane_shot",
@@ -2588,7 +2931,8 @@
               "description": "瞬发消耗集中值造成奥术伤害。",
               "school": "ARCANE",
               "vfxKind": "ranged_single",
-              "theme": "nature"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_multi_shot",
@@ -2596,7 +2940,8 @@
               "description": "齐射箭雨攻击目标周围所有敌人（多目标核心AOE）。",
               "school": "PHYSICAL",
               "vfxKind": "ranged_aoe",
-              "theme": "nature"
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_explosive_trap",
@@ -2604,15 +2949,17 @@
               "description": "投掷火焰陷阱，点燃周围所有敌人持续灼烧。",
               "school": "FIRE",
               "vfxKind": "ranged_aoe",
-              "theme": "nature"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_deterrence",
               "name": "威慑",
               "description": "5秒内偏转所有攻击与法术（不进GCD）。",
               "school": "PHYSICAL",
-              "vfxKind": "ranged_single",
-              "theme": "nature"
+              "vfxKind": "ward_shield",
+              "theme": "physical",
+              "manuallyEdited": true
             },
             {
               "spellId": "hunter_silencing_shot",
@@ -2620,7 +2967,8 @@
               "description": "远程打断敌方施法并沉默3秒（不进GCD）。",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "nature"
+              "theme": "physical",
+              "manuallyEdited": true
             }
           ]
         }
@@ -2641,79 +2989,96 @@
               "description": "牧师（戒律）基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "physical"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_power_word_shield",
               "name": "真言术：盾",
               "description": "瞬发为目标套上高额吸收护盾，预判减伤急救利器。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "physical"
+              "vfxKind": "ward_shield",
+              "theme": "holy",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_penance",
               "name": "苦修",
               "description": "2.0s引导（满急速1.33s），连续发射三道圣光快速抬血，性价比极高。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "physical"
+              "vfxKind": "link_tether",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_flash_heal",
               "name": "快速治疗",
               "description": "快速单抬急救治疗（1.5s基础，满急速1.0s），高耗蓝高HPS。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "physical"
+              "vfxKind": "heal_single",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_heal",
               "name": "治疗术",
               "description": "低消耗常规平稳治疗（2.5s基础，满急速1.67s）。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "physical"
+              "vfxKind": "heal_single",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_greater_heal",
               "name": "强效治疗术",
               "description": "重型单抬大治疗，迅速拯救残血坦克（2.5s基础，满急速1.67s）。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "physical"
+              "vfxKind": "heal_single",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_prayer_of_healing",
               "name": "治疗祷言",
               "description": "无CD核心小队群刷法术，治疗5名盟友并附加神圣庇护护盾（满急速1.67s）。",
               "school": "HOLY",
-              "vfxKind": "none",
-              "theme": "physical"
+              "vfxKind": "heal_aoe",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_prayer_of_mending",
               "name": "愈合祷言",
               "description": "在受伤盟友间弹跳5次的智能群体治疗。",
               "school": "HOLY",
-              "vfxKind": "none",
-              "theme": "physical"
+              "vfxKind": "chain_bounce",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_power_word_barrier",
               "name": "真言术：障",
               "description": "召唤神圣护盾穹顶，使范围内所有盟友减伤25%并获得吸收盾（团减大招）。",
               "school": "HOLY",
-              "vfxKind": "none",
-              "theme": "physical"
+              "vfxKind": "ward_shield",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_pain_suppression",
               "name": "痛苦压制",
               "description": "使目标8秒内受到伤害降低40%（单体救场大招，不进GCD）。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "physical"
+              "vfxKind": "ward_shield",
+              "theme": "defense",
+              "manuallyEdited": true,
+              "anchorOverride": {
+                "topology": "single",
+                "end": {
+                  "object": "target",
+                  "placement": "geometric_center"
+                }
+              }
             },
             {
               "spellId": "priest_shadowfiend",
@@ -2721,15 +3086,17 @@
               "description": "召唤暗影魔攻击敌人并回复30%最大法力值。",
               "school": "SHADOW",
               "vfxKind": "ranged_single",
-              "theme": "physical"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_purify",
               "name": "纯净术",
               "description": "驱散友方目标身上的魔法与疾病效果。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "physical"
+              "vfxKind": "heal_single",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_resurrection",
@@ -2745,7 +3112,8 @@
               "description": "使全团耐力大幅提高，持续1小时。",
               "school": "HOLY",
               "vfxKind": "none",
-              "theme": "physical"
+              "theme": "defense",
+              "manuallyEdited": true
             }
           ]
         },
@@ -2760,79 +3128,103 @@
               "description": "牧师（神圣）基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "physical"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_circle_of_healing",
               "name": "治疗之环",
               "description": "瞬发智能群体治疗最多5名低血量盟友（神牧标志性AOE）。",
               "school": "HOLY",
-              "vfxKind": "none",
-              "theme": "physical"
+              "vfxKind": "heal_aoe",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_prayer_of_healing",
               "name": "治疗祷言",
               "description": "无CD核心小队群刷法术，治疗5名盟友并附加神圣庇护护盾（满急速1.67s）。",
               "school": "HOLY",
-              "vfxKind": "none",
-              "theme": "physical"
+              "vfxKind": "heal_aoe",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_prayer_of_mending",
               "name": "愈合祷言",
               "description": "在受伤盟友间弹跳5次的智能群体治疗。",
               "school": "HOLY",
-              "vfxKind": "none",
-              "theme": "physical"
+              "vfxKind": "chain_bounce",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_divine_hymn",
               "name": "神圣赞美诗",
               "description": "8秒引导全团大招（满急速5.33s），持续巨量抬升危急全团血量。",
               "school": "HOLY",
-              "vfxKind": "none",
-              "theme": "physical"
+              "vfxKind": "heal_aoe",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_flash_heal",
               "name": "快速治疗",
               "description": "快速单抬急救治疗（1.5s基础，满急速1.0s），高耗蓝高HPS。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "physical"
+              "vfxKind": "heal_single",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_heal",
               "name": "治疗术",
               "description": "低消耗常规平稳治疗（2.5s基础，满急速1.67s）。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "physical"
+              "vfxKind": "heal_single",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_greater_heal",
               "name": "强效治疗术",
               "description": "重型单抬大治疗，迅速拯救残血坦克（2.5s基础，满急速1.67s）。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "physical"
+              "vfxKind": "heal_single",
+              "theme": "nature",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_guardian_spirit",
               "name": "守护之魂",
               "description": "10秒内目标受治疗提高40%，抵御一次致命伤害并回复50%生命（不进GCD）。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "physical"
+              "vfxKind": "ward_shield",
+              "theme": "nature",
+              "manuallyEdited": true,
+              "anchorOverride": {
+                "topology": "single",
+                "end": {
+                  "object": "target",
+                  "placement": "geometric_center"
+                }
+              }
             },
             {
               "spellId": "priest_lightwell",
               "name": "圣光井",
               "description": "点地放置圣光井（治疗图腾类）：光圈持续3分钟，站在圈内的友方周期性获得治疗；同类井同一施法者仅能存在一个，新放置会立刻替换旧井。",
               "school": "HOLY",
-              "vfxKind": "ranged_aoe",
-              "theme": "physical"
+              "vfxKind": "heal_single",
+              "theme": "nature",
+              "manuallyEdited": true,
+              "anchorOverride": {
+                "topology": "single",
+                "end": {
+                  "object": "map_coord",
+                  "placement": "coord"
+                }
+              }
             },
             {
               "spellId": "priest_shadowfiend",
@@ -2840,15 +3232,17 @@
               "description": "召唤暗影魔攻击敌人并回复30%最大法力值。",
               "school": "SHADOW",
               "vfxKind": "ranged_single",
-              "theme": "physical"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_purify",
               "name": "纯净术",
               "description": "驱散友方目标身上的魔法与疾病效果。",
               "school": "HOLY",
-              "vfxKind": "ranged_single",
-              "theme": "physical"
+              "vfxKind": "heal_single",
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_resurrection",
@@ -2864,7 +3258,8 @@
               "description": "使全团耐力大幅提高，持续1小时。",
               "school": "HOLY",
               "vfxKind": "none",
-              "theme": "physical"
+              "theme": "defense",
+              "manuallyEdited": true
             }
           ]
         },
@@ -2879,7 +3274,8 @@
               "description": "牧师（暗影）基础普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "physical"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_shadow_word_pain",
@@ -2887,15 +3283,17 @@
               "description": "瞬发暗影持续伤害，持续18秒。",
               "school": "SHADOW",
               "vfxKind": "ranged_single",
-              "theme": "physical"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_vampiric_touch",
               "name": "吸血鬼之触",
               "description": "1.5s读条（满急速1.0s）施加高伤暗影DoT并回蓝。",
               "school": "SHADOW",
-              "vfxKind": "ranged_single",
-              "theme": "physical"
+              "vfxKind": "ranged_aoe",
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_mind_blast",
@@ -2903,15 +3301,17 @@
               "description": "暗牧核心单体爆发法术（1.5s基础，满急速1.0s）。",
               "school": "SHADOW",
               "vfxKind": "ranged_single",
-              "theme": "physical"
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_mind_flay",
               "name": "精神鞭笞",
               "description": "低耗引导暗影填充法术（3.0s基础，满急速2.0s）。",
               "school": "SHADOW",
-              "vfxKind": "ranged_single",
-              "theme": "physical"
+              "vfxKind": "link_tether",
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_mind_sear",
@@ -2919,23 +3319,25 @@
               "description": "引导暗影烈焰灼烧目标周围所有敌人（多目标核心AOE）。",
               "school": "SHADOW",
               "vfxKind": "ranged_aoe",
-              "theme": "physical"
+              "theme": "fire",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_shadow_word_death",
               "name": "暗言术：灭",
               "description": "瞬发暗影斩杀。",
               "school": "SHADOW",
-              "vfxKind": "ranged_single",
-              "theme": "physical"
+              "vfxKind": "link_tether",
+              "theme": "shadow",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_dispersion",
               "name": "消散",
               "description": "6秒内减伤90%并回复36%法力值（不进GCD）。",
               "school": "SHADOW",
-              "vfxKind": "ranged_single",
-              "theme": "physical"
+              "vfxKind": "ward_shield",
+              "theme": "defense"
             },
             {
               "spellId": "priest_silence",
@@ -2943,7 +3345,8 @@
               "description": "打断并沉默敌方目标5秒（不进GCD）。",
               "school": "SHADOW",
               "vfxKind": "ranged_single",
-              "theme": "physical"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_power_word_fortitude",
@@ -2951,7 +3354,8 @@
               "description": "使全团耐力大幅提高，持续1小时。",
               "school": "HOLY",
               "vfxKind": "none",
-              "theme": "physical"
+              "theme": "defense",
+              "manuallyEdited": true
             },
             {
               "spellId": "priest_shadowfiend",
@@ -2959,7 +3363,8 @@
               "description": "召唤暗影魔攻击敌人并回复30%最大法力值。",
               "school": "SHADOW",
               "vfxKind": "ranged_single",
-              "theme": "physical"
+              "theme": "shadow",
+              "manuallyEdited": true
             }
           ]
         }
@@ -3301,8 +3706,8 @@
               "name": "基础攻击",
               "description": "席瓦莱恩男爵 常规普通攻击",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "shadow"
+              "vfxKind": "ranged_single",
+              "theme": "frost"
             },
             {
               "spellId": "cursed_veins",
@@ -3310,7 +3715,7 @@
               "description": "对主坦及随机队员施加降受疗75%诅咒与暗影DOT，持续15秒，急需驱散！",
               "school": "SHADOW",
               "vfxKind": "ranged_single",
-              "theme": "shadow"
+              "theme": "frost"
             },
             {
               "spellId": "veil_of_shadows",
@@ -3318,7 +3723,7 @@
               "description": "向全团释放席瓦莱恩阴影面纱，造成 15,000 点暗影伤害",
               "school": "SHADOW",
               "vfxKind": "ranged_single",
-              "theme": "shadow"
+              "theme": "frost"
             },
             {
               "spellId": "summon_worgen",
@@ -3326,7 +3731,7 @@
               "description": "召唤先祖狼人之灵（可击杀增援），坦克需立刻拉怪",
               "school": "SHADOW",
               "vfxKind": "boss_ground",
-              "theme": "shadow"
+              "theme": "frost"
             }
           ]
         },
@@ -3340,7 +3745,7 @@
               "description": "指挥官斯普林瓦尔 常规普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "shadow"
+              "theme": "nature"
             },
             {
               "spellId": "shield_of_perfidious",
@@ -3348,7 +3753,7 @@
               "description": "正面 60° 锥形高额暗影伤害；坦克需背对团队",
               "school": "SHADOW",
               "vfxKind": "boss_cone",
-              "theme": "shadow"
+              "theme": "nature"
             },
             {
               "spellId": "malefic_strike",
@@ -3356,7 +3761,7 @@
               "description": "近战打击并积攒 1 点不洁能量",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "shadow"
+              "theme": "nature"
             },
             {
               "spellId": "desecration",
@@ -3364,7 +3769,7 @@
               "description": "在一名玩家脚下生成暗绿亵渎毒圈，必须迅速走出！",
               "school": "SHADOW",
               "vfxKind": "boss_ground",
-              "theme": "shadow"
+              "theme": "nature"
             },
             {
               "spellId": "call_aids",
@@ -3372,7 +3777,7 @@
               "description": "召唤哀嚎卫兵与痛苦军官；需打断其不洁赋能",
               "school": "SHADOW",
               "vfxKind": "boss_ground",
-              "theme": "shadow"
+              "theme": "nature"
             }
           ]
         },
@@ -3402,7 +3807,7 @@
               "description": "在随机目标脚下落下冰霜碎裂圈，踩中持续受伤",
               "school": "FROST",
               "vfxKind": "ranged_single",
-              "theme": "frost"
+              "theme": "nature"
             }
           ]
         },
@@ -3416,7 +3821,7 @@
               "description": "高弗雷勋爵 常规普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "shadow"
+              "theme": "physical"
             },
             {
               "spellId": "mortal_wound",
@@ -3424,7 +3829,7 @@
               "description": "降低主坦受疗叠层",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "shadow"
+              "theme": "physical"
             },
             {
               "spellId": "cursed_bullets",
@@ -3432,7 +3837,7 @@
               "description": "强力多目标点名诅咒，造成22,000暗影伤害并附加每3秒6,500高额DOT，可打断与驱散",
               "school": "SHADOW",
               "vfxKind": "ranged_single",
-              "theme": "shadow"
+              "theme": "physical"
             },
             {
               "spellId": "summon_ghouls",
@@ -3440,7 +3845,7 @@
               "description": "召唤多只薄血嗜血食尸鬼；可用双枪弹幕清场",
               "school": "SHADOW",
               "vfxKind": "boss_ground",
-              "theme": "shadow"
+              "theme": "physical"
             },
             {
               "spellId": "pistol_barrage",
@@ -3448,7 +3853,7 @@
               "description": "60°红色扇形预警后扫射；扇形内重伤，流弹波及全场；可清食尸鬼",
               "school": "PHYSICAL",
               "vfxKind": "boss_cone",
-              "theme": "shadow"
+              "theme": "physical"
             }
           ]
         }
@@ -4593,32 +4998,32 @@
               "name": "基础攻击",
               "description": "莫卓克 常规普通攻击",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "vfxKind": "melee_spear_single",
+              "theme": "fire"
             },
             {
               "spellId": "stomp",
               "name": "大地践踏",
               "description": "近距分摊物理践踏；最近目标承受双份伤害",
               "school": "PHYSICAL",
-              "vfxKind": "boss_ground",
-              "theme": "physical"
+              "vfxKind": "melee_spear_aoe",
+              "theme": "fire"
             },
             {
               "spellId": "resonating_crystal",
               "name": "共鸣水晶",
               "description": "连线最近若干人，12s 后爆炸；靠近水晶圈（36px 内）提前吸收并降低伤害",
               "school": "NATURE",
-              "vfxKind": "melee_sword_single",
-              "theme": "nature"
+              "vfxKind": "none",
+              "theme": "fire"
             },
             {
               "spellId": "crush_armor",
               "name": "击碎护甲",
               "description": "击碎主坦护甲叠层（约 2–3 层换坦），并造成物理重击",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "vfxKind": "melee_spear_single",
+              "theme": "fire"
             },
             {
               "spellId": "black_blood",
@@ -4626,7 +5031,7 @@
               "description": "间歇阶段：生成碎石柱，黑血期间须躲柱后，否则持续重伤",
               "school": "SHADOW",
               "vfxKind": "boss_ground",
-              "theme": "shadow"
+              "theme": "fire"
             }
           ]
         },
@@ -4639,7 +5044,7 @@
               "name": "基础攻击",
               "description": "督军佐诺兹 常规普通攻击",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
+              "vfxKind": "ranged_single",
               "theme": "shadow"
             },
             {
@@ -4685,7 +5090,7 @@
               "name": "基础攻击",
               "description": "不眠的约萨希 常规普通攻击",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
+              "vfxKind": "ranged_single",
               "theme": "shadow"
             },
             {
@@ -4694,7 +5099,7 @@
               "description": "基础全团酸液伤害（受软狂暴加成）",
               "school": "NATURE",
               "vfxKind": "boss_ground",
-              "theme": "nature"
+              "theme": "shadow"
             },
             {
               "spellId": "call_blood",
@@ -4710,7 +5115,7 @@
               "description": "坦打",
               "school": "FIRE",
               "vfxKind": "ranged_single",
-              "theme": "fire"
+              "theme": "shadow"
             }
           ]
         },
@@ -4723,7 +5128,7 @@
               "name": "基础攻击",
               "description": "缚风者哈甲拉 常规普通攻击",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
+              "vfxKind": "ranged_single",
               "theme": "frost"
             },
             {
@@ -4739,7 +5144,7 @@
               "name": "集中打击",
               "description": "主阶段重击主坦",
               "school": "PHYSICAL",
-              "vfxKind": "melee_sword_single",
+              "vfxKind": "ranged_single",
               "theme": "frost"
             },
             {
@@ -4770,7 +5175,7 @@
               "description": "奥卓克希昂 常规普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "shadow"
+              "theme": "fire"
             },
             {
               "spellId": "unstable_monstrosity",
@@ -4778,7 +5183,7 @@
               "description": "领域内近距分摊暗影脉冲；战斗越久间隔越短（6s→1s）",
               "school": "SHADOW",
               "vfxKind": "ranged_single",
-              "theme": "shadow"
+              "theme": "fire"
             },
             {
               "spellId": "hour_of_twilight",
@@ -4786,7 +5191,7 @@
               "description": "指定分摊组留在领域内吸收；余人须英勇意志离开；无人分摊则失败",
               "school": "SHADOW",
               "vfxKind": "ranged_single",
-              "theme": "shadow"
+              "theme": "fire"
             },
             {
               "spellId": "twilight_eruption",
@@ -4794,7 +5199,7 @@
               "description": "约 6 分钟硬狂暴：全团灭团",
               "school": "SHADOW",
               "vfxKind": "boss_ground",
-              "theme": "shadow"
+              "theme": "fire"
             }
           ]
         },
@@ -4808,7 +5213,7 @@
               "description": "战争领主黑角 常规普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "shadow"
+              "theme": "fire"
             },
             {
               "spellId": "deck_fire",
@@ -4824,7 +5229,7 @@
               "description": "P1 暮光猛攻落点：须集合分摊伤害，无人/少人分摊将重创或伤舰",
               "school": "SHADOW",
               "vfxKind": "melee_sword_single",
-              "theme": "shadow"
+              "theme": "fire"
             },
             {
               "spellId": "shockwave",
@@ -4832,7 +5237,7 @@
               "description": "P2 着陆后锥形冲击（简化为近距重创）",
               "school": "PHYSICAL",
               "vfxKind": "boss_cone",
-              "theme": "shadow"
+              "theme": "fire"
             },
             {
               "spellId": "devastate",
@@ -4840,7 +5245,7 @@
               "description": "P2 坦打",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "shadow"
+              "theme": "fire"
             }
           ]
         },
@@ -4854,7 +5259,7 @@
               "description": "死亡之翼的背脊 常规普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "theme": "fire"
             },
             {
               "spellId": "searing_plasma",
@@ -4870,7 +5275,7 @@
               "description": "平台腐蚀怪；击杀后生成残渣进度",
               "school": "SHADOW",
               "vfxKind": "boss_ground",
-              "theme": "shadow"
+              "theme": "fire"
             },
             {
               "spellId": "fiery_grip",
@@ -4892,7 +5297,7 @@
               "description": "死亡之翼的疯狂 常规普通攻击",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "theme": "fire"
             },
             {
               "spellId": "elementium_bolt",
@@ -4900,7 +5305,7 @@
               "description": "召唤源质箭；未击杀则落地重创",
               "school": "PHYSICAL",
               "vfxKind": "ranged_single",
-              "theme": "physical"
+              "theme": "fire"
             },
             {
               "spellId": "agonizing_pain",
@@ -4908,7 +5313,7 @@
               "description": "平台压力 AOE",
               "school": "SHADOW",
               "vfxKind": "melee_sword_single",
-              "theme": "shadow"
+              "theme": "fire"
             },
             {
               "spellId": "cataclysm",
@@ -4924,7 +5329,7 @@
               "description": "躯干阶段坦打",
               "school": "PHYSICAL",
               "vfxKind": "melee_sword_single",
-              "theme": "physical"
+              "theme": "fire"
             }
           ]
         }
@@ -5016,5 +5421,70 @@
         }
       ]
     }
-  ]
+  ],
+  "vfxDefaultAnchors": {
+    "heal_single": {
+      "topology": "single",
+      "end": {
+        "object": "target",
+        "placement": "unit_coord"
+      }
+    },
+    "melee_spear_aoe": {
+      "topology": "single",
+      "end": {
+        "object": "self",
+        "placement": "region",
+        "region": "chest"
+      }
+    },
+    "ward_shield": {
+      "topology": "single",
+      "end": {
+        "object": "self",
+        "placement": "geometric_center"
+      }
+    },
+    "cc_imprison": {
+      "topology": "single",
+      "end": {
+        "object": "target",
+        "placement": "region",
+        "region": "feet"
+      }
+    },
+    "boss_cone": {
+      "topology": "dual",
+      "end": {
+        "object": "map_coord",
+        "placement": "coord"
+      },
+      "start": {
+        "object": "self",
+        "placement": "unit_coord"
+      }
+    },
+    "melee_sword_aoe": {
+      "topology": "single",
+      "end": {
+        "object": "self",
+        "placement": "geometric_center"
+      }
+    },
+    "heal_aoe": {
+      "topology": "single",
+      "end": {
+        "object": "map_coord",
+        "placement": "coord"
+      }
+    },
+    "melee_sword_single": {
+      "topology": "single",
+      "end": {
+        "object": "target",
+        "placement": "random_range",
+        "rangeFraction": 0.3
+      }
+    }
+  }
 }

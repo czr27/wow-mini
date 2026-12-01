@@ -200,16 +200,40 @@ export class EffectsManager {
       // 灵魂链接：仅图腾半径内友方 — 每秒均摊生命百分比 + 维持 10% 减伤 buff
       const inRange = this.alliesInRadius(eff);
       if (inRange.length === 0) return;
+      const owner =
+        this.engine.units.get(eff.ownerId) ||
+        this.engine.friendlyUnits.find((f: any) => f.id === eff.ownerId) ||
+        inRange[0];
       const avgPct =
         inRange.reduce((s: number, u: any) => s + u.hp / Math.max(1, u.maxHp), 0) / inRange.length;
       for (const u of inRange) {
-        const desired = Math.round(u.maxHp * avgPct);
-        u.hp = Math.max(1, Math.min(u.maxHp, desired));
+        const prevHp = u.hp;
+        const desired = Math.max(1, Math.min(u.maxHp, Math.round(u.maxHp * avgPct)));
+        const delta = desired - prevHp;
+        u.hp = desired;
+        if (delta > 50) {
+          if (owner?.combatStats) owner.combatStats.healingDone = (owner.combatStats.healingDone || 0) + delta;
+          if (u.combatStats) u.combatStats.healingTaken = (u.combatStats.healingTaken || 0) + delta;
+          this.addFloatingText({
+            targetId: u.id,
+            text: `🔗 +${delta}`,
+            category: 'HEAL',
+            isCrit: false,
+          });
+        } else if (delta < -50) {
+          this.addFloatingText({
+            targetId: u.id,
+            text: `🔗 ${delta}`,
+            category: 'STATUS',
+            isCrit: false,
+          });
+        }
         const existing = u.buffs?.find(
           (b: any) => b.spellId === 'spirit_link' || b.spellId === 'spirit_link_totem'
         );
         if (existing) {
           existing.remainingMs = Math.max(existing.remainingMs, 1500);
+          existing.sourceUnitId = eff.ownerId;
         } else {
           this.engine.applyBuff(u, {
             id: `spirit_link_${eff.id}_${u.id}`,

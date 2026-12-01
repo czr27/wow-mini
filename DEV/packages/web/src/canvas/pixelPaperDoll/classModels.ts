@@ -13,6 +13,10 @@ import {
   type PixelLayerFlags,
 } from './pixelCore';
 import { resolveGraphicsQualitySpec } from '../../config/graphicsQualityConfig.js';
+import {
+  computeHorizontalWeaponFromHand,
+  computeVerticalWeaponFromHand,
+} from '../renderLayerSystem';
 
 export type WowClassId =
   | 'WARRIOR'
@@ -438,6 +442,9 @@ function drawArmAndHand(
   b.line(anchor.shoulderX, anchor.shoulderY, anchor.handX, anchor.handY - 1, sleeveColor, 4);
   b.rect(anchor.handX - 2, anchor.handY - 2, 4, 4, handColor);
 }
+
+/** 64×80 英雄纸娃娃脚部中点相对绘制中心 cy 的每倍缩放偏移（脚底阴影 y=71，精灵中心 y=40，offsetY=-4/1.5*scale） */
+export const WOW_CLASS_FEET_Y_OFFSET_PER_SCALE = 71 - 40 - 4 / 1.5;
 
 export function renderWowClassPixel64(
   ctx: CanvasRenderingContext2D,
@@ -1051,26 +1058,28 @@ function drawClassMainWeapon(
   castPulse: number,
   timeMs: number
 ) {
-  const wx = anchor.handX;
-  const wy = anchor.handY - 48;
-  // 武器倾角与手部锚点绑定
+  const hx = anchor.handX;
+  const hy = anchor.handY;
+  // 武器倾角与持握手部锚点严格绑定，按武器类型锚点绕手旋转
   const tilt = anchor.tiltX;
 
   switch (classId) {
     case 'WARRIOR': {
-      // 单手握持双刃斧：皮质绑带柄、哑光暗银/炭灰双刃、铁锈红中轴与斧刃钝痕
-      const topX = Math.round(wx + tilt);
-      const botX = Math.round(wx - tilt * 0.25);
-      b.line(botX, 58 + wy, topX, 16 + wy, '#5c3a28', 2);
-      b.line(botX + 1, 52 + wy, topX + 1, 24 + wy, '#3b2416', 1); // 握柄皮质绑带
-      const ax = topX;
-      const ay = 22 + wy;
+      // 单手握持双刃斧（短柄锚点：握持点在底端 5%）
+      const seg = computeVerticalWeaponFromHand(hx, hy, 36, tilt, 'axe');
+      const gripTop = seg.at(0.75);
+      const gripBot = seg.at(0.15);
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#5c3a28', 2);
+      b.line(gripBot.x + 1, gripBot.y, gripTop.x + 1, gripTop.y, '#3b2416', 1); // 握柄皮质绑带
+      const head = seg.at(0.84);
+      const ax = head.x;
+      const ay = head.y;
       // 左侧与右侧双刃斧片（低饱和暗银 + 炭灰内刃）
       b.ellipse(ax - 4, ay, 4.5, 7.5, '#7c828c');
       b.ellipse(ax - 3, ay, 2.5, 5.5, '#35383e');
       b.ellipse(ax + 4, ay, 4.5, 7.5, '#686d76');
       b.ellipse(ax + 3, ay, 2.5, 5.5, '#2b2e33');
-      b.rect(ax - 1, 15 + wy, 2, 14, '#8c3732'); // 铁锈红斧头中轴
+      b.rect(ax - 1, ay - 7, 2, 14, '#8c3732'); // 铁锈红斧头中轴
       // 斧刃钝痕 / 缺口
       b.px(ax - 8, ay - 2, '#1b1d21');
       b.px(ax - 8, ay + 3, '#1b1d21');
@@ -1081,55 +1090,66 @@ function drawClassMainWeapon(
     }
 
     case 'PALADIN': {
-      // 右手圣光黄金战锤
-      b.line(wx, 58 + wy, wx + tilt * 0.6, 20 + wy, '#92400e', 2);
-      const hx = Math.round(wx + tilt * 0.6);
-      b.rect(hx - 6, 17 + wy, 12, 8, '#f59e0b');
-      b.rect(hx - 4, 19 + wy, 8, 4, '#fef08a');
+      // 右手圣光黄金战锤（短柄锤锚点：握持点在底端 5%）
+      const seg = computeVerticalWeaponFromHand(hx, hy, 34, tilt * 0.7, 'mace');
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#92400e', 2);
+      const head = seg.at(0.92);
+      b.rect(head.x - 6, head.y - 4, 12, 8, '#f59e0b');
+      b.rect(head.x - 4, head.y - 2, 8, 4, '#fef08a');
       break;
     }
 
     case 'DK': {
-      // 右手双手冰霜符文大剑
-      b.line(wx - tilt * 0.2, 54 + wy, wx + tilt * 1.05, 12 + wy, '#94a3b8', 3);
-      b.line(wx - tilt * 0.2 + 1, 50 + wy, wx + tilt * 1.05 + 1, 14 + wy, '#38bdf8', 1);
-      b.hline(wx - 5, wx + 5, 50 + wy, '#1e293b');
-      b.rect(wx - 1, 51 + wy, 2, 8, '#475569');
-      b.rect(wx - 1, 59 + wy, 2, 2, '#38bdf8');
+      // 右手双手冰霜符文大剑（短柄剑锚点：握持点在底端 5%）
+      const seg = computeVerticalWeaponFromHand(hx, hy, 40, tilt * 1.05, 'sword');
+      const guard = seg.at(0.12);
+      const runeBot = seg.at(0.18);
+      const runeTop = seg.at(0.94);
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#94a3b8', 3);
+      b.line(runeBot.x + 1, runeBot.y, runeTop.x + 1, runeTop.y, '#38bdf8', 1);
+      b.hline(guard.x - 5, guard.x + 5, guard.y, '#1e293b');
+      b.rect(seg.baseX - 1, seg.baseY - 1, 2, 4, '#475569');
+      b.rect(seg.baseX - 1, seg.baseY + 2, 2, 2, '#38bdf8');
       break;
     }
 
     case 'HUNTER': {
-      // 右手精灵反曲长弓 + 绷紧弓弦与箭矢
-      const dir = cos >= -0.1 ? 1 : -1;
-      b.line(wx, 22 + wy, wx + dir * 6, 38 + wy, '#92400e', 2);
-      b.line(wx + dir * 6, 38 + wy, wx, 54 + wy, '#92400e', 2);
-      b.line(wx, 22 + wy, wx, 54 + wy, '#e2e8f0', 1);
-      b.hline(wx - dir * 3, wx + dir * 9, 38 + wy, '#fef08a');
-      b.px(wx + dir * 10, 38 + wy, '#bef264');
+      // 右手精灵反曲长弓（横向弓锚点：握持点在左侧 18%，绕手部旋转）
+      const dir: 1 | -1 = cos >= -0.1 ? 1 : -1;
+      const seg = computeHorizontalWeaponFromHand(hx, hy - 2, 14, dir, 0, 'bow');
+      const limbTopY = hy - 16;
+      const limbBotY = hy + 14;
+      b.line(seg.baseX, limbTopY, seg.tipX - dir * 4, hy - 1, '#92400e', 2);
+      b.line(seg.tipX - dir * 4, hy - 1, seg.baseX, limbBotY, '#92400e', 2);
+      b.line(seg.baseX, limbTopY, seg.baseX, limbBotY, '#e2e8f0', 1);
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#fef08a', 1);
+      b.px(seg.tipX + dir, seg.tipY, '#bef264');
       break;
     }
 
     case 'ROGUE': {
-      // 右手淬毒匕首
-      const dy = 44 + wy;
-      const tipX = Math.round(wx + tilt * 1.2);
-      b.line(wx, dy + 6, tipX, dy - 10, '#cbd5e1', 2);
-      b.px(tipX, dy - 10, '#4ade80');
-      b.px(tipX, dy - 8, '#86efac');
-      b.rect(wx - 2, dy + 5, 4, 2, '#dc2626');
+      // 右手淬毒匕首（短柄匕首锚点：握持点在底端 5%）
+      const seg = computeVerticalWeaponFromHand(hx, hy, 18, tilt * 1.2, 'dagger');
+      const guard = seg.at(0.15);
+      const mid = seg.at(0.85);
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#cbd5e1', 2);
+      b.px(seg.tipX, seg.tipY, '#4ade80');
+      b.px(mid.x, mid.y, '#86efac');
+      b.rect(guard.x - 2, guard.y - 1, 4, 2, '#dc2626');
       break;
     }
 
     case 'SHAMAN': {
-      // 手持刻纹图腾杖、杖头缠绕风干兽筋、风化木纹饰与悬浮淡蓝色元素微光
-      const topX = Math.round(wx + tilt * 0.65);
-      const botX = Math.round(wx - tilt * 0.25);
-      const topY = 16 + wy;
-      b.line(botX, 60 + wy, topX, topY, '#7c5c3e', 2); // 风化木杖身
-      b.hline(topX - 2, topX + 2, 24 + wy, '#9c7853'); // 刻纹与粗麻/木纹饰
-      b.hline(topX - 2, topX + 2, 36 + wy, '#9c7853');
+      // 手持刻纹图腾杖（长柄法杖锚点：握持点在底端 30%）
+      const seg = computeVerticalWeaponFromHand(hx, hy, 44, tilt * 0.75, 'staff');
+      const mark1 = seg.at(0.76);
+      const mark2 = seg.at(0.52);
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#7c5c3e', 2); // 风化木杖身
+      b.hline(mark1.x - 2, mark1.x + 2, mark1.y, '#9c7853'); // 刻纹与粗麻/木纹饰
+      b.hline(mark2.x - 2, mark2.x + 2, mark2.y, '#9c7853');
       // 杖头缠绕风干兽筋与图腾饰件
+      const topX = seg.tipX;
+      const topY = seg.tipY;
       b.rect(topX - 4, topY - 1, 8, 5, '#8c6a46');
       b.line(topX - 4, topY - 2, topX + 4, topY + 2, '#e2d7c3', 1); // 风干兽筋缠绕
       b.line(topX - 4, topY + 2, topX + 4, topY - 2, '#e2d7c3', 1);
@@ -1147,11 +1167,14 @@ function drawClassMainWeapon(
     }
 
     case 'DRUID': {
-      // 右手翡翠弯月自然法杖
-      b.line(wx - tilt * 0.25, 62 + wy, wx + tilt, 14 + wy, '#78350f', 2);
-      b.line(wx - tilt * 0.25 + 1, 60 + wy, wx + tilt + 1, 16 + wy, '#b45309', 1);
-      const topX = Math.round(wx + tilt);
-      const topY = 13 + wy;
+      // 右手翡翠弯月自然法杖（长柄法杖锚点：握持点在底端 30%）
+      const seg = computeVerticalWeaponFromHand(hx, hy, 48, tilt, 'staff');
+      const hiBot = seg.at(0.06);
+      const hiTop = seg.at(0.94);
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#78350f', 2);
+      b.line(hiBot.x + 1, hiBot.y, hiTop.x + 1, hiTop.y, '#b45309', 1);
+      const topX = seg.tipX;
+      const topY = seg.tipY - 1;
       b.ellipse(topX, topY, 4.5, 4.5, '#d97706');
       b.ellipse(topX, topY, 3, 3, casting ? '#bbf7d0' : '#4ade80');
       b.px(topX - 1, topY - 1, '#ffffff');
@@ -1166,10 +1189,11 @@ function drawClassMainWeapon(
     }
 
     case 'PRIEST': {
-      // 右手神圣祷言黄金法杖
-      b.line(wx - tilt * 0.25, 62 + wy, wx + tilt, 14 + wy, '#d97706', 2);
-      const topX = Math.round(wx + tilt);
-      const topY = 13 + wy;
+      // 右手神圣祷言黄金法杖（长柄法杖锚点：握持点在底端 30%）
+      const seg = computeVerticalWeaponFromHand(hx, hy, 48, tilt, 'staff');
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#d97706', 2);
+      const topX = seg.tipX;
+      const topY = seg.tipY - 1;
       b.ellipse(topX, topY, 5, 5, '#fbbf24');
       b.ellipse(topX, topY, 3, 3, '#ffffff');
       if (casting) {
@@ -1180,10 +1204,11 @@ function drawClassMainWeapon(
     }
 
     case 'MAGE': {
-      // 右手奥术/寒冰水晶法杖
-      b.line(wx - tilt * 0.25, 62 + wy, wx + tilt, 15 + wy, '#312e81', 2);
-      const topX = Math.round(wx + tilt);
-      const topY = 13 + wy;
+      // 右手奥术/寒冰水晶法杖（长柄法杖锚点：握持点在底端 30%）
+      const seg = computeVerticalWeaponFromHand(hx, hy, 47, tilt, 'staff');
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#312e81', 2);
+      const topX = seg.tipX;
+      const topY = seg.tipY - 2;
       b.ellipse(topX, topY, 4.5, 5.5, '#38bdf8');
       b.ellipse(topX, topY, 2.5, 3, casting ? '#ffffff' : '#c084fc');
       if (casting) {
@@ -1195,10 +1220,11 @@ function drawClassMainWeapon(
     }
 
     case 'WARLOCK': {
-      // 右手邪能骷髅法杖（带绿色邪火）
-      b.line(wx - tilt * 0.25, 62 + wy, wx + tilt, 15 + wy, '#3b0764', 2);
-      const topX = Math.round(wx + tilt);
-      const topY = 13 + wy;
+      // 右手邪能骷髅法杖（长柄法杖锚点：握持点在底端 30%）
+      const seg = computeVerticalWeaponFromHand(hx, hy, 47, tilt, 'staff');
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#3b0764', 2);
+      const topX = seg.tipX;
+      const topY = seg.tipY - 2;
       b.ellipse(topX, topY, 4.5, 4.5, '#e2e8f0');
       b.px(topX - 2, topY, '#4ade80');
       b.px(topX + 2, topY, '#4ade80');
@@ -1218,7 +1244,8 @@ function drawClassOffhand(
   pal: ClassPalette
 ) {
   const ox = anchor.handX;
-  const bob = anchor.handY - 48;
+  const oy = anchor.handY;
+  const bob = oy - 48;
   switch (classId) {
     case 'WARRIOR':
       // 战士单手握持双刃斧，左手保持沉稳空闲并带皮质护腕绑带（不再额外持塔盾）
@@ -1228,20 +1255,20 @@ function drawClassOffhand(
       break;
 
     case 'PALADIN':
-      // 左手圣光白金盾
-      b.rect(ox - 5, 38 + bob, 10, 15, '#e2e8f0');
-      b.hline(ox - 5, ox + 4, 38 + bob, '#f59e0b');
-      b.rect(ox - 1, 41 + bob, 2, 9, '#38bdf8');
-      b.hline(ox - 3, ox + 2, 44 + bob, '#38bdf8');
+      // 左手圣光白金盾（以持握点 (ox, oy) 为中心）
+      b.rect(ox - 5, oy - 8, 10, 15, '#e2e8f0');
+      b.hline(ox - 5, ox + 4, oy - 8, '#f59e0b');
+      b.rect(ox - 1, oy - 5, 2, 9, '#38bdf8');
+      b.hline(ox - 3, ox + 2, oy - 2, '#38bdf8');
       break;
 
     case 'ROGUE': {
-      // 左手副手淬毒匕首
-      const dy = 46 + bob;
-      const tipX = Math.round(ox + cos * 5 + 2);
-      b.line(ox, dy + 5, tipX, dy - 9, '#cbd5e1', 2);
-      b.px(tipX, dy - 9, '#4ade80');
-      b.rect(ox - 2, dy + 4, 4, 2, '#dc2626');
+      // 左手副手淬毒匕首（短柄匕首锚点：握持点在底端 5%）
+      const seg = computeVerticalWeaponFromHand(ox, oy, 16, cos * 5 + 2, 'dagger');
+      const guard = seg.at(0.15);
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#cbd5e1', 2);
+      b.px(seg.tipX, seg.tipY, '#4ade80');
+      b.rect(guard.x - 2, guard.y - 1, 4, 2, '#dc2626');
       break;
     }
 

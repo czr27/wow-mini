@@ -170,6 +170,7 @@ export const SpineEncounter: BossEncounterModule = {
           spellId: 'spine_roll',
           bossId: boss.id,
           source: 'ENCOUNTER',
+          bypassDedupe: true,
         });
         // AI 自动抓稳；玩家需自行（测试可手动）
         for (const u of living(engine)) {

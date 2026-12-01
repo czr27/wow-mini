@@ -26,9 +26,9 @@ describe('Boss 击杀时长血量预算（AI 队伍 DPS）', () => {
   it('1. 单人 5000；5 人 = T0.8+3DPS = 19000；20 人显著更高', () => {
     assert.equal(AI_BOSS_BUDGET_SINGLE_DPS, 5000);
     assert.equal(AI_BOSS_BUDGET_TANK_FRAC, 0.8);
-    assert.equal(HEROIC_DIFFICULTY_MULT, 1.5);
-    assert.equal(NORMAL_ENEMY_DAMAGE_MULT, 1.5);
-    assert.equal(HEROIC_ENEMY_DAMAGE_MULT, 2.95);
+    assert.equal(HEROIC_DIFFICULTY_MULT, 1.0);
+    assert.equal(NORMAL_ENEMY_DAMAGE_MULT, 1.0);
+    assert.equal(HEROIC_ENEMY_DAMAGE_MULT, 1.45);
 
     const d5 = estimateAiRaidDps('5man');
     const d20 = estimateAiRaidDps('20man');
@@ -42,8 +42,8 @@ describe('Boss 击杀时长血量预算（AI 队伍 DPS）', () => {
     assert.equal(BOSS_KILL_TIME_SEC['5man'].final, 180);
     assert.equal(BOSS_KILL_TIME_SEC['20man'].normal, 180);
     assert.equal(BOSS_KILL_TIME_SEC['20man'].final, 300);
-    assert.equal(getDifficultyNumericMult('HEROIC'), 2.95);
-    assert.equal(getDifficultyNumericMult('NORMAL'), 1.5);
+    assert.equal(getDifficultyNumericMult('HEROIC'), 1.45);
+    assert.equal(getDifficultyNumericMult('NORMAL'), 1.0);
   });
 
   it('3. 英雄血量 / (DPS×1.5) ≈ 目标秒数（±5%）', () => {

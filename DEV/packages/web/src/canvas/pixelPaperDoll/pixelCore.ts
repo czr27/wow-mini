@@ -249,7 +249,11 @@ export function displayBucketedSprite(opts: BucketedSpriteDisplayOpts): HTMLCanv
 
   opts.ctx.save();
   const qSpec = resolveGraphicsQualitySpec();
-  if (opts.namespace.endsWith('_prop') || (qSpec.characterCrispDownscale && opts.scale < 1)) {
+  if (
+    opts.namespace.endsWith('_prop') ||
+    opts.namespace === 'wow_class' ||
+    (qSpec.characterCrispDownscale && opts.scale < 1)
+  ) {
     opts.ctx.imageSmoothingEnabled = true;
     opts.ctx.imageSmoothingQuality = opts.namespace.endsWith('_prop') ? 'medium' : 'high';
   } else {

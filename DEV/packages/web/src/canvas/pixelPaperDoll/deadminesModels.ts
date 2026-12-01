@@ -10,6 +10,7 @@ import {
   type PixelAction,
   type PixelLayerFlags,
 } from './pixelCore';
+import { computeVerticalWeaponFromHand } from '../renderLayerSystem';
 
 export type DmBossId = 'glubtok' | 'helix' | 'foe_reaper' | 'ripsnarl' | 'cookie' | 'vanessa';
 export type DmAddId =
@@ -1183,26 +1184,28 @@ export function renderDmBossPixel(
         b.px(sx + 15, sy, '#e2e8f0');
       }
     } else if (opts.bossId === 'ripsnarl') {
-      // 撕心船长：右手精雕金护手海盗弯刀（施法高举后拉蓄力）
+      // 撕心船长：右手精雕金护手海盗弯刀（短柄剑锚点：握持点在底端 5%，绕手部旋转）
       if (casting) {
         const shake = Math.round(Math.sin(opts.timeMs * 0.045));
         const hx = mainX - Math.round(cos * 3) + shake;
-        const hy = 42 + bob;
-        const tx = hx - Math.round(sin * 13 + cos * 7);
-        const ty = 8 + bob;
-        b.line(hx, hy, tx, ty, '#ef4444', 5);
-        b.line(hx, hy, tx, ty, '#f8fafc', 2);
-        b.rect(hx - 5, hy - 1, 10, 3, '#facc15');
-        b.px(tx, ty - 2, '#fef08a');
+        const hy = 44 + bob;
+        const seg = computeVerticalWeaponFromHand(hx, hy, 40, -Math.round(sin * 13 + cos * 7), 'sword', 30);
+        const guard = seg.at(0.12);
+        b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#ef4444', 5);
+        b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#f8fafc', 2);
+        b.rect(guard.x - 5, guard.y - 1, 10, 3, '#facc15');
+        b.px(seg.tipX, seg.tipY - 2, '#fef08a');
       } else {
-        b.line(mainX, 60 + wy, mainX + tilt * 1.3, 23 + wy, '#64748b', 4);
-        b.line(mainX, 58 + wy, mainX + tilt * 1.3 + 1, 24 + wy, '#f1f5f9', 2);
-        b.px(mainX + Math.round(tilt * 1.3), 23 + wy, '#ffffff');
-        b.ellipse(mainX, 59 + wy, 5, 3, '#eab308');
-        b.rect(mainX - 1, 61 + wy, 3, 6, '#451a03');
+        const seg = computeVerticalWeaponFromHand(mainX, 59 + wy, 39, tilt * 1.3, 'sword');
+        const guard = seg.at(0.1);
+        b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#64748b', 4);
+        b.line(guard.x, guard.y, seg.tipX + 1, seg.tipY + 1, '#f1f5f9', 2);
+        b.px(seg.tipX, seg.tipY, '#ffffff');
+        b.ellipse(guard.x, guard.y, 5, 3, '#eab308');
+        b.rect(seg.baseX - 1, seg.baseY, 3, 5, '#451a03');
       }
     } else if (opts.bossId === 'cookie') {
-      // 曲奇：施法双手端沸腾黑铁汤锅（好/坏食物交替冒泡），常态右手宽刃铁剁肉刀
+      // 曲奇：施法双手端沸腾黑铁汤锅，常态右手宽刃铁剁肉刀（短柄斧锚点：握持点在底端 5%）
       if (casting) {
         const fx = frontCastX;
         const fy = 49 + bob;
@@ -1217,25 +1220,29 @@ export function renderDmBossPixel(
         b.rect(fx - 4, fy - 4 - rise, 2, 2, isGood ? '#fef08a' : '#c084fc');
         b.rect(fx + 3, fy - 2 - ((rise + 6) % 12), 2, 2, isGood ? '#86efac' : '#a3e635');
       } else {
-        b.rect(mainX - 5, 28 + wy, 10, 22, '#94a3b8');
-        b.rect(mainX - 5, 28 + wy, 3, 22, '#f8fafc');
-        b.hline(mainX - 5, mainX + 4, 28 + wy, '#ffffff');
-        b.rect(mainX + 1, 32 + wy, 2, 2, '#1e293b'); // 菜刀挂孔
-        b.rect(mainX - 1, 50 + wy, 3, 10, '#78350f');
-        b.hline(mainX - 2, mainX + 2, 50 + wy, '#eab308');
+        const seg = computeVerticalWeaponFromHand(mainX, 55 + wy, 30, tilt * 0.6, 'axe');
+        const bladeBase = seg.at(0.28);
+        const bladeTop = seg.tipY;
+        const cx = Math.round((bladeBase.x + seg.tipX) * 0.5);
+        b.line(seg.baseX, seg.baseY, bladeBase.x, bladeBase.y, '#78350f', 3);
+        b.rect(cx - 5, bladeTop, 10, Math.max(12, bladeBase.y - bladeTop), '#94a3b8');
+        b.rect(cx - 5, bladeTop, 3, Math.max(12, bladeBase.y - bladeTop), '#f8fafc');
+        b.hline(cx - 5, cx + 4, bladeTop, '#ffffff');
+        b.rect(cx + 1, bladeTop + 4, 2, 2, '#1e293b'); // 菜刀挂孔
+        b.hline(bladeBase.x - 2, bladeBase.x + 2, bladeBase.y, '#eab308');
       }
     } else {
-      // 梵妮莎：右手弯月淬毒匕首（施法胸前交叉偏折蓄力）
+      // 梵妮莎：右手弯月淬毒匕首（短柄匕首锚点：握持点在底端 5%，绕手部旋转）
       const vx = casting ? frontCastX - 5 : mainX;
       const vy = casting ? 48 + bob : 55 + wy;
-      const tipX = vx + (casting ? 14 : Math.round(tilt * 1.4));
-      const tipY = vy - 16;
-      b.line(vx, vy + 4, tipX, tipY, '#64748b', 3);
-      b.line(vx, vy + 3, tipX, tipY, '#f8fafc', 1);
-      b.rect(tipX - 1, tipY, 3, 3, '#4ade80'); // 淬毒绿刃尖
-      b.px(tipX, tipY, '#ecfccb');
-      b.rect(vx - 3, vy + 3, 6, 2, '#f59e0b');
-      b.rect(vx - 1, vy + 5, 2, 5, '#7f1d1d');
+      const seg = computeVerticalWeaponFromHand(vx, vy, 22, casting ? 14 : tilt * 1.4, 'dagger', 18);
+      const guard = seg.at(0.14);
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#64748b', 3);
+      b.line(guard.x, guard.y, seg.tipX, seg.tipY, '#f8fafc', 1);
+      b.rect(seg.tipX - 1, seg.tipY, 3, 3, '#4ade80'); // 淬毒绿刃尖
+      b.px(seg.tipX, seg.tipY, '#ecfccb');
+      b.rect(guard.x - 3, guard.y, 6, 2, '#f59e0b');
+      b.rect(seg.baseX - 1, seg.baseY, 2, 4, '#7f1d1d');
       if (casting) {
         // 偏折护盾红金闪光
         b.ellipse(frontCastX, 44 + bob, 9, 4, 'rgba(239,68,68,0.45)');
@@ -1255,11 +1262,12 @@ export function renderDmBossPixel(
       b.rect(offX + 3, 46 - rise + wy, 2, 2, '#bae6fd');
       b.px(offX - 4, 44 - ((rise + 5) % 10) + wy, '#ffffff');
     } else if (opts.bossId === 'helix' && !casting) {
-      // 左手重型黄铜工程扳手
-      b.line(offX, 62 + wy, offX, 34 + wy, '#94a3b8', 3);
-      b.line(offX - 1, 61 + wy, offX - 1, 35 + wy, '#e2e8f0', 1);
-      b.rect(offX - 5, 28 + wy, 10, 7, '#ca8a04');
-      b.rect(offX - 2, 28 + wy, 4, 4, '#0d1118');
+      // 左手重型黄铜工程扳手（短柄锤锚点：握持点在底端 5%，绕手旋转）
+      const seg = computeVerticalWeaponFromHand(offX, 58 + wy, 30, Math.round(cos * 4), 'mace');
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#94a3b8', 3);
+      b.line(seg.baseX - 1, seg.baseY - 1, seg.tipX - 1, seg.tipY + 1, '#e2e8f0', 1);
+      b.rect(seg.tipX - 5, seg.tipY - 4, 10, 7, '#ca8a04');
+      b.rect(seg.tipX - 2, seg.tipY - 4, 4, 4, '#0d1118');
     } else if (opts.bossId === 'foe_reaper') {
       // 左臂巨大弧形锯齿收割刃（布满齿痕油污、金属碎屑与横扫联动）
       const sweepOff = casting ? -Math.round(Math.sin(opts.timeMs * 0.026) * 4) : 0;
@@ -1284,25 +1292,28 @@ export function renderDmBossPixel(
         }
       }
     } else if (opts.bossId === 'ripsnarl') {
-      // 左手副海盗弯刀
-      b.line(offX, 60 + wy, offX + Math.round(cos * 5), 26 + wy, '#64748b', 4);
-      b.line(offX, 58 + wy, offX + Math.round(cos * 5) + 1, 27 + wy, '#e2e8f0', 2);
-      b.ellipse(offX, 59 + wy, 5, 3, '#eab308');
+      // 左手副海盗弯刀（短柄剑锚点：握持点在底端 5%，绕手旋转）
+      const seg = computeVerticalWeaponFromHand(offX, 59 + wy, 35, Math.round(cos * 5), 'sword');
+      const guard = seg.at(0.1);
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#64748b', 4);
+      b.line(guard.x, guard.y, seg.tipX + 1, seg.tipY + 1, '#e2e8f0', 2);
+      b.ellipse(guard.x, guard.y, 5, 3, '#eab308');
     } else if (opts.bossId === 'cookie' && !casting) {
-      // 左手大木勺/汤勺
-      b.line(offX, 62 + wy, offX, 33 + wy, '#92400e', 2);
-      b.ellipse(offX, 30 + wy, 4.5, 5.5, '#b45309');
-      b.ellipse(offX - 1, 29 + wy, 2.5, 3.2, '#d97706');
+      // 左手大木勺/汤勺（短柄锤锚点：握持点在底端 5%，绕手旋转）
+      const seg = computeVerticalWeaponFromHand(offX, 58 + wy, 30, Math.round(cos * 3), 'mace');
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#92400e', 2);
+      b.ellipse(seg.tipX, seg.tipY - 2, 4.5, 5.5, '#b45309');
+      b.ellipse(seg.tipX - 1, seg.tipY - 3, 2.5, 3.2, '#d97706');
     } else if (opts.bossId === 'vanessa') {
-      // 左手副弯月淬毒匕首
+      // 左手副弯月淬毒匕首（短柄匕首锚点：握持点在底端 5%，绕手旋转）
       const vx = casting ? frontCastX + 5 : offX;
       const vy = casting ? 48 + bob : 55 + wy;
-      const tipX = vx - (casting ? 14 : 6);
-      const tipY = vy - 16;
-      b.line(vx, vy + 4, tipX, tipY, '#64748b', 3);
-      b.line(vx, vy + 3, tipX, tipY, '#e2e8f0', 1);
-      b.rect(tipX - 1, tipY, 3, 3, '#4ade80');
-      b.rect(vx - 3, vy + 3, 6, 2, '#f59e0b');
+      const seg = computeVerticalWeaponFromHand(vx, vy, 22, casting ? -14 : -6, 'dagger', 18);
+      const guard = seg.at(0.14);
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#64748b', 3);
+      b.line(guard.x, guard.y, seg.tipX, seg.tipY, '#e2e8f0', 1);
+      b.rect(seg.tipX - 1, seg.tipY, 3, 3, '#4ade80');
+      b.rect(guard.x - 3, guard.y, 6, 2, '#f59e0b');
       b.rect(vx - 1, vy + 5, 2, 5, '#7f1d1d');
     }
   };
@@ -1739,6 +1750,43 @@ export function renderDmAddPixel(
     const lampSway = Math.round(Math.sin(opts.timeMs * 0.019));
     const lampGlow = Math.floor(opts.timeMs / 140) % 2;
 
+    if (Math.abs(cos) > 0.65) {
+      // 纯侧身专绘（保留原正/背面不变）：侧身迈步工靴、窄粗麻短衫、侧面矿灯帽与叼烟侧脸、朝 sd 挥劈铁镐
+      const sd = cos >= 0 ? 1 : -1;
+      const rearLegX = midX - sd * 2 - Math.round(lStride * 0.8);
+      const frontLegX = midX + sd * 2 + Math.round(rStride * 0.8);
+      b.rect(rearLegX - 2, 52 + bob - Math.round(lLift * 3), 4, 12, '#1f1d20');
+      b.rect(rearLegX - 2, 61 + bob - Math.round(lLift * 3), 5, 3, '#290d03');
+      b.rect(frontLegX - 2, 52 + bob - Math.round(rLift * 3), 4, 12, '#27272a');
+      b.rect(frontLegX - 2, 61 + bob - Math.round(rLift * 3), 5, 3, '#3b1506');
+      // 侧身破旧粗麻短衫 + 皮带与腰侧小布袋
+      b.rect(midX - 5, 35 + bob, 10, 16, '#8c7a5b');
+      b.rect(sd > 0 ? midX + 1 : midX - 5, 35 + bob, 4, 15, '#c7a474');
+      b.px(midX + sd * 2, 39 + bob, '#991b1b');
+      b.rect(midX - 5, 48 + bob, 10, 2.5, '#451a03');
+      b.rect(midX - sd * 4 - 1, 50 + bob, 3, 3.5, '#a89675');
+      // 侧身灰黄面孔 + 矿灯帽（油灯在额前 sd 侧） + 叼烟侧嘴
+      b.ellipse(midX, 24 + bob, 7.2, 7.4, '#c7a474');
+      b.rect(midX + sd * 5, 24 + bob, 2, 3, '#c7a474');
+      b.ellipse(midX, 17 + bob, 8.2, 3.6, '#57534e');
+      const lx = midX + sd * 3 + lampSway;
+      b.rect(lx - 1, 13 + bob, 3, 3, '#b45309');
+      b.px(lx, 12 + bob - lampGlow, '#fef08a');
+      b.rect(midX + sd * 3, 22 + bob, 2, 2, '#09090b');
+      b.px(midX + sd * 3, 22 + bob, '#f87171');
+      // 叼在侧嘴的香烟与火星
+      b.rect(midX + sd * 6 - (sd > 0 ? 0 : 4), 26 + bob, 4, 1.5, '#f5f5f4');
+      b.px(midX + sd * 10, 26 + bob, '#fde047');
+      // 侧身挥劈沉重铁镐（朝 sd 方向挥出）
+      const handX = midX + sd * 7;
+      const handY = 46 + bob - armSwing;
+      b.line(midX, 38 + bob, handX, handY, '#c7a474', 3);
+      const tipX = Math.round(handX + sd * Math.sin(pickAngle) * 20);
+      const tipY = Math.round(handY - Math.cos(pickAngle) * 20 + swing * 0.5);
+      b.line(handX, handY, tipX, tipY, '#5c2d0c', 2.5);
+      b.line(tipX - sd * 4, tipY - 3, tipX + sd * 5, tipY + 3, '#94a3b8', 2);
+      b.px(tipX + sd * 5, tipY + 3, '#ffffff');
+    } else {
     // 瘦削结实双腿交替迈步走动、抬脚、前后摆动、裤腿矿灰尘土与粗皮工靴
     const lLegX = midX - 6 + lStride;
     const lLegY = 52 + bob - Math.round(lLift * 4.2);
@@ -1910,6 +1958,7 @@ export function renderDmAddPixel(
       b.px(rPickX + 2, rPickY - 2, '#fb923c');
       b.px(rPickX + 3, rPickY + 1, '#fde047');
     }
+    }
   } else {
     // 地精技师（绿皮大尖耳 + 蓝光焊工护目镜 + 强皮革纹理工装、金属纽扣 + 邪恶坏笑嘴脸 + 挥动重型铁锤）
     const hammer = Math.round(Math.sin(opts.timeMs * 0.014) * 2);
@@ -2029,10 +2078,20 @@ export function renderDmPropPixel(
   cy: number,
   propId: DmPropId,
   timeMs: number,
-  scale = 2.2
+  scale = 2.2,
+  anchor: 'center' | 'bottom-center' = 'bottom-center'
 ) {
   const W = 80;
   const H = 64;
+  const baseRowY =
+    propId === 'dm_firewall'
+      ? 51
+      : propId === 'dm_sticky_bomb'
+        ? 48
+        : propId === 'dm_good_food'
+          ? 39
+          : 44;
+  const offsetY = anchor === 'bottom-center' ? Math.round((H - baseRowY) * scale) : 0;
   const animBucket = computeAnimBucket(timeMs, 100, 12);
   const bucketTimeMs = animBucket * 100;
 
@@ -2043,6 +2102,8 @@ export function renderDmPropPixel(
     width: W,
     height: H,
     scale,
+    anchor,
+    offsetY,
     namespace: 'dm_prop',
     modelId: propId,
     modelVersion: 'dm-prop-v1',
@@ -2145,33 +2206,22 @@ export function renderDmPropPixel(
     const sparkY = 19 - pulse;
     b.rect(sparkX - 1, sparkY - 1, 3, 3, '#f97316');
     b.px(sparkX, sparkY, '#ffffff');
-    // 仅在炸弹实体区域叠加整体半透明红闪，下方地面警戒虚线与地形图层不闪
-    const flash = makePixBuf(W, H);
-    flash.ellipse(midX, 38, 10.5, 9.5, `rgba(255, 68, 68, ${hitAlpha})`);
-    flash.rect(midX - 3, 27, 6, 3, `rgba(255, 68, 68, ${hitAlpha})`);
-    const outlined = applyPixelOutline(b.canvas, '#0b0e14');
-    ctx.save();
-    ctx.imageSmoothingEnabled = false;
-    const dw = Math.round(W * scale);
-    const dh = Math.round(H * scale);
-    const dx = Math.round(cx - dw / 2);
-    const dy = Math.round(cy - dh / 2);
-    ctx.drawImage(outlined, 0, 0, W, H, dx, dy, dw, dh);
-    ctx.drawImage(flash.canvas, 0, 0, W, H, dx, dy, dw, dh);
-    ctx.restore();
-    return;
-  } else if (propId === 'dm_good_food') {
-    for (let i = 0; i < 28; i++) {
-      const a = (i / 28) * Math.PI * 2;
-      b.px(midX + Math.cos(a) * 26, 44 + Math.sin(a) * 11, i % 3 === 0 ? '#bbf7d0' : '#4ade80');
+    // 在炸弹本体叠加警示红闪（保留地面虚线不闪，且正常返回缓存画布，避免早退导致后续帧不绘制）
+    b.ellipse(midX, 38, 10.5, 9.5, `rgba(255, 68, 68, ${hitAlpha})`);
+    b.rect(midX - 3, 27, 6, 3, `rgba(255, 68, 68, ${hitAlpha})`);
+    if (pulse) {
+      b.px(midX + 2, 37, '#ef4444');
+      b.px(midX - 1, 40, '#f87171');
     }
-    // 鸡腿与可乐轻微上下浮动（去掉身后多余一摊肉/盘底杂块，只保留鸡腿和可乐）
+  } else if (propId === 'dm_good_food') {
+    // 地面光圈由权威 general_ring 统一绘制（避免像素圈与光圈覆盖范围不一致）
+    // 鸡腿与可乐轻微上下浮动，垂直居中对齐画布圆心 (midY = 32)
     const legBob = Math.round(Math.sin(t * Math.PI * 2) * 1.4);
     const colaBob = Math.round(Math.cos(t * Math.PI * 2 + 0.8) * 1.2);
 
     // 烤鸡腿（左侧：肉块 + 焦脆高光 + 骨柄与骨节）
     const legX = midX - 8;
-    const legY = 41 + legBob;
+    const legY = 32 + legBob;
     b.ellipse(legX, legY, 7.5, 5, '#9a3412');
     b.ellipse(legX - 1.5, legY - 1.2, 5.2, 3, '#ea580c');
     b.px(legX - 2.5, legY - 1.8, '#fb923c');
@@ -2182,7 +2232,7 @@ export function renderDmPropPixel(
 
     // 可乐罐/饮料杯（右侧：深棕可乐色、红色罐身/拉环与气泡）
     const colaX = midX + 8;
-    const colaY = 42 + colaBob;
+    const colaY = 33 + colaBob;
     b.rect(colaX - 4, colaY - 10, 8, 11, '#7f1d1d');
     b.rect(colaX - 3, colaY - 9, 2, 9, '#ef4444');
     b.rect(colaX - 3.5, colaY - 5, 7, 3, '#451a03');
@@ -2191,26 +2241,23 @@ export function renderDmPropPixel(
     b.px(colaX + 1, colaY - 11.5, '#f8fafc'); // 拉环高光
 
     const rise = Math.floor(t * 14);
-    b.rect(midX - 8, 27 - rise, 2, 2, '#86efac');
-    b.rect(midX + 6, 25 - ((rise + 7) % 14), 2, 2, '#fef08a');
+    b.rect(midX - 8, 18 - rise, 2, 2, '#86efac');
+    b.rect(midX + 6, 16 - ((rise + 7) % 14), 2, 2, '#fef08a');
   } else {
-    for (let i = 0; i < 28; i++) {
-      const a = (i / 28) * Math.PI * 2;
-      b.px(midX + Math.cos(a) * 26, 44 + Math.sin(a) * 11, i % 3 === 0 ? '#d8b4fe' : '#a855f7');
-    }
-    b.ellipse(midX, 45, 16, 8, '#27272a');
-    b.px(midX - 9, 46, '#52525b');
-    b.px(midX + 9, 46, '#3f3f46');
-    b.ellipse(midX, 40, 14, 7, '#581c87');
+    // 坏食物：地面光圈由权威 general_ring 统一绘制，食物主体居中于画布圆心 (midY = 32)
+    b.ellipse(midX, 36, 16, 8, '#27272a');
+    b.px(midX - 9, 37, '#52525b');
+    b.px(midX + 9, 37, '#3f3f46');
+    b.ellipse(midX, 31, 14, 7, '#581c87');
 
     // 坏食物 ☠️ 液面动画波纹与扩散涟漪
     const waveA = Math.round(Math.sin(t * Math.PI * 2) * 1.4);
     const waveB = Math.round(Math.cos(t * Math.PI * 2 + 1.2) * 1.2);
     const rippleP = (t * 2) % 1;
-    b.ellipse(midX + waveA * 0.5, 39 + waveB * 0.3, 11, 5, '#84cc16');
-    b.ellipse(midX - waveB * 0.5, 39.5 - waveA * 0.3, 7.5, 3.2, '#a3e635');
-    b.hline(midX - 8 + waveA, midX + 2 + waveA, 38.5, '#bef264');
-    b.hline(midX - 2 - waveB, midX + 8 - waveB, 40.5, '#65a30d');
+    b.ellipse(midX + waveA * 0.5, 30 + waveB * 0.3, 11, 5, '#84cc16');
+    b.ellipse(midX - waveB * 0.5, 30.5 - waveA * 0.3, 7.5, 3.2, '#a3e635');
+    b.hline(midX - 8 + waveA, midX + 2 + waveA, 29.5, '#bef264');
+    b.hline(midX - 2 - waveB, midX + 8 - waveB, 31.5, '#65a30d');
 
     const ripRx = Math.max(3, Math.round(4 + rippleP * 9));
     const ripRy = Math.max(1.5, Math.round(1.6 + rippleP * 3.2));
@@ -2219,19 +2266,19 @@ export function renderDmPropPixel(
       const ang = (s / 18) * Math.PI * 2;
       b.px(
         Math.round(midX + Math.cos(ang) * ripRx),
-        Math.round(39.5 + Math.sin(ang) * ripRy),
+        Math.round(30.5 + Math.sin(ang) * ripRy),
         s % 2 === 0 ? '#bef264' : '#d8b4fe'
       );
     }
 
-    b.px(midX - 4 + waveA, 39, '#bef264');
-    b.px(midX + 3 - waveB, 40, '#3f6212');
-    b.line(midX + 4, 38, midX + 13, 30, '#4d7c0f', 3);
-    b.px(midX + 13, 29, '#a3e635');
+    b.px(midX - 4 + waveA, 30, '#bef264');
+    b.px(midX + 3 - waveB, 31, '#3f6212');
+    b.line(midX + 4, 29, midX + 13, 21, '#4d7c0f', 3);
+    b.px(midX + 13, 20, '#a3e635');
     const rise = Math.floor(t * 14);
-    b.ellipse(midX - 5, 31 - rise, 2.5, 2.5, '#c084fc');
-    b.px(midX - 6, 30 - rise, '#f3e8ff');
-    b.ellipse(midX + 3, 28 - ((rise + 7) % 14), 2, 2, '#a3e635');
+    b.ellipse(midX - 5, 22 - rise, 2.5, 2.5, '#c084fc');
+    b.px(midX - 6, 21 - rise, '#f3e8ff');
+    b.ellipse(midX + 3, 19 - ((rise + 7) % 14), 2, 2, '#a3e635');
   }
 
       return applyPixelOutline(b.canvas, '#0b0e14');

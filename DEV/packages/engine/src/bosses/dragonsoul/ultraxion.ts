@@ -143,16 +143,7 @@ function applyFadingLight(engine: CombatEngine, boss: Unit, ai: UltraxionAiState
     school: 'SHADOW',
   });
   ai.ultraxFadingLeftMs!.set(target.id, durationMs);
-  engine.emitDbmAlert?.({
-    title: '凋零之光',
-    advice: '点名者到期前点英勇意志离场',
-    voiceText: '点离领域',
-    replaceKey: 'ultraxion_fading_light',
-    severity: 'CRITICAL',
-    spellId: FADING_LIGHT_SPELL_ID,
-    bossId: boss.id,
-    source: 'ENCOUNTER',
-  });
+  // 不再全局播报「点离领域」DBM，避免暮光时刻尚未读条时误导玩家提前浪费英勇意志 CD
   engine.effectsManager?.addFloatingText({
     targetId: target.id,
     text: '⚠️ 凋零之光！到期前离开暮光领域！',
@@ -242,6 +233,17 @@ export const UltraxionEncounter: BossEncounterModule = {
             radius: 300,
             colorHex: '#7C3AED',
             remainingMs: 1400,
+          });
+          engine.logCombatAction?.({
+            actorId: boss.id,
+            spellId: 'hour_of_twilight',
+            spellName: '暮光时刻',
+            kind: 'CAST_LAND',
+            x: bPos.x,
+            y: bPos.y,
+            radius: 300,
+            targetId: null,
+            visualTone: 'ENEMY',
           });
           const living = livingFriendlies(engine);
           const soakIds = new Set(ai.ultraxSoakIds || []);
@@ -364,6 +366,17 @@ export const UltraxionEncounter: BossEncounterModule = {
           radius: 280,
           colorHex: '#6D28D9',
           remainingMs: 5000,
+        });
+        engine.logCombatAction?.({
+          actorId: boss.id,
+          spellId: 'hour_of_twilight',
+          spellName: '暮光时刻',
+          kind: 'CAST_START',
+          x: bPos.x,
+          y: bPos.y,
+          radius: 280,
+          targetId: null,
+          visualTone: 'ENEMY',
         });
         const living = livingFriendlies(engine);
         const soakCount = living.length >= 15 ? 5 : Math.min(2, living.length);

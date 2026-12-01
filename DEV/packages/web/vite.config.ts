@@ -122,6 +122,20 @@ function artResourcesPlugin(): Plugin {
                 }
                 fs.renameSync(skillVfxJsonPath, backupFullPath);
                 backupFile = candidate;
+
+                // 只保留最近 10 份 skillVfxBindings.backup-*.json 备份，自动清理更早的备份
+                try {
+                  const backupDir = path.dirname(skillVfxJsonPath);
+                  const backups = fs
+                    .readdirSync(backupDir)
+                    .filter((f) => /^skillVfxBindings\.backup-.*\.json$/i.test(f))
+                    .sort((a, b) => b.localeCompare(a));
+                  for (const oldFile of backups.slice(10)) {
+                    fs.unlinkSync(path.join(backupDir, oldFile));
+                  }
+                } catch {
+                  // ignore cleanup errors
+                }
               }
 
               fs.writeFileSync(skillVfxJsonPath, JSON.stringify(parsed, null, 2) + '\n', 'utf-8');
@@ -180,6 +194,24 @@ function artResourcesPlugin(): Plugin {
         }
         next();
       });
+    },
+
+    handleHotUpdate({ file, server }) {
+      const norm = path.resolve(file);
+      const skillVfxJsonPath = path.resolve(__dirname, 'src/combat/skillVfxBindings.json');
+      if (
+        norm === skillVfxJsonPath ||
+        /skillVfxBindings\..*\.json$/i.test(path.basename(norm))
+      ) {
+        const mods = server.moduleGraph.getModulesByFile(norm);
+        if (mods) {
+          mods.forEach((mod) => {
+            server.moduleGraph.invalidateModule(mod);
+          });
+        }
+        // 阻止审批页自动保存 skillVfxBindings.json 时触发全页刷新打断编辑
+        return [];
+      }
     },
 
     // In build mode, copy all ART/resources (including pixelized .jpg/.svg) to dist/ART/resources and generate manifest

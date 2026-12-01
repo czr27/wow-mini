@@ -5,6 +5,49 @@ import { isValidLifebloomTarget } from './UnitSpawn.js';
 const auraTemplates: Map<string, Omit<Buff, 'id' | 'sourceUnitId' | 'targetUnitId' | 'remainingMs' | 'tickElapsedMs' | 'stacks'>> = new Map();
 
 /**
+ * 团队常驻/光环类 Buff：即使来自不同施法者，同一目标身上也只能保留 1 个；
+ * 后施加者覆盖前者的倒计时与施法者；若权威端消费时发现多个同类 Buff，自动驱散旧的保留新的。
+ */
+export const UNIQUE_RAID_BUFF_SPELL_IDS = new Set<string>([
+  'mark_of_the_wild',
+  'motw',
+  'druid_mark_of_the_wild',
+  'blessing_of_kings',
+  'paladin_blessing_of_kings',
+  'blessing_of_might',
+  'paladin_blessing_of_might',
+  'power_word_fortitude',
+  'pw_fortitude',
+  'priest_power_word_fortitude',
+  'arcane_brilliance',
+  'mage_arcane_brilliance',
+  'horn_of_winter',
+  'dk_horn_of_winter',
+  'battle_shout',
+  'warrior_battle_shout',
+  'blood_pact',
+  'roar_of_courage',
+  'strength_of_earth',
+  'abominations_might',
+  'shadow_protection',
+  'dark_intent',
+  'spirit_link',
+  'spirit_link_totem',
+  'mana_tide',
+  'mana_tide_totem',
+  'windfury',
+  'windfury_totem',
+]);
+
+export function isUniqueRaidBuff(spellId: string, tags?: AuraTag[]): boolean {
+  if (UNIQUE_RAID_BUFF_SPELL_IDS.has((spellId || '').toLowerCase())) return true;
+  if (tags && (tags.includes('RAID_BUFF' as AuraTag) || tags.includes('STANDING_BUFF' as AuraTag))) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * [E-05] AuraManager — Buff/HoT/DoT 管理器
  *
  * - addBuff / removeBuff / removeAllAuras
@@ -54,9 +97,28 @@ export class AuraManager {
       }
     }
 
-    const existing = target.buffs.find(b => b.spellId === partial.spellId && b.sourceUnitId === partial.sourceUnitId);
+    const uniqueAcrossCasters = isUniqueRaidBuff(partial.spellId, partial.tags);
+    if (uniqueAcrossCasters) {
+      // 同类团队 Buff 跨施法者唯一：驱散并覆盖目标身上已有的一切旧实例，保留最新施法者与倒计时
+      const dupes = target.buffs.filter(b => b.spellId === partial.spellId);
+      if (dupes.length > 1) {
+        // 仅保留最后一个，驱散多余旧实例
+        for (let i = 0; i < dupes.length - 1; i++) {
+          const idx = target.buffs.indexOf(dupes[i]);
+          if (idx !== -1) target.buffs.splice(idx, 1);
+        }
+      }
+    }
+
+    const existing = uniqueAcrossCasters
+      ? target.buffs.find(b => b.spellId === partial.spellId)
+      : target.buffs.find(b => b.spellId === partial.spellId && b.sourceUnitId === partial.sourceUnitId);
 
     if (existing) {
+      if (uniqueAcrossCasters) {
+        existing.sourceUnitId = partial.sourceUnitId;
+        existing.durationMs = partial.durationMs || existing.durationMs;
+      }
       const maxStacks = Math.max(1, existing.maxStacks || partial.maxStacks || 1);
       existing.maxStacks = maxStacks;
       // Absolute stacks (>1) SET layers (bone shield 6, network APPLY_BUFF); else +1 under max.
@@ -183,10 +245,53 @@ export class AuraManager {
     return true;
   }
 
+  /**
+   * 权威消费去重：若同一单位身上同时存在两个或以上同类唯一团队 Buff（如不同德鲁伊同时上报野性印记），
+   * 自动驱散旧的（较早/剩余时间更短的），仅保留最新的。
+   */
+  deduplicateUniqueRaidBuffs(unit: Unit): number {
+    if (!unit.buffs || unit.buffs.length < 2) return 0;
+    const latestIdxBySpell = new Map<string, number>();
+    for (let i = 0; i < unit.buffs.length; i++) {
+      const b = unit.buffs[i];
+      if (!isUniqueRaidBuff(b.spellId, b.tags)) continue;
+      const key = (b.spellId || '').toLowerCase();
+      const prevIdx = latestIdxBySpell.get(key);
+      if (prevIdx === undefined) {
+        latestIdxBySpell.set(key, i);
+      } else {
+        const prev = unit.buffs[prevIdx];
+        // 保留剩余时间更长者（同时间则保留后入队的新实例）
+        if ((b.remainingMs ?? 0) >= (prev.remainingMs ?? 0)) {
+          latestIdxBySpell.set(key, i);
+        }
+      }
+    }
+    let removedCount = 0;
+    for (let i = unit.buffs.length - 1; i >= 0; i--) {
+      const b = unit.buffs[i];
+      if (!isUniqueRaidBuff(b.spellId, b.tags)) continue;
+      const key = (b.spellId || '').toLowerCase();
+      if (latestIdxBySpell.get(key) !== i) {
+        const [removed] = unit.buffs.splice(i, 1);
+        removedCount++;
+        this.engine.emitEvent({
+          kind: 'BUFF_REMOVED',
+          sourceId: removed.sourceUnitId,
+          targetId: unit.id,
+          spellId: removed.spellId,
+          timestamp: this.engine.elapsed,
+        });
+      }
+    }
+    return removedCount;
+  }
+
   // ── Tick loop ─────────────────────────────────────────────────
   tickAll(units: Map<string, Unit>, deltaMs: number): void {
     for (const unit of units.values()) {
       if (!unit.isAlive) continue;
+      this.deduplicateUniqueRaidBuffs(unit);
       this.tickUnit(unit, deltaMs);
     }
   }

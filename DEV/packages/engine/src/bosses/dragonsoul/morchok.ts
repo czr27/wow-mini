@@ -246,6 +246,8 @@ export const MorchokEncounter: BossEncounterModule = {
           advice: '靠近共鸣水晶减伤',
           voiceText: '靠近水晶',
           severity: 'WARN',
+          preWarnMs: 0,
+          announceOnCast: false,
         },
         execute: (boss, engine) => {
           if (ai.morchokPhase === 'black_blood') return;
@@ -281,6 +283,18 @@ export const MorchokEncounter: BossEncounterModule = {
             colorHex: '#FACC15',
             remainingMs: 12_000,
             tickValue: 0,
+          });
+          // 仅在水晶真正生成后触发 DBM 语音与横幅，避免黑血期或读条前误报/错位
+          engine.emitDbmAlert?.({
+            title: '共鸣水晶出现',
+            advice: '靠近共鸣水晶减伤',
+            voiceText: '靠近水晶',
+            replaceKey: 'morchok_crystal',
+            severity: 'WARN',
+            spellId: RESONATING_CRYSTAL_SPELL_ID,
+            bossId: boss.id,
+            source: 'ENCOUNTER',
+            bypassDedupe: true,
           });
           for (const id of linked) {
             const targetUnit = living.find(x => x.id === id);

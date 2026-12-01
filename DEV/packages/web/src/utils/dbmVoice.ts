@@ -2,7 +2,7 @@ import { duckBgmForVoice } from './bgmManager.js';
 
 const STORAGE_KEY = 'cata_dbm_voice_volume';
 export const DEFAULT_DBM_VOICE_VOLUME = 0.9;
-const VOICE_DEDUPE_MS = 7000;
+const VOICE_DEDUPE_MS = 2000;
 
 let cachedDbmVolume: number | null = null;
 const spokenAtByPhrase = new Map<string, number>();

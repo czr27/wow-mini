@@ -39,6 +39,7 @@ import {
   resolveCombatDisplayPrefs,
   isEnemyActorUnit,
   getUnitMoveSpeedMultiplier,
+  isUnitWanderCrowdControlled,
   type CombatDisplayPrefs,
   type MazeLayout,
 } from '@cata-raid-sim/engine';
@@ -86,10 +87,16 @@ import { stabilizeFacingFrontBack } from './facingOctant.js';
 
 import { CLASS_COLORS } from '../components/AuthAndCharacterModal.js';
 import {
+  isWrapAroundSplitVfxKind,
   renderPixelVfx,
   type PixelLinkVariant,
   type PixelVfxTheme,
 } from './pixelPaperDoll/pixelVfx.js';
+import {
+  planMultiTargetHops,
+  type VfxAnchorProfile,
+} from './vfxAnchorSystem.js';
+import { getEffectiveVfxDefaultAnchor } from '../combat/skillVfxBindingStore.js';
 import {
   resolveCombatActionPixelVfx,
   resolveMazePlayerVfx,
@@ -352,20 +359,48 @@ export let ROOM_BOSS_SCALE = 1.0;
 export let ROOM_MONSTER_SCALE = 1.0;
 export let ROOM_CHARACTER_SCALE = 1.0;
 
+export const SCENE_DEFAULT_SCALE_MULTIPLIERS: Record<ScaleScene, number> = {
+  maze: 1.0,
+  battle: 1.3,
+};
+
+export function getSceneDefaultScaleMultiplier(scene: ScaleScene): number {
+  return SCENE_DEFAULT_SCALE_MULTIPLIERS[scene] ?? 1.0;
+}
+
 export function getSceneBossScale(scene: ScaleScene): number {
   const mazeMult = scene === 'maze' ? GLOBAL_MAZE_SCALE : 1.0;
-  return SCENE_BASE_SCALES[scene].boss * mazeMult * GLOBAL_BOSS_SCALE * ROOM_BOSS_SCALE;
+  return (
+    SCENE_BASE_SCALES[scene].boss *
+    getSceneDefaultScaleMultiplier(scene) *
+    mazeMult *
+    GLOBAL_BOSS_SCALE *
+    ROOM_BOSS_SCALE
+  );
 }
 
 export function getSceneMonsterScale(scene: ScaleScene): number {
   const mazeMult = scene === 'maze' ? GLOBAL_MAZE_SCALE : 1.0;
-  return SCENE_BASE_SCALES[scene].monster * mazeMult * GLOBAL_MONSTER_SCALE * ROOM_MONSTER_SCALE;
+  return (
+    SCENE_BASE_SCALES[scene].monster *
+    getSceneDefaultScaleMultiplier(scene) *
+    mazeMult *
+    GLOBAL_MONSTER_SCALE *
+    ROOM_MONSTER_SCALE
+  );
 }
 
 export function getSceneCharacterScale(scene: ScaleScene, is20Man = false): number {
   const raidScale = is20Man ? 0.7 : 1.0;
   const mazeMult = scene === 'maze' ? GLOBAL_MAZE_SCALE : 1.0;
-  return SCENE_BASE_SCALES[scene].character * raidScale * mazeMult * GLOBAL_CHARACTER_SCALE * ROOM_CHARACTER_SCALE;
+  return (
+    SCENE_BASE_SCALES[scene].character *
+    getSceneDefaultScaleMultiplier(scene) *
+    raidScale *
+    mazeMult *
+    GLOBAL_CHARACTER_SCALE *
+    ROOM_CHARACTER_SCALE
+  );
 }
 
 export function getMonsterScale(scene: ScaleScene = 'battle'): number {
@@ -3590,8 +3625,19 @@ function drawMazeCavernVignetteScreen(
  * - Player combat move speed: 3.0 (balanced with boss speed, slightly faster for kiting/mechanics)
  * - Player maze traversal speed: 3.0 * MAZE_TRAVERSE_SPEED_SCALE
  */
+const LOGICAL_CANVAS_W = 780;
+const LOGICAL_CANVAS_H = 360;
 const PLAYER_COMBAT_MOVE_SPEED = 3.0;
 const PLAYER_MAZE_MOVE_SPEED = PLAYER_COMBAT_MOVE_SPEED * MAZE_TRAVERSE_SPEED_SCALE;
+
+/** 统一玩家与 AI 移动速度接口：AI 始终复用玩家速度并受光环/减速/加速倍率影响 */
+export function resolveUnitMoveSpeed(
+  unit: Unit | null | undefined,
+  isMaze = false
+): number {
+  const base = isMaze ? PLAYER_MAZE_MOVE_SPEED : PLAYER_COMBAT_MOVE_SPEED;
+  return base * getUnitMoveSpeedMultiplier(unit);
+}
 
 /**
  * 视角调整范围与默认值 [min, max, default]：
@@ -4084,11 +4130,11 @@ export const CombatCanvas: React.FC<Props> = ({
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
+    const scaleX = LOGICAL_CANVAS_W / rect.width;
+    const scaleY = LOGICAL_CANVAS_H / rect.height;
     const sx = (clientX - rect.left) * scaleX;
     const sy = (clientY - rect.top) * scaleY;
-    return viewToWorld(sx, sy, getViewCamera(canvas.width, canvas.height));
+    return viewToWorld(sx, sy, getViewCamera(LOGICAL_CANVAS_W, LOGICAL_CANVAS_H));
   };
   const bossPosRef = useRef<{ x: number; y: number }>({ x: 500, y: 180 });
   const lastBossIdRef = useRef<string | null>(null);
@@ -4522,6 +4568,8 @@ export const CombatCanvas: React.FC<Props> = ({
           dedupeRadius?: number;
           maxRangePx?: number;
           linkVariant?: PixelLinkVariant;
+          anchorProfile?: VfxAnchorProfile;
+          isChainContinuationHop?: boolean;
         }) => {
           const fromPos = resolveActorFromPos(opts.actorId, opts.fallbackActorPos, opts.isBossActor);
           if (!fromPos) return;
@@ -4553,8 +4601,8 @@ export const CombatCanvas: React.FC<Props> = ({
               ? undefined
               : opts.targetId;
           const isTerrainOrigin = !opts.actorId || act.kind === 'GROUND_PLACE';
-          const hitJitterX = (Math.random() - 0.5) * 0.3;
-          const hitJitterY = (Math.random() - 0.5) * 0.3;
+          const hitJitterX = (Math.random() - 0.5) * 0.4;
+          const hitJitterY = (Math.random() - 0.5) * 0.4;
           const vfxKindStr = String(opts.kind || '');
           const isStraightProjVfx =
             vfxKindStr === 'ranged_arrow' ||
@@ -4582,6 +4630,8 @@ export const CombatCanvas: React.FC<Props> = ({
             hitJitterX,
             hitJitterY,
             linkVariant: opts.linkVariant,
+            anchorProfile: opts.anchorProfile,
+            isChainContinuationHop: opts.isChainContinuationHop,
             startedAtMs: performance.now() + Math.max(0, opts.delayMs ?? 0),
             durationMs: computedDurationMs,
             loop: Boolean(opts.loop),
@@ -4636,24 +4686,32 @@ export const CombatCanvas: React.FC<Props> = ({
           const chainIds: string[] = Array.isArray(act.chainTargetIds)
             ? act.chainTargetIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
             : [];
-          if (resolvedVfx.kind === 'chain_bounce' && chainIds.length > 0) {
+          const effectiveProfile =
+            resolvedVfx.anchorProfile ?? getEffectiveVfxDefaultAnchor(resolvedVfx.kind);
+          const isMultiAnchorVfx =
+            (effectiveProfile.topology === 'multi' ||
+              resolvedVfx.kind === 'chain_bounce' ||
+              resolvedVfx.kind === 'link_tether') &&
+            chainIds.length > 0;
+          if (isMultiAnchorVfx) {
             const isChainHeal =
               resolvedVfx.linkVariant === 'chain_heal' ||
               /chain_heal|治疗链/i.test(spText) ||
               act.visualTone === 'HEAL';
-            const hopDelayStepMs = isChainHeal ? 95 : 70;
             const hopDurationMs = isChainHeal ? 380 : 300;
-            const hops: Array<{ fromId: string; toId: string }> = [];
-            if (actorId && chainIds[0] && actorId !== chainIds[0]) {
-              hops.push({ fromId: actorId, toId: chainIds[0] });
-            }
-            for (let hi = 0; hi < chainIds.length - 1; hi++) {
-              if (chainIds[hi] !== chainIds[hi + 1]) {
-                hops.push({ fromId: chainIds[hi], toId: chainIds[hi + 1] });
-              }
-            }
+            const curAnchorPos =
+              resolveActorFromPos(actorId, actorPos, isTrueBossUnit) ||
+              actorPos ||
+              { x: 0, y: 0 };
+            const hops = planMultiTargetHops({
+              profile: effectiveProfile,
+              actorId,
+              actorPos: curAnchorPos,
+              targetIds: chainIds,
+              getTargetPos: (tid) => resolveTargetToPos({ targetId: tid }, curAnchorPos, false),
+            });
             if (hops.length === 0) {
-              // 仅命中施法者自身（周围 10 码无其他伤员）时播单体治疗水花
+              // 仅命中施法者自身（周围无其他目标）时播单体特效
               spawnDirectionalPixelVfx({
                 prefix: 'vfx_ch_self',
                 kind: isChainHeal ? 'heal_single' : 'ranged_single',
@@ -4666,30 +4724,37 @@ export const CombatCanvas: React.FC<Props> = ({
                 scale: playerFinalScaleRef.current * 1.4,
               });
             } else {
-              hops.forEach((hop, hopIdx) => {
-                const hopDelay = hopIdx * hopDelayStepMs;
+              hops.forEach((hop) => {
                 spawnDirectionalPixelVfx({
-                  prefix: `vfx_ch_${hopIdx}`,
-                  kind: 'chain_bounce',
+                  prefix: `vfx_ch_${hop.hopIndex}`,
+                  kind: resolvedVfx.kind,
                   theme: resolvedVfx.theme,
-                  linkVariant: resolvedVfx.linkVariant ?? (isChainHeal ? 'chain_heal' : 'chain_lightning'),
+                  linkVariant:
+                    resolvedVfx.linkVariant ??
+                    (resolvedVfx.kind === 'chain_bounce'
+                      ? isChainHeal
+                        ? 'chain_heal'
+                        : 'chain_lightning'
+                      : undefined),
+                  anchorProfile: effectiveProfile,
+                  isChainContinuationHop: !hop.isFirstHop,
                   actorId: hop.fromId,
                   targetId: hop.toId,
-                  fallbackActorPos: hopIdx === 0 ? actorPos : null,
-                  isBossActor: isTrueBossUnit && hopIdx === 0,
+                  fallbackActorPos: hop.isFirstHop ? actorPos : null,
+                  isBossActor: isTrueBossUnit && hop.isFirstHop,
                   durationMs: hopDurationMs,
-                  delayMs: hopDelay,
+                  delayMs: hop.delayMs,
                   scale: resolvedVfx.scaleMult,
                 });
                 if (isChainHeal) {
                   spawnDirectionalPixelVfx({
-                    prefix: `vfx_ch_hit_${hopIdx}`,
+                    prefix: `vfx_ch_hit_${hop.hopIndex}`,
                     kind: 'heal_single',
                     theme: 'nature',
                     actorId: hop.fromId,
                     targetId: hop.toId,
                     durationMs: 320,
-                    delayMs: hopDelay + 110,
+                    delayMs: hop.delayMs + 110,
                     scale: playerFinalScaleRef.current * 1.2,
                   });
                 }
@@ -4709,6 +4774,7 @@ export const CombatCanvas: React.FC<Props> = ({
               kind: resolvedVfx.kind,
               theme: resolvedVfx.theme,
               linkVariant: resolvedVfx.linkVariant,
+              anchorProfile: effectiveProfile,
               actorId,
               targetId: act.targetId,
               targetX: act.x,
@@ -4826,6 +4892,8 @@ export const CombatCanvas: React.FC<Props> = ({
       hitJitterX?: number;
       hitJitterY?: number;
       linkVariant?: PixelLinkVariant;
+      anchorProfile?: VfxAnchorProfile;
+      isChainContinuationHop?: boolean;
       startedAtMs: number;
       durationMs: number;
       loop: boolean;
@@ -4930,7 +4998,8 @@ export const CombatCanvas: React.FC<Props> = ({
         liveFrom: { x: number; y: number },
         liveTo: { x: number; y: number },
         progBucket: number,
-        isDynamicLink: boolean
+        isDynamicLink: boolean,
+        renderPass: 'full' | 'back' | 'front' = 'full'
       ) => {
         const fromSp = worldToView(liveFrom.x, liveFrom.y, viewCam);
         const toSp = worldToView(liveTo.x, liveTo.y, viewCam);
@@ -4984,6 +5053,8 @@ export const CombatCanvas: React.FC<Props> = ({
           fromIsTerrain: hv.fromIsTerrain,
           hitJitterX: hv.hitJitterX,
           hitJitterY: hv.hitJitterY,
+          anchorProfile: hv.anchorProfile,
+          isChainContinuationHop: hv.isChainContinuationHop,
         });
         const actorTierForGm: 'player' | 'boss' | 'add' =
           fromUnit?.unitKind === 'BOSS' ||
@@ -5017,8 +5088,10 @@ export const CombatCanvas: React.FC<Props> = ({
             ? resolveAoeParticlePixelScale(charRefScale, zoomMul)
             : isRadiusSizedAoe
               ? Math.max(0.25, (hv.groundRadiusPx! * zoomMul) / 36)
-              : isTargetWidthVfx && toAnchor
-                ? Math.max(0.25, toAnchor.bodyWidthPx / 44)
+              : hv.kind === 'heal_single' && toAnchor
+                ? Math.max(0.25, toAnchor.bodyWidthPx / 26)
+                : isTargetWidthVfx && toAnchor
+                  ? Math.max(0.25, toAnchor.bodyWidthPx / 44)
                 : isDynamicLink
                   ? Math.round(Math.min(12, Math.max(0.55, Math.max(hv.scale, entityTierBaseScale) * 0.72 * zoomMul)) * 20) / 20
                   : Math.round(Math.min(12, Math.max(0.35, Math.max(hv.scale, entityTierBaseScale) * 0.65 * zoomMul)) * 20) / 20;
@@ -5029,12 +5102,13 @@ export const CombatCanvas: React.FC<Props> = ({
           const headT = Math.min(1, fastT / 0.72);
           if (headT > 0.02 && headT < 0.995) {
             const trailColors: Record<string, [string, string]> = {
-              fire: ['#fb923c', '#fef08a'],
+              fire: ['#ef4444', '#fed7aa'],
               frost: ['#38bdf8', '#e0f2fe'],
               nature: ['#4ade80', '#dcfce7'],
               holy: ['#facc15', '#fef9c3'],
               shadow: ['#a855f7', '#f3e8ff'],
-              physical: ['#cbd5e1', '#f8fafc'],
+              physical: ['#a89078', '#f5efe6'],
+              defense: ['#e2e8f0', '#ffffff'],
             };
             const [outerCol, coreCol] = trailColors[hv.theme] ?? trailColors.physical;
             const segs = qualitySpec.trajectoryFineSegments;
@@ -5086,6 +5160,7 @@ export const CombatCanvas: React.FC<Props> = ({
           timeMs: isDynamicLink ? nowMs : bucketedTimeMs,
           scale: effScale,
           radiusPx: isRadiusSizedAoe ? hv.groundRadiusPx! * zoomMul * gmScaleMult : undefined,
+          renderPass,
         });
       };
 
@@ -5095,6 +5170,7 @@ export const CombatCanvas: React.FC<Props> = ({
           const rawProg = elapsed / Math.max(1, hv.durationMs);
           const progress = hv.loop ? rawProg % 1 : Math.min(1, rawProg);
           const isDynamicLink = hv.kind === 'chain_bounce' || hv.kind === 'link_tether';
+          const isSplitWrap = isWrapAroundSplitVfxKind(hv.kind);
           const progBucket =
             qualitySpec.quality >= 80
               ? progress
@@ -5104,13 +5180,47 @@ export const CombatCanvas: React.FC<Props> = ({
                 : Math.round(progress * qualitySpec.vfxProgressBuckets) /
                   qualitySpec.vfxProgressBuckets;
           const liveFrom =
-            isDynamicLink || hv.kind === 'ranged_single'
+            isDynamicLink || hv.kind === 'ranged_single' || isSplitWrap
               ? resolveLiveWorldPos(hv.fromUnitId, hv.fromX, hv.fromY)
               : { x: hv.fromX, y: hv.fromY };
           const liveTo =
-            isDynamicLink || hv.kind === 'heal_single'
+            isDynamicLink || hv.kind === 'heal_single' || isSplitWrap
               ? resolveLiveWorldPos(hv.toUnitId, hv.toX, hv.toY)
               : { x: hv.toX, y: hv.toY };
+
+          if (isSplitWrap) {
+            // 横扫 / 旋风按锚点物深度拆分为两层：后半圈在锚点物背后（被角色遮挡），前半圈在锚点物前方
+            const anchorWorld = hv.kind === 'melee_spear_aoe' ? liveFrom : liveTo;
+            const anchorDepth = depthOpts.resolveDepthAt(anchorWorld.x, anchorWorld.y);
+            depthOpts.collectDepthItems.push({
+              depth: anchorDepth - 0.02,
+              layerPriority: RENDER_LAYER_PRIORITY.WORLD_ENTITY,
+              preemptionPriority: RENDER_PREEMPTION_PRIORITY.TERRAIN,
+              spawnOrder: hv.startedAtMs,
+              paint: () => {
+                enterScreenSpaceFromIso(ctx, viewCam);
+                ctx.save();
+                paintOneVfx(hv, liveFrom, liveTo, progBucket, isDynamicLink, 'back');
+                ctx.restore();
+                ctx.restore();
+              },
+            });
+            depthOpts.collectDepthItems.push({
+              depth: anchorDepth + 0.02,
+              layerPriority: RENDER_LAYER_PRIORITY.WORLD_ENTITY,
+              preemptionPriority: RENDER_PREEMPTION_PRIORITY.VFX_LIGHT,
+              spawnOrder: hv.startedAtMs + 0.5,
+              paint: () => {
+                enterScreenSpaceFromIso(ctx, viewCam);
+                ctx.save();
+                paintOneVfx(hv, liveFrom, liveTo, progBucket, isDynamicLink, 'front');
+                ctx.restore();
+                ctx.restore();
+              },
+            });
+            continue;
+          }
+
           const vfxDepth = resolveCombatVfxDepth({
             kind: hv.kind,
             fromX: liveFrom.x,
@@ -5131,7 +5241,7 @@ export const CombatCanvas: React.FC<Props> = ({
             paint: () => {
               enterScreenSpaceFromIso(ctx, viewCam);
               ctx.save();
-              paintOneVfx(hv, liveFrom, liveTo, progBucket, isDynamicLink);
+              paintOneVfx(hv, liveFrom, liveTo, progBucket, isDynamicLink, 'full');
               ctx.restore();
               ctx.restore();
             },
@@ -5496,7 +5606,7 @@ export const CombatCanvas: React.FC<Props> = ({
     // 0. Ground Target Placement Confirmation
     if (groundTargetState) {
       const pPos = playerPosRef.current;
-      const inCanvas = clickX >= 30 && clickX <= canvas.width - 30 && clickY >= 30 && clickY <= canvas.height - 30;
+      const inCanvas = clickX >= 30 && clickX <= LOGICAL_CANVAS_W - 30 && clickY >= 30 && clickY <= LOGICAL_CANVAS_H - 30;
       const dist = Math.hypot(clickX - pPos.x, clickY - pPos.y);
       const isAllowed = inCanvas && dist <= groundTargetState.maxRange;
       if (isAllowed) {
@@ -5520,11 +5630,11 @@ export const CombatCanvas: React.FC<Props> = ({
     const canvasRect = canvas.getBoundingClientRect();
     const clickScreenX =
       canvasRect.width > 0
-        ? ((e.clientX - canvasRect.left) * canvas.width) / canvasRect.width
+        ? ((e.clientX - canvasRect.left) * LOGICAL_CANVAS_W) / canvasRect.width
         : 0;
     const clickScreenY =
       canvasRect.height > 0
-        ? ((e.clientY - canvasRect.top) * canvas.height) / canvasRect.height
+        ? ((e.clientY - canvasRect.top) * LOGICAL_CANVAS_H) / canvasRect.height
         : 0;
     const capturedIds = new Set<string>();
     for (const rec of renderedUnitHitRecordsRef.current) {
@@ -5554,7 +5664,7 @@ export const CombatCanvas: React.FC<Props> = ({
       return;
     }
 
-    const viewCam = getViewCamera(canvas.width, canvas.height);
+    const viewCam = getViewCamera(LOGICAL_CANVAS_W, LOGICAL_CANVAS_H);
     const isOpaqueHit = (
       unitId: string,
       worldPos: { x: number; y: number },
@@ -5683,11 +5793,11 @@ export const CombatCanvas: React.FC<Props> = ({
     const canvasRect = canvas.getBoundingClientRect();
     const clickScreenX =
       canvasRect.width > 0
-        ? ((e.clientX - canvasRect.left) * canvas.width) / canvasRect.width
+        ? ((e.clientX - canvasRect.left) * LOGICAL_CANVAS_W) / canvasRect.width
         : 0;
     const clickScreenY =
       canvasRect.height > 0
-        ? ((e.clientY - canvasRect.top) * canvas.height) / canvasRect.height
+        ? ((e.clientY - canvasRect.top) * LOGICAL_CANVAS_H) / canvasRect.height
         : 0;
     const capturedIds = new Set<string>();
     for (const rec of renderedUnitHitRecordsRef.current) {
@@ -5716,7 +5826,7 @@ export const CombatCanvas: React.FC<Props> = ({
       return;
     }
 
-    const viewCam = getViewCamera(canvas.width, canvas.height);
+    const viewCam = getViewCamera(LOGICAL_CANVAS_W, LOGICAL_CANVAS_H);
     type DoubleClickCandidate = { id: string; depth: number; dist: number };
     const candidates: DoubleClickCandidate[] = [];
 
@@ -5913,9 +6023,19 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         syncRemotePositions,
         onNetworkMoveReport,
       } = livePropsRef.current;
-      const width = canvas.width;
-      const height = canvas.height;
       const prefs = displayPrefsRef.current;
+      // HiDPI 超采样画布后备缓冲：逻辑坐标系维持 780x360，物理像素按 DPR 提升至 2.0x~2.5x，消除缩放下角色像素过粗
+      const baseDpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 1;
+      const targetDpr = Math.max(2.0, Math.min(2.5, baseDpr));
+      const backingW = Math.round(LOGICAL_CANVAS_W * targetDpr);
+      const backingH = Math.round(LOGICAL_CANVAS_H * targetDpr);
+      if (canvas.width !== backingW || canvas.height !== backingH) {
+        canvas.width = backingW;
+        canvas.height = backingH;
+      }
+      ctx.setTransform(targetDpr, 0, 0, targetDpr, 0, 0);
+      const width = LOGICAL_CANVAS_W;
+      const height = LOGICAL_CANVAS_H;
       const localPlayerId = units.find((u) => u.isPlayer)?.id ?? null;
       const hitFxFilter = {
         showFriendlyProjectiles: prefs.showFriendlyProjectiles,
@@ -6580,6 +6700,24 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
           playerKnockbackSlideRef.current = null;
           onNetworkMoveReport?.(playerPosRef.current.x, playerPosRef.current.y, true);
         }
+      } else if (pUnit && isUnitWanderCrowdControlled(pUnit)) {
+        // 恐惧/变羊期间：跟随引擎权威在 10 码范围内随机游荡
+        clickTargetRef.current = null;
+        if (pUnit.position) {
+          const dx = pUnit.position.x - playerPosRef.current.x;
+          const dy = pUnit.position.y - playerPosRef.current.y;
+          const d = Math.hypot(dx, dy);
+          if (d > 0.5) {
+            const blend = Math.min(1, rawFrameDeltaMs / 65);
+            playerPosRef.current.x += dx * blend;
+            playerPosRef.current.y += dy * blend;
+            playerMoveDirRef.current = { dx: dx / d, dy: dy / d };
+          } else {
+            playerPosRef.current.x = pUnit.position.x;
+            playerPosRef.current.y = pUnit.position.y;
+          }
+          (pUnit as { isMoving?: boolean }).isMoving = d > 0.5;
+        }
       } else if ((moveX !== 0 || moveY !== 0) && canMove) {
         // Continuous smooth WASD: screen-intent → world (ISO), then normalize
         clickTargetRef.current = null;
@@ -6669,7 +6807,11 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         // Guests already soft-follow host mazeLeadDist above
         const cur = mazeLeadDistRef.current;
         const delta = targetLeadDist - cur;
-        const maxStep = Math.max(3.8 * MAZE_TRAVERSE_SPEED_SCALE, Math.abs(delta) * 0.2 * MAZE_TRAVERSE_SPEED_SCALE);
+        // 严格封顶为迷宫玩家步行速度，杜绝进迷宫初期因 targetLeadDist 领先过大导致飞奔
+        const maxStep = Math.min(
+          PLAYER_MAZE_MOVE_SPEED,
+          Math.max(1.2 * MAZE_TRAVERSE_SPEED_SCALE, Math.abs(delta) * 0.12)
+        );
         if (Math.abs(delta) <= maxStep) mazeLeadDistRef.current = targetLeadDist;
         else mazeLeadDistRef.current = cur + Math.sign(delta) * maxStep;
       }
@@ -7155,7 +7297,26 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         });
 
         // Trash Mobs — ISO upright billboard with depth sorting (screen size unchanged)
+        // 迷宫小怪若距离坦克 ≤ 30 码 (240px)，自动将朝向转向坦克
+        const mazePrimaryTank = units.find(
+          (u) => u.role === 'TANK' && (u.isAlive ?? u.alive) && u.hp > 0
+        );
+        const mazeTankPos = mazePrimaryTank
+          ? mazePrimaryTank.isPlayer
+            ? playerPosRef.current
+            : companionPositionsRef.current[mazePrimaryTank.id] || mazePrimaryTank.position
+          : null;
+        const MAZE_MOB_FACE_TANK_RANGE_PX = 240; // 30 码
         trashMobsRef.current.forEach(mob => {
+          if (!mob.isDead && !mob.isTombstone && mazeTankPos) {
+            const distToTank = Math.hypot(mazeTankPos.x - mob.x, mazeTankPos.y - mob.y);
+            if (distToTank <= MAZE_MOB_FACE_TANK_RANGE_PX && distToTank > 1) {
+              (mob as { facingRad?: number }).facingRad = Math.atan2(
+                mazeTankPos.y - mob.y,
+                mazeTankPos.x - mob.x
+              );
+            }
+          }
           const mobSp = worldToView(mob.x, mob.y, viewCam);
           mazeDepthItems.push({
             depth: mobSp.y,
@@ -7842,28 +8003,7 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
       drawMazeCavernVignetteScreen(ctx, width, height);
       ctx.restore();
 
-      // Layer 2 (right above terrain): Priest & Shaman totems (lightwell / spirit_link / healing_tide / mana_tide / windfury)
-      {
-        const totemEffects = (groundEffects || [])
-          .filter((eff) => eff.kind === 'TOTEM')
-          .map((eff) => ({ eff, depth: viewDepthKey(eff.x, eff.y, viewCam) }));
-        totemEffects.sort((a, b) => a.depth - b.depth);
-        for (const { eff } of totemEffects) {
-          const commonPropId = resolveCommonPropFromGroundSpell(eff.spellId);
-          const propScale = commonPropId === 'lightwell' ? 0.56 : 0.48;
-          withUprightAt(ctx, viewCam, { x: eff.x, y: eff.y }, (sp) => {
-            renderCommonPropPixel(
-              ctx,
-              sp.x,
-              sp.y,
-              commonPropId,
-              spriteAnimTimeMsRef.current,
-              propScale,
-              'bottom-center'
-            );
-          });
-        }
-      }
+      // Priest lightwell & Shaman totems are rendered in the main WORLD_ENTITY depth queue (same layer as adds, lowest preemption priority)
 
       // Active Ground Effects → fill-only AoE rings (no edge stroke) + totem/cone overlays
       const nowFx = performance.now();
@@ -8111,6 +8251,38 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         });
       }
 
+      const healingRainEffects = (groundEffects || []).filter(
+        (g) =>
+          g.kind === 'HEAL_ZONE' &&
+          /healing_rain|治疗之雨/i.test(`${g.spellId || ''}`) &&
+          (g.remainingMs == null || g.remainingMs > 0)
+      );
+
+      for (const hr of healingRainEffects) {
+        const zSp = worldToView(hr.x, hr.y, viewCam);
+        groundDepthDraws.push({
+          depth: zSp.y,
+          paint: () => {
+            enterScreenSpaceFromIso(ctx, viewCam);
+            ctx.save();
+            renderPixelVfx(ctx, {
+              kind: 'ranged_aoe',
+              theme: 'frost',
+              fromX: zSp.x,
+              fromY: zSp.y,
+              toX: zSp.x,
+              toY: zSp.y,
+              progress: (nowFx % 1200) / 1200,
+              timeMs: nowFx,
+              scale: battleCharParticleScale,
+              radiusPx: Math.min(180, (hr.radius || 60) * zoomFactor),
+            });
+            ctx.restore();
+            ctx.restore();
+          },
+        });
+      }
+
       for (const hv of healPixelVfxRef.current) {
         if (hv.kind !== 'boss_ground') continue;
         const elapsed = nowFx - hv.startedAtMs;
@@ -8216,7 +8388,7 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
       // Prune legacy hitFx so old vector/canvas FX never mix in
       pruneHitFx(hitFxRef.current, nowFx);
 
-      const sceneUprightProps: Array<{ depth: number; paint: () => void }> = [];
+      const sceneUprightProps: Array<{ depth: number; preemptionPriority?: number; paint: () => void }> = [];
       for (const effect of groundEffects) {
         const effSpellLower = (effect.spellId || '').toLowerCase();
         const sfkPropForEffect: SfkPropId | null =
@@ -8258,8 +8430,7 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         if (dmPropForEffect) {
           withUprightAt(ctx, viewCam, { x: effect.x, y: effect.y }, (sp) => {
             const propScale = dmPropForEffect === 'dm_firewall' ? 0.56 : 0.88;
-            const propOffsetY = dmPropForEffect === 'dm_firewall' ? 6 * propScale : 0;
-            renderDmPropPixel(ctx, sp.x, sp.y + propOffsetY, dmPropForEffect, spriteAnimTimeMsRef.current, propScale);
+            renderDmPropPixel(ctx, sp.x, sp.y, dmPropForEffect, spriteAnimTimeMsRef.current, propScale, 'bottom-center');
           });
           continue;
         }
@@ -8363,10 +8534,6 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         if (zgPropForEffect) {
           const drawZg = () => {
             withUprightAt(ctx, viewCam, { x: effect.x, y: effect.y }, (sp) => {
-              const isCauldron =
-                zgPropForEffect === 'zg_cauldron_frost' ||
-                zgPropForEffect === 'zg_cauldron_fire' ||
-                zgPropForEffect === 'zg_cauldron_toxic';
               renderZgPropPixel(
                 ctx,
                 sp.x,
@@ -8374,7 +8541,7 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
                 zgPropForEffect,
                 spriteAnimTimeMsRef.current,
                 0.88,
-                isCauldron ? 'bottom-center' : 'center'
+                zgPropForEffect === 'zg_venom_pool' ? 'center' : 'bottom-center'
               );
             });
           };
@@ -8411,29 +8578,33 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         if (dsPropForEffect) {
           const drawDs = () => {
             withUprightAt(ctx, viewCam, { x: effect.x, y: effect.y }, (sp) => {
-              const isShelterPillar = dsPropForEffect === 'ds_pillar';
-              if (isShelterPillar) {
-                ctx.save();
-                ctx.globalAlpha *= 0.5;
-              }
+              const isVoidOrb = dsPropForEffect === 'ds_void_orb';
+              // 分摊撞球放大一倍 (1.76) 并抬高高度；DS 柱子不透明度抄写图腾（100% 不透明）
+              const dsScale = isVoidOrb ? 1.76 : 0.88;
+              const dsOffsetY = isVoidOrb ? -18 : 0;
               renderDsPropPixel(
                 ctx,
                 sp.x,
-                sp.y,
+                sp.y + dsOffsetY,
                 dsPropForEffect,
                 spriteAnimTimeMsRef.current,
-                0.88,
-                dsPropForEffect === 'ds_resonance_crystal' || dsPropForEffect === 'ds_pillar'
+                dsScale,
+                dsPropForEffect === 'ds_resonance_crystal' ||
+                  dsPropForEffect === 'ds_pillar' ||
+                  dsPropForEffect === 'ds_ship_fire'
                   ? 'bottom-center'
                   : 'center'
               );
-              if (isShelterPillar) {
-                ctx.restore();
-              }
             });
           };
-          if (
-            dsPropForEffect === 'ds_pillar' ||
+          if (dsPropForEffect === 'ds_pillar') {
+            // DS 柱子图层优先级与抢占优先级严格抄写图腾
+            sceneUprightProps.push({
+              depth: viewDepthKey(effect.x, effect.y, viewCam),
+              preemptionPriority: RENDER_PREEMPTION_PRIORITY.TOTEM,
+              paint: drawDs,
+            } as any);
+          } else if (
             dsPropForEffect === 'ds_resonance_crystal' ||
             dsPropForEffect === 'ds_void_orb'
           ) {
@@ -8835,6 +9006,67 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         targetX = formationResult.targetPos.x;
         targetY = formationResult.targetPos.y;
 
+        // 2.5 拟人化反应延迟（0~2000ms）：集合/分摊/躲柱子/躲圈时，不同 AI 按真实人类反应时间均匀错峰响应
+        if (runPhase === 'BOSS_COMBAT' && bossUnit && (bossUnit.alive ?? bossUnit.isAlive)) {
+          type AiReactionEntry = {
+            intentKey: string;
+            reactAtMs: number;
+            holdX: number;
+            holdY: number;
+          };
+          const reactionHost = companionFidgetRef as unknown as {
+            __reactionMap?: Record<string, AiReactionEntry>;
+          };
+          if (!reactionHost.__reactionMap) {
+            reactionHost.__reactionMap = {};
+          }
+          const reactionMap = reactionHost.__reactionMap;
+          const isMechanicOrDodge =
+            formationResult.inHazard ||
+            formationResult.reason.includes('副本机制') ||
+            formationResult.reason.includes('保命机制');
+          const intentKey = isMechanicOrDodge
+            ? `${formationResult.tradeOffDecision}|${formationResult.reason}|${formationResult.hazardId ?? ''}`
+            : `${formationResult.tradeOffDecision}|${Math.round(targetX / 64)},${Math.round(targetY / 64)}`;
+          const prevReact = reactionMap[u.id];
+          const distToNewGoal = Math.hypot(targetX - pos.x, targetY - pos.y);
+          if (!prevReact) {
+            reactionMap[u.id] = {
+              intentKey,
+              reactAtMs: nowAiMs,
+              holdX: pos.x,
+              holdY: pos.y,
+            };
+          } else if (prevReact.intentKey !== intentKey) {
+            if (distToNewGoal > 18 || isMechanicOrDodge) {
+              // 均匀覆盖 0~2000ms：约 20% 反应快(50~350ms)，其余自然错峰到 350~2000ms（坦克上限 1100ms）
+              const maxDelayMs = u.role === 'TANK' ? 1100 : 2000;
+              const delayMs =
+                Math.random() < 0.2
+                  ? Math.round(50 + Math.random() * 300)
+                  : Math.round(350 + Math.random() * (maxDelayMs - 350));
+              reactionMap[u.id] = {
+                intentKey,
+                reactAtMs: nowAiMs + delayMs,
+                holdX: pos.x,
+                holdY: pos.y,
+              };
+            } else {
+              reactionMap[u.id] = {
+                intentKey,
+                reactAtMs: nowAiMs,
+                holdX: pos.x,
+                holdY: pos.y,
+              };
+            }
+          }
+          const activeReact = reactionMap[u.id];
+          if (activeReact && nowAiMs < activeReact.reactAtMs) {
+            targetX = activeReact.holdX;
+            targetY = activeReact.holdY;
+          }
+        }
+
         // 3. 多动症：仅在 allowFidget 的可行域内；单次位移 ≤5 码，且不得踏入红圈
         {
           const canFidget =
@@ -8944,7 +9176,9 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         const dist = Math.hypot(dx, dy);
         const wasMoving = !!(u as any).isMoving;
         if (dist > 1) {
-          const maxSpeed = 2.4;
+          // AI 移动速度始终复用玩家速度接口，并按 60fps 基准时间归一化（防止 120/144Hz 高刷屏下 AI 集合速度翻倍）
+          const frameDtScale = Math.min(2.0, Math.max(0.25, rawFrameDeltaMs / 16.667));
+          const maxSpeed = resolveUnitMoveSpeed(u, false) * frameDtScale;
           const step = Math.min(dist, maxSpeed);
           pos.x += (dx / dist) * step;
           pos.y += (dy / dist) * step;
@@ -9317,9 +9551,37 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
         const sprites: DepthSprite[] = sceneUprightProps.map((item, idx) => ({
           ...item,
           layerPriority: RENDER_LAYER_PRIORITY.WORLD_ENTITY,
-          preemptionPriority: RENDER_PREEMPTION_PRIORITY.TERRAIN,
+          preemptionPriority: item.preemptionPriority ?? RENDER_PREEMPTION_PRIORITY.TERRAIN,
           spawnOrder: idx,
         }));
+        // 牧师治疗之井 & 萨满图腾：尺寸缩小 50%（0.28 / 0.24）、不透明（0% 透明）、图层优先级与小怪相同、抢占优先级最低
+        for (const eff of groundEffects || []) {
+          if (eff.kind !== 'TOTEM' || (eff.remainingMs != null && eff.remainingMs <= 0)) continue;
+          const commonPropId = resolveCommonPropFromGroundSpell(eff.spellId);
+          const propScale = (commonPropId === 'lightwell' ? 0.56 : 0.48) * 0.5;
+          const totemDepth = viewDepthKey(eff.x, eff.y, viewCam);
+          sprites.push({
+            depth: totemDepth,
+            layerPriority: RENDER_LAYER_PRIORITY.WORLD_ENTITY,
+            preemptionPriority: RENDER_PREEMPTION_PRIORITY.TOTEM,
+            paint: () => {
+              withUprightAt(ctx, viewCam, { x: eff.x, y: eff.y }, (sp) => {
+                ctx.save();
+                ctx.globalAlpha = 1;
+                renderCommonPropPixel(
+                  ctx,
+                  sp.x,
+                  sp.y,
+                  commonPropId,
+                  spriteAnimTimeMsRef.current,
+                  propScale,
+                  'bottom-center'
+                );
+                ctx.restore();
+              });
+            },
+          });
+        }
         const camMode = viewCam.mode;
         const camYaw = viewCam.yawRad ?? 0;
         const camPitch = viewCam.pitchSin ?? 0.72;
@@ -9523,10 +9785,10 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
                     renderDsPropPixel(
                       ctx,
                       drawSp.x,
-                      drawSp.y - 18,
+                      drawSp.y - 34,
                       'ds_void_orb',
                       unitAnimTimeMs,
-                      0.52,
+                      1.04,
                       'center'
                     );
                   }
@@ -9649,19 +9911,39 @@ const persistentGeneralRingCache = new Map<string, HTMLCanvasElement>();
             layerPriority: RENDER_LAYER_PRIORITY.WORLD_ENTITY,
             preemptionPriority: RENDER_PREEMPTION_PRIORITY.VFX_LIGHT,
             paint: () => {
-              withUprightAt(ctx, viewCam, uPos, (sp) => {
-                renderPixelVfx(ctx, {
-                  kind: 'cc_imprison',
-                  theme: ccTheme,
-                  fromX: sp.x,
-                  fromY: sp.y,
-                  toX: sp.x,
-                  toY: sp.y,
-                  progress: (nowFx % 900) / 900,
-                  timeMs: nowFx,
-                  scale: Math.max(0.32, combatCharEffScale * 1.15),
-                });
+              const uSp = worldToView(uPos.x, uPos.y, viewCam);
+              const ccZoomMul = viewCam.zoom && viewCam.zoom > 0 ? viewCam.zoom : 1;
+              const targetAnchor = resolveUnitVfxAnchors({
+                unit: u,
+                unitId: u.id,
+                screenX: uSp.x,
+                screenY: uSp.y,
+                zoom: ccZoomMul,
+                charScale: combatCharEffScale,
+                bossScale: battleBossScale,
+                monsterScale: battleMonsterScale,
               });
+              const endpoints = resolveVfxScreenEndpoints({
+                kind: 'cc_imprison',
+                fallbackFrom: uSp,
+                fallbackTo: uSp,
+                toAnchor: targetAnchor,
+              });
+              enterScreenSpaceFromIso(ctx, viewCam);
+              ctx.save();
+              renderPixelVfx(ctx, {
+                kind: 'cc_imprison',
+                theme: ccTheme,
+                fromX: endpoints.from.x,
+                fromY: endpoints.from.y,
+                toX: endpoints.to.x,
+                toY: endpoints.to.y,
+                progress: (nowFx % 900) / 900,
+                timeMs: nowFx,
+                scale: Math.max(0.32, combatCharEffScale * 1.15 * ccZoomMul),
+              });
+              ctx.restore();
+              ctx.restore();
             },
           });
         }

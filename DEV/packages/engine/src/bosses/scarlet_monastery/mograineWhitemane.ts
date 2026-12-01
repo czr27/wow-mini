@@ -93,15 +93,24 @@ export const MograineWhitemaneEncounter: BossEncounterModule = {
         targetKind: 'SELF',
         description: '复活莫格莱尼；必须打断或集火怀特迈恩',
         execute: (boss, engine) => {
-          // 读放成功：复活莫格莱尼进入双王
+          // 读放成功：怀特迈恩复活莫格莱尼（回复至 50% 血量）并广播复活光柱特效，进入双王阶段
+          const whit = getWhitemane(engine);
           boss.hp = Math.round(boss.maxHp * 0.5);
           boss.alive = true;
           boss.isAlive = true;
           ai.mwFakeDeath = false;
           ai.mwPhase = 'duo';
+          engine.logCombatAction?.({
+            actorId: whit?.id || boss.id,
+            spellId: 'whitemane_resurrection',
+            spellName: '大教堂复活',
+            kind: 'CAST_LAND',
+            targetId: boss.id,
+            visualTone: 'ENEMY',
+          });
           engine.effectsManager?.addFloatingText({
             targetId: boss.id,
-            text: '✝️ 莫格莱尼被复活！双王阶段！',
+            text: '✝️ 莫格莱尼被复活至 50% 血量！双王阶段！',
             category: 'CRIT',
             isCrit: true,
           });
@@ -171,12 +180,12 @@ export const MograineWhitemaneEncounter: BossEncounterModule = {
       // 假死锁血
       boss.hp = Math.max(1, Math.round(boss.maxHp * MOGRAINE_FAKE_DEATH_HP));
       const whit = getWhitemane(engine);
-      // 怀特迈恩死后若复活条未完成 → 莫格莱尼保持假死可收尾
+      // 怀特迈恩死后若复活条未完成 → 解除莫格莱尼锁血，可收尾击杀
       if (!whit) {
         ai.currentCasting = null;
         ai.mwPhase = 'duo';
-        // 不再复活：莫格莱尼可被击杀
         ai.mwFakeDeath = false;
+        (boss as { _mwWhitemaneKilled?: boolean })._mwWhitemaneKilled = true;
         engine.effectsManager?.addFloatingText({
           targetId: boss.id,
           text: '怀特迈恩倒下！收掉莫格莱尼！',
@@ -193,7 +202,9 @@ export const MograineWhitemaneEncounter: BossEncounterModule = {
 
     if (ai.mwPhase === 'duo') {
       const whit = getWhitemane(engine);
-      if (whit && Math.floor((ai.mwFightMs || 0) / 2500) !== Math.floor(((ai.mwFightMs || 0) - deltaMs) / 2500)) {
+      if (!whit) {
+        (boss as { _mwWhitemaneKilled?: boolean })._mwWhitemaneKilled = true;
+      } else if (Math.floor((ai.mwFightMs || 0) / 2500) !== Math.floor(((ai.mwFightMs || 0) - deltaMs) / 2500)) {
         const tank = living(engine).find((u: any) => u.role === 'TANK');
         if (tank) engine.dealDamage(whit, tank, 12_000, 'SHADOW', false, '怀特迈恩打击');
       }

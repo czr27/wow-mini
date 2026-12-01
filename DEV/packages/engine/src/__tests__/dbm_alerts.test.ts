@@ -161,7 +161,7 @@ describe('DBM 精简播报、短语音与顶替规则', () => {
     assert.equal(redAlerts[0].replaceKey, 'walden_potion');
   });
 
-  it('6. 奥卓克希昂暮光时刻与凋零之光触发对应短语音', () => {
+  it('6. 奥卓克希昂暮光时刻触发短语音，凋零之光不再提前误报「点离领域」', () => {
     const engine = new CombatEngine();
     const boss = engine.spawnBoss('ultraxion', '奥卓克希昂', 2_000_000);
     spawnCombatUnit(engine, {
@@ -177,12 +177,11 @@ describe('DBM 精简播报、短语音与顶替规则', () => {
     assert.ok(hour.dbm);
     assert.equal(hour.dbm.voiceText, '暮光时刻');
 
-    // 推进到 40s 触发凋零之光
+    // 推进到 40s 触发凋零之光：不再发「点离领域」DBM 避免误导浪费英勇意志
     ai.tick(40_000, boss, engine);
     const alerts = engine.drainDbmAlerts();
     const fading = alerts.find((a) => a.spellId === 'fading_light');
-    assert.ok(fading);
-    assert.equal(fading.voiceText, '点离领域');
+    assert.equal(fading, undefined);
   });
 
   it('7. 格拉布托克 P2 转阶段、曲奇抛食物、赫洛德旋风斩均有短语音且常规技能不刷屏', () => {
@@ -245,7 +244,7 @@ describe('DBM 精简播报、短语音与顶替规则', () => {
     assert.equal((venoxisAi as any).dbmRulesMap.get('whispers_of_hethiss')?.voiceText, '注意打断');
   });
 
-  it('10. 同名 DBM 7 秒内不重复报告两遍，超过 7 秒后可再次触发', () => {
+  it('10. 同名 DBM 2 秒内不重复报告两遍，超过 2 秒后可再次触发', () => {
     const engine = new CombatEngine();
     const a1 = engine.emitDbmAlert({
       atMs: 1000,
@@ -255,21 +254,21 @@ describe('DBM 精简播报、短语音与顶替规则', () => {
       severity: 'WARN',
     });
     const a2 = engine.emitDbmAlert({
-      atMs: 5000,
+      atMs: 2500,
       title: '正在施放：旋风斩',
       advice: '近战远离旋风斩范围',
       voiceText: '注意远离',
       severity: 'WARN',
     });
     const a3 = engine.emitDbmAlert({
-      atMs: 8500,
+      atMs: 3500,
       title: '正在施放：旋风斩',
       advice: '近战远离旋风斩范围',
       voiceText: '注意远离',
       severity: 'WARN',
     });
     assert.ok(a1);
-    assert.equal(a2, null, '7s 内同名 DBM 必须被过滤');
-    assert.ok(a3, '超过 7s 后同名 DBM 应允许再次触发');
+    assert.equal(a2, null, '2s 内同名 DBM 必须被过滤');
+    assert.ok(a3, '超过 2s 后同名 DBM 应允许再次触发');
   });
 });

@@ -44,7 +44,7 @@ const DAMAGE_TAKEN_MULT: Array<{ ids: string[]; mult: number; magicOnly?: boolea
   { ids: ['bone_shield'], mult: 0.8 }, // approx per-stack DR simplified
   { ids: ['shamanistic_rage'], mult: 0.7 },
   { ids: ['power_word_barrier', 'pw_barrier'], mult: 0.75 },
-  { ids: ['spirit_link', 'spirit_link_totem'], mult: 0.9 }, // 灵魂链接图腾：范围内 10% 减伤
+  { ids: ['spirit_link', 'spirit_link_totem', 'shaman_spirit_link_totem'], mult: 0.9 }, // 灵魂链接图腾：范围内 10% 减伤
 ];
 
 export function unitHasImmunity(unit: Unit, school: SpellSchool = 'PHYSICAL'): boolean {

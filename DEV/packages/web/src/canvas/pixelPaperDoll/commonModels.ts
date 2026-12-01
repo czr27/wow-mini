@@ -11,6 +11,12 @@ import {
   type PixelAction,
   type PixelLayerFlags,
 } from './pixelCore';
+import {
+  createCreatureRig3D,
+  drawSpineCapsule,
+  flushDepthSorted,
+  type DepthDrawItem,
+} from './creatureRig3D';
 
 export type CommonPropId =
   | 'tombstone_ally'
@@ -419,10 +425,17 @@ export function renderCommonPropPixel(
   propId: CommonPropId,
   timeMs: number,
   scale = 2.0,
-  anchor: 'center' | 'bottom-center' = 'center'
+  anchor: 'center' | 'bottom-center' = 'bottom-center'
 ) {
   const W = 64;
   const H = 64;
+  const baseRowY =
+    propId === 'tombstone_ally' || propId === 'tombstone_mob'
+      ? 56
+      : propId.startsWith('maze_wall_candle_') || propId === 'lightwell' || propId === 'maze_mine_barrel'
+        ? 55
+        : 54;
+  const offsetY = anchor === 'bottom-center' ? Math.round((H - baseRowY) * scale) : 0;
   const animBucket = computeAnimBucket(timeMs, 100, 12);
   const bucketTimeMs = animBucket * 100;
 
@@ -434,6 +447,7 @@ export function renderCommonPropPixel(
     height: H,
     scale,
     anchor,
+    offsetY,
     namespace: 'common_prop',
     modelId: propId,
     modelVersion: 'common-prop-v1',
@@ -978,40 +992,95 @@ export function renderCommonPetPixel(
           b.px(midX + 2 + ex + Math.round(cos * 2), 29 + hunchY, '#f8fafc');
         }
       } else if (opts.petId === 'pet_spirit_wolf') {
-        // 幽灵狼 / 幽魂之狼：四足疾奔的半透冰蓝灵体狼
-        const stride = Math.round(Math.sin(opts.timeMs * 0.018) * 3.5);
+        // 幽灵狼 / 幽魂之狼（真 8 向 3D 水平脊柱投影）：四足疾奔的半透冰蓝灵体狼
+        const stride = Math.sin(opts.timeMs * 0.018) * 3.2;
         const leapY = moving ? -Math.abs(Math.round(Math.cos(opts.timeMs * 0.018) * 2)) : bob;
+        const rig = createCreatureRig3D({ midX, baseY: 60 + leapY, cos, sin, pitchY: 0.34 });
+        const items: DepthDrawItem[] = [];
 
-        // 灵体尾焰
-        const tailX = midX - dir * 13;
-        b.line(midX - dir * 7, 45 + leapY, tailX, 39 + leapY, '#0284c7', 3);
-        b.line(tailX, 39 + leapY, tailX - dir * 4, 34 + leapY, '#67e8f9', 2);
-        b.px(tailX - dir * 5, 33 + leapY, '#e0f2fe');
+        // 四足动态（沿局部 f 轴奔跑，按 z 排序）
+        for (const [fLeg, sLeg, ph, col] of [
+          [7, -4.5, stride, '#0ea5e9'],
+          [7, 4.5, -stride, '#0369a1'],
+          [-7, -4.5, -stride, '#0284c7'],
+          [-7, 4.5, stride, '#0ea5e9'],
+        ] as const) {
+          const hip = rig.project(fLeg, sLeg, 12);
+          const foot = rig.project(fLeg + ph, sLeg, Math.max(0, ph * 0.6));
+          items.push({
+            z: hip.z,
+            draw: () => {
+              b.line(hip.x, hip.y, foot.x, foot.y, col, 3);
+              b.px(foot.x, foot.y, '#bae6fd');
+            },
+          });
+        }
 
-        // 四足动态
-        b.rect(midX - 9 + stride, 49 + leapY, 3, 12, '#0284c7');
-        b.rect(midX - 4 - stride, 49 + leapY, 3, 12, '#0ea5e9');
-        b.rect(midX + 2 + stride, 49 + leapY, 3, 12, '#0ea5e9');
-        b.rect(midX + 7 - stride, 49 + leapY, 3, 12, '#0369a1');
+        // 灵体尾焰（f=-10..-19）
+        const t0 = rig.project(-10, 0, 15);
+        const t1 = rig.project(-15, Math.sin(opts.timeMs * 0.015) * 1.5, 20);
+        const t2 = rig.project(-19, Math.sin(opts.timeMs * 0.015 + 0.7) * 2.0, 25);
+        items.push({
+          z: (t0.z + t2.z) * 0.5,
+          draw: () => {
+            b.line(t0.x, t0.y, t1.x, t1.y, '#0284c7', 3);
+            b.line(t1.x, t1.y, t2.x, t2.y, '#67e8f9', 2);
+            b.px(t2.x, t2.y - 1, '#e0f2fe');
+          },
+        });
 
         // 修长狼躯 + 蓬松灵焰狼鬃
-        b.ellipse(midX, 44 + leapY, 12 * (1 - pose.sideFactor * 0.12), 7.5, '#0ea5e9');
-        b.ellipse(midX + dir * 2, 42 + leapY, 8.5, 5.5, '#38bdf8');
-        b.ellipse(midX + dir * 5, 36 + leapY, 7, 6, '#67e8f9'); // 蓬松胸颈鬃毛
+        const torso = rig.project(0, 0, 15);
+        const mane = rig.project(7, 0, 20);
+        items.push({
+          z: torso.z,
+          draw: () => {
+            drawSpineCapsule(b, rig, {
+              fFront: 8,
+              fRear: -9,
+              uFront: 16,
+              uRear: 15,
+              radiusX: rig.foreshortenX(6.8, 6.6),
+              radiusY: 6.4,
+              color: '#0ea5e9',
+              hiColor: '#38bdf8',
+              segments: 5,
+            });
+            b.ellipse(mane.x, mane.y, rig.foreshortenX(6.2, 6.5), 5.5, '#67e8f9');
+          },
+        });
 
-        // 狼头 + 尖耳 + 长吻 + 亮青兽瞳
-        const headX = midX + dir * 7;
-        b.ellipse(headX, 29 + leapY, 6.8, 6, '#38bdf8');
-        // 狼耳
-        b.line(headX - 4, 24 + leapY, headX - 5, 17 + leapY, '#67e8f9', 2);
-        b.line(headX + 3, 24 + leapY, headX + 4, 17 + leapY, '#bae6fd', 2);
-        // 侧面突吻与白獠牙
-        b.rect(headX + dir * 4 - 2, 29 + leapY, 6, 4, '#7dd3fc');
-        b.px(headX + dir * 7, 32 + leapY, '#ffffff');
-        if (pose.faceAlpha > 0.1) {
-          b.rect(headX - 3 + ex * 0.7, 27 + leapY, 2, 2, '#ffffff');
-          b.rect(headX + 1 + ex * 0.7, 27 + leapY, 2, 2, '#e0f2fe');
-        }
+        // 狼头 + 双尖耳 + 突出长吻与白獠牙 + 亮青兽瞳
+        const head = rig.project(10, 0, 26);
+        const snout = rig.project(15, 0, 24.5);
+        const earL = rig.project(9, -3.5, 34);
+        const earR = rig.project(9, 3.5, 34);
+        const eyeL = rig.project(12.5, -2.2, 27.5);
+        const eyeR = rig.project(12.5, 2.2, 27.5);
+        items.push({
+          z: head.z + 1.2,
+          draw: () => {
+            for (const [ep, col] of [
+              [earL, '#67e8f9'],
+              [earR, '#bae6fd'],
+            ] as const) {
+              b.line(head.x + Math.round((ep.x - head.x) * 0.4), head.y - 3, ep.x, ep.y, col, 2);
+            }
+            b.ellipse(head.x, head.y, rig.foreshortenX(6.4, 6.0), 5.6, '#38bdf8');
+            if (!rig.isBack) {
+              b.ellipse(snout.x, snout.y, rig.foreshortenX(4.2, 3.2), 2.8, '#7dd3fc');
+              b.px(snout.x, snout.y + 2, '#ffffff');
+              if (rig.isFaceFeatureVisible(12.5, -2.2, 10)) {
+                b.rect(eyeL.x - 1, eyeL.y, 2, 2, '#ffffff');
+              }
+              if (rig.isFaceFeatureVisible(12.5, 2.2, 10)) {
+                b.rect(eyeR.x - 1, eyeR.y, 2, 2, '#e0f2fe');
+              }
+            }
+          },
+        });
+
+        flushDepthSorted(items);
       } else if (opts.petId === 'pet_felguard') {
         // 术士恶魔卫士：赤红重甲魔化战将 + 弯角 + 锯齿邪能战斧
         const legOff = Math.round(stepPhase * 3);
@@ -1052,37 +1121,80 @@ export function renderCommonPetPixel(
           b.px(wx + dir * 2, 22 + bob + swing, '#86efac');
         }
       } else {
-        // 死亡骑士黑锋石像鬼：凌空振翅黑曜石像鬼
-        const flap = Math.round(Math.sin(opts.timeMs * 0.02) * 5);
+        // 死亡骑士黑锋石像鬼（真 8 向 3D 凌空振翅骨架）
+        const flap = Math.sin(opts.timeMs * 0.02) * 5;
         const hoverY = Math.round(Math.sin(phase) * 2.5);
+        const rig = createCreatureRig3D({ midX, baseY: 56 + hoverY, cos, sin, pitchY: 0.34 });
+        const items: DepthDrawItem[] = [];
 
-        // 宽大振翅蝠翼
-        b.line(midX - 5, 34 + hoverY, midX - 22, 18 + hoverY + flap, '#1e293b', 3);
-        b.line(midX - 22, 18 + hoverY + flap, midX - 17, 36 + hoverY + flap, '#334155', 4);
-        b.line(midX - 5, 34 + hoverY, midX - 17, 36 + hoverY + flap, '#0f172a', 3);
+        // 左右 3D 振翅蝠翼（锚定肩部 f=-1, s=±5, u=22）
+        for (const side of [-1, 1] as const) {
+          const root = rig.project(-1, side * 5, 22);
+          const tipTop = rig.project(-7, side * 21, 36 - flap);
+          const tipBot = rig.project(-8, side * 16, 18 - flap);
+          items.push({
+            z: (root.z + tipTop.z) * 0.5,
+            draw: () => {
+              b.line(root.x, root.y, tipTop.x, tipTop.y, '#1e293b', 3);
+              b.line(tipTop.x, tipTop.y, tipBot.x, tipBot.y, '#334155', 4);
+              b.line(root.x, root.y, tipBot.x, tipBot.y, '#0f172a', 3);
+            },
+          });
+        }
 
-        b.line(midX + 5, 34 + hoverY, midX + 22, 18 + hoverY + flap, '#1e293b', 3);
-        b.line(midX + 22, 18 + hoverY + flap, midX + 17, 36 + hoverY + flap, '#334155', 4);
-        b.line(midX + 5, 34 + hoverY, midX + 17, 36 + hoverY + flap, '#0f172a', 3);
+        // 尖尾
+        const t0 = rig.project(-4, 0, 12);
+        const t1 = rig.project(-13, 0, 3);
+        items.push({
+          z: (t0.z + t1.z) * 0.5,
+          draw: () => {
+            b.line(t0.x, t0.y, t1.x, t1.y, '#1e293b', 2);
+          },
+        });
 
-        // 精雕石质躯干与双爪
-        b.ellipse(midX, 37 + hoverY, 8 * pose.shoulderScale, 9.5, '#475569');
-        b.ellipse(midX - 1, 35 + hoverY, 5, 6, '#64748b');
-        // 爪腿与尖尾
-        b.line(midX - 4, 46 + hoverY, midX - 7, 56 + hoverY, '#334155', 2);
-        b.line(midX + 4, 46 + hoverY, midX + 7, 56 + hoverY, '#334155', 2);
-        b.px(midX - 8, 57 + hoverY, '#94a3b8');
-        b.px(midX + 8, 57 + hoverY, '#94a3b8');
-        b.line(midX, 45 + hoverY, midX - dir * 8, 55 + hoverY, '#1e293b', 2);
+        // 双爪腿
+        for (const side of [-1, 1] as const) {
+          const hip = rig.project(0, side * 4.5, 11);
+          const foot = rig.project(1, side * 7, 1);
+          items.push({
+            z: hip.z,
+            draw: () => {
+              b.line(hip.x, hip.y, foot.x, foot.y, '#334155', 2);
+              b.px(foot.x, foot.y + 1, '#94a3b8');
+            },
+          });
+        }
+
+        // 石质躯干
+        const torso = rig.project(0, 0, 19);
+        items.push({
+          z: torso.z,
+          draw: () => {
+            b.ellipse(torso.x, torso.y, rig.foreshortenX(7.0, 8.0), 9.2, '#475569');
+            b.ellipse(torso.x, torso.y - 2, rig.foreshortenX(4.4, 5.0), 5.8, '#64748b');
+          },
+        });
 
         // 双角狰狞石首 + 冰蓝符文瞳
-        b.ellipse(midX, 24 + hoverY, 7, 6.5, '#475569');
-        b.line(midX - 5, 19 + hoverY, midX - 9, 12 + hoverY, '#1e293b', 2);
-        b.line(midX + 5, 19 + hoverY, midX + 9, 12 + hoverY, '#1e293b', 2);
-        if (pose.faceAlpha > 0.1) {
-          b.rect(midX - 4 + ex, 23 + hoverY, 2, 2, '#38bdf8');
-          b.rect(midX + 2 + ex, 23 + hoverY, 2, 2, '#38bdf8');
-        }
+        const head = rig.project(3, 0, 32);
+        const hornL = rig.project(1, -8, 43);
+        const hornR = rig.project(1, 8, 43);
+        const eyeL = rig.project(6, -3, 33);
+        const eyeR = rig.project(6, 3, 33);
+        items.push({
+          z: head.z + 1.2,
+          draw: () => {
+            b.line(head.x - 2, head.y - 4, hornL.x, hornL.y, '#1e293b', 2);
+            b.line(head.x + 2, head.y - 4, hornR.x, hornR.y, '#1e293b', 2);
+            b.ellipse(head.x, head.y, rig.foreshortenX(6.8, 6.8), 6.4, '#475569');
+            if (!rig.isBack) {
+              if (rig.isFaceFeatureVisible(6, -3, 3)) b.rect(eyeL.x - 1, eyeL.y, 2, 2, '#38bdf8');
+              if (rig.isFaceFeatureVisible(6, 3, 3)) b.rect(eyeR.x - 1, eyeR.y, 2, 2, '#38bdf8');
+            }
+          },
+        });
+
+        flushDepthSorted(items);
       }
 
       if (hitting) {

@@ -1,6 +1,12 @@
 import rawSkillVfxBindings from './skillVfxBindings.json';
-import type { PixelVfxTheme } from '../canvas/pixelPaperDoll/pixelVfx.js';
+import type { PixelVfxKind, PixelVfxTheme } from '../canvas/pixelPaperDoll/pixelVfx.js';
 import type { ResolvedCombatPixelVfxKind } from './vfxBindingResolver.js';
+import {
+  cloneVfxAnchorProfile,
+  getBuiltinVfxAnchorProfile,
+  normalizeVfxAnchorProfile,
+  type VfxAnchorProfile,
+} from '../canvas/vfxAnchorSystem.js';
 
 export interface SkillVfxBindingEntry {
   spellId: string;
@@ -9,6 +15,10 @@ export interface SkillVfxBindingEntry {
   school: string;
   vfxKind: ResolvedCombatPixelVfxKind | 'none';
   theme: PixelVfxTheme;
+  /** 可选：该技能单独覆盖的锚点配置（缺省则自动继承对应 vfxKind 的默认锚点配置） */
+  anchorOverride?: VfxAnchorProfile;
+  /** 人为在审批页修改过的标记（重新开始记录时为 false/undefined，修改后自动置为 true） */
+  manuallyEdited?: boolean;
 }
 
 export interface ClassSpecVfxBindings {
@@ -46,6 +56,8 @@ export interface DungeonVfxBindings {
 export interface SkillVfxBindingsCatalog {
   version: number;
   updatedAt: string;
+  /** 每个特效类型的默认锚点配置（可在审批页编辑并持久化，未配置项回退到内置默认） */
+  vfxDefaultAnchors?: Partial<Record<PixelVfxKind, VfxAnchorProfile>>;
   classes: ClassVfxBindings[];
   dungeons: DungeonVfxBindings[];
 }
@@ -58,18 +70,29 @@ function cloneCatalog(cat: SkillVfxBindingsCatalog): SkillVfxBindingsCatalog {
   return JSON.parse(JSON.stringify(cat)) as SkillVfxBindingsCatalog;
 }
 
+export interface SkillVfxLookupHit {
+  vfxKind: ResolvedCombatPixelVfxKind | 'none';
+  theme: PixelVfxTheme;
+  anchorOverride?: VfxAnchorProfile;
+}
+
 let activeCatalog: SkillVfxBindingsCatalog | null = null;
-let overrideLookupMap: Map<string, { vfxKind: ResolvedCombatPixelVfxKind | 'none'; theme: PixelVfxTheme }> | null =
-  null;
+let overrideLookupMap: Map<string, SkillVfxLookupHit> | null = null;
 
 function rebuildLookup(cat: SkillVfxBindingsCatalog): void {
-  const map = new Map<string, { vfxKind: ResolvedCombatPixelVfxKind | 'none'; theme: PixelVfxTheme }>();
+  const map = new Map<string, SkillVfxLookupHit>();
+  const makeHit = (sk: SkillVfxBindingEntry): SkillVfxLookupHit => ({
+    vfxKind: sk.vfxKind,
+    theme: sk.theme,
+    ...(sk.anchorOverride ? { anchorOverride: cloneVfxAnchorProfile(sk.anchorOverride) } : {}),
+  });
   for (const cls of cat.classes || []) {
     for (const sp of cls.specs || []) {
       for (const sk of sp.skills || []) {
         const sid = (sk.spellId || '').toLowerCase();
-        map.set(`class:${cls.classId}:${sp.specId}:${sid}`, { vfxKind: sk.vfxKind, theme: sk.theme });
-        map.set(`class:${cls.classId}:${sid}`, { vfxKind: sk.vfxKind, theme: sk.theme });
+        const hit = makeHit(sk);
+        map.set(`class:${cls.classId}:${sp.specId}:${sid}`, hit);
+        map.set(`class:${cls.classId}:${sid}`, hit);
       }
     }
   }
@@ -77,20 +100,67 @@ function rebuildLookup(cat: SkillVfxBindingsCatalog): void {
     for (const b of d.bosses || []) {
       for (const sk of b.skills || []) {
         const sid = (sk.spellId || '').toLowerCase();
-        map.set(`boss:${b.bossId.toLowerCase()}:${sid}`, { vfxKind: sk.vfxKind, theme: sk.theme });
+        const hit = makeHit(sk);
+        map.set(`boss:${b.bossId.toLowerCase()}:${sid}`, hit);
         if (!map.has(`boss_spell:${sid}`)) {
-          map.set(`boss_spell:${sid}`, { vfxKind: sk.vfxKind, theme: sk.theme });
+          map.set(`boss_spell:${sid}`, hit);
         }
       }
     }
     for (const a of d.adds || []) {
       for (const sk of a.skills || []) {
         const sid = (sk.spellId || '').toLowerCase();
-        map.set(`add:${a.addName.toLowerCase()}:${sid}`, { vfxKind: sk.vfxKind, theme: sk.theme });
+        map.set(`add:${a.addName.toLowerCase()}:${sid}`, makeHit(sk));
       }
     }
   }
   overrideLookupMap = map;
+}
+
+/** 获取某个特效类型当前生效的默认锚点配置（优先读 JSON 中的 vfxDefaultAnchors，否则回退内置默认） */
+export function getEffectiveVfxDefaultAnchor(
+  kind: PixelVfxKind,
+  catalog?: SkillVfxBindingsCatalog
+): VfxAnchorProfile {
+  const cat = catalog ?? getActiveSkillVfxCatalog();
+  const custom = cat.vfxDefaultAnchors?.[kind];
+  if (custom) {
+    return normalizeVfxAnchorProfile(custom, kind);
+  }
+  return getBuiltinVfxAnchorProfile(kind);
+}
+
+/** 修改（或清空恢复内置默认）某个特效类型的默认锚点配置 */
+export function setVfxDefaultAnchor(
+  catalog: SkillVfxBindingsCatalog,
+  kind: PixelVfxKind,
+  profile: VfxAnchorProfile | null
+): void {
+  if (!profile) {
+    if (catalog.vfxDefaultAnchors) {
+      delete catalog.vfxDefaultAnchors[kind];
+      if (Object.keys(catalog.vfxDefaultAnchors).length === 0) {
+        delete catalog.vfxDefaultAnchors;
+      }
+    }
+    return;
+  }
+  if (!catalog.vfxDefaultAnchors) {
+    catalog.vfxDefaultAnchors = {};
+  }
+  catalog.vfxDefaultAnchors[kind] = normalizeVfxAnchorProfile(profile, kind);
+}
+
+/** 解析单个技能条目当前生效的锚点配置（若存在 anchorOverride 则覆盖，否则继承其 vfxKind 的默认锚点配置） */
+export function resolveSkillEffectiveAnchorProfile(
+  entry: Pick<SkillVfxBindingEntry, 'vfxKind' | 'anchorOverride'>,
+  catalog?: SkillVfxBindingsCatalog
+): VfxAnchorProfile | null {
+  if (entry.vfxKind === 'none') return null;
+  if (entry.anchorOverride) {
+    return normalizeVfxAnchorProfile(entry.anchorOverride, entry.vfxKind);
+  }
+  return getEffectiveVfxDefaultAnchor(entry.vfxKind, catalog);
 }
 
 export function getBundledSkillVfxCatalog(): SkillVfxBindingsCatalog {
@@ -154,7 +224,7 @@ export function lookupSkillVfxBinding(opts: {
   addName?: string | null;
   spellId?: string | null;
   isEnemy?: boolean;
-}): { vfxKind: ResolvedCombatPixelVfxKind | 'none'; theme: PixelVfxTheme } | null {
+}): SkillVfxLookupHit | null {
   if (!overrideLookupMap) {
     getActiveSkillVfxCatalog();
   }
@@ -186,14 +256,20 @@ export function lookupSkillVfxBinding(opts: {
 }
 
 /**
- * Sync vfxKind and/or theme to all specs within the same class that share the same skill name.
+ * Sync vfxKind, theme, and/or anchorOverride (null = clear override back to VFX default)
+ * to all specs within the same class that share the same skill name.
  * Returns the number of updated skill entries.
  */
 export function syncClassSkillByName(
   catalog: SkillVfxBindingsCatalog,
   classId: string,
   skillName: string,
-  patch: Partial<Pick<SkillVfxBindingEntry, 'vfxKind' | 'theme'>>
+  patch: {
+    vfxKind?: ResolvedCombatPixelVfxKind | 'none';
+    theme?: PixelVfxTheme;
+    anchorOverride?: VfxAnchorProfile | null;
+    manuallyEdited?: boolean;
+  }
 ): number {
   const cls = catalog.classes.find((c) => c.classId === classId);
   if (!cls) return 0;
@@ -203,11 +279,43 @@ export function syncClassSkillByName(
       if (sk.name === skillName) {
         if (patch.vfxKind !== undefined) sk.vfxKind = patch.vfxKind;
         if (patch.theme !== undefined) sk.theme = patch.theme;
+        if (patch.anchorOverride !== undefined) {
+          if (patch.anchorOverride === null) {
+            delete sk.anchorOverride;
+          } else {
+            sk.anchorOverride = cloneVfxAnchorProfile(patch.anchorOverride);
+          }
+        }
+        if (patch.manuallyEdited !== undefined) {
+          if (patch.manuallyEdited) sk.manuallyEdited = true;
+          else delete sk.manuallyEdited;
+        }
         updated++;
       }
     }
   }
   return updated;
+}
+
+/** 清空全表人为修改勾标记，便于重新开始新一轮人工核对记录 */
+export function resetAllManualEditMarks(catalog: SkillVfxBindingsCatalog): number {
+  let cleared = 0;
+  const clearList = (skills: SkillVfxBindingEntry[]) => {
+    for (const sk of skills) {
+      if (sk.manuallyEdited) {
+        delete sk.manuallyEdited;
+        cleared++;
+      }
+    }
+  };
+  for (const cls of catalog.classes) {
+    for (const sp of cls.specs) clearList(sp.skills);
+  }
+  for (const d of catalog.dungeons) {
+    for (const b of d.bosses) clearList(b.skills);
+    for (const a of d.adds) clearList(a.skills);
+  }
+  return cleared;
 }
 
 export type BatchUnitTarget =
@@ -231,6 +339,7 @@ export function applyBatchThemeToUnit(
       for (const sp of cls.specs) {
         for (const sk of sp.skills) {
           sk.theme = theme;
+          sk.manuallyEdited = true;
           updated++;
         }
       }
@@ -244,6 +353,7 @@ export function applyBatchThemeToUnit(
         if (target.bossId !== '__ALL__' && b.bossId !== target.bossId) continue;
         for (const sk of b.skills) {
           sk.theme = theme;
+          sk.manuallyEdited = true;
           updated++;
         }
       }
@@ -256,6 +366,7 @@ export function applyBatchThemeToUnit(
       if (target.addId !== '__ALL__' && a.addId !== target.addId) continue;
       for (const sk of a.skills) {
         sk.theme = theme;
+        sk.manuallyEdited = true;
         updated++;
       }
     }
@@ -319,4 +430,63 @@ export function orderVfxOptionsWithPinned<T extends { value: ResolvedCombatPixel
     }
   }
   return { pinned, rest };
+}
+
+export const SINGLE_TARGET_ATTACK_VFX_SET: ReadonlySet<ResolvedCombatPixelVfxKind | 'none'> =
+  new Set(['melee_sword_single', 'melee_spear_single', 'ranged_single']);
+
+export const AOE_ATTACK_VFX_SET: ReadonlySet<ResolvedCombatPixelVfxKind | 'none'> = new Set([
+  'melee_sword_aoe',
+  'melee_spear_aoe',
+  'ranged_aoe',
+  'boss_cone',
+  'boss_ground',
+]);
+
+/**
+ * Batch-override VFX kind for all skills in `target` whose current VFX is already a
+ * single-target attack VFX (mode='single') or an AoE attack VFX (mode='aoe').
+ */
+export function applyBatchVfxKindOverride(
+  catalog: SkillVfxBindingsCatalog,
+  target: BatchUnitTarget,
+  mode: 'single' | 'aoe',
+  nextKind: ResolvedCombatPixelVfxKind
+): number {
+  const matchSet = mode === 'single' ? SINGLE_TARGET_ATTACK_VFX_SET : AOE_ATTACK_VFX_SET;
+  let updated = 0;
+  const applyToSkills = (skills: SkillVfxBindingEntry[]) => {
+    for (const sk of skills) {
+      if (matchSet.has(sk.vfxKind)) {
+        sk.vfxKind = nextKind;
+        sk.manuallyEdited = true;
+        updated++;
+      }
+    }
+  };
+  if (target.scope === 'classes') {
+    for (const cls of catalog.classes) {
+      if (target.classId !== '__ALL__' && cls.classId !== target.classId) continue;
+      for (const sp of cls.specs) applyToSkills(sp.skills);
+    }
+    return updated;
+  }
+  if (target.scope === 'bosses') {
+    for (const d of catalog.dungeons) {
+      if (target.dungeonId && target.dungeonId !== '__ALL__' && d.dungeonId !== target.dungeonId) continue;
+      for (const b of d.bosses) {
+        if (target.bossId !== '__ALL__' && b.bossId !== target.bossId) continue;
+        applyToSkills(b.skills);
+      }
+    }
+    return updated;
+  }
+  for (const d of catalog.dungeons) {
+    if (target.dungeonId && target.dungeonId !== '__ALL__' && d.dungeonId !== target.dungeonId) continue;
+    for (const a of d.adds) {
+      if (target.addId !== '__ALL__' && a.addId !== target.addId) continue;
+      applyToSkills(a.skills);
+    }
+  }
+  return updated;
 }

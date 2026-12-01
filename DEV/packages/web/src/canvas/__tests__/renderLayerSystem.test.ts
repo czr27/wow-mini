@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   computeAnchoredDrawRect,
+  computeHorizontalWeaponFromHand,
+  computeVerticalWeaponFromHand,
+  computeWeaponSegmentFromHand,
   RENDER_LAYER_PRIORITY,
   RENDER_PREEMPTION_PRIORITY,
   RenderLayerQueue,
@@ -137,5 +140,23 @@ describe('renderLayerSystem (统一锚点 / 图层优先级 / 摄像距离 / 抢
       bossScale: 1,
     });
     assert.equal(aoeKb?.kind, 'melee_sword_aoe');
+  });
+
+  it('5. 武器绕持握手部严格按武器分类锚点旋转计算', () => {
+    // 竖向短柄剑（底端 5% 在手下方，95% 在手上方）
+    const sword = computeWeaponSegmentFromHand(50, 60, 40, -Math.PI / 2, 'sword');
+    assert.ok(Math.abs(sword.pivotX - 50) < 1e-6 && Math.abs(sword.pivotY - 60) < 1e-6);
+    assert.ok(Math.abs(sword.baseY - 62) < 1e-6, '短柄底端应在手部下方 5% (+2px)');
+    assert.ok(Math.abs(sword.tipY - 22) < 1e-6, '短柄尖端应在手部上方 95% (-38px)');
+
+    // 竖向长柄法杖（底端 30% 在手下方，70% 在手上方）
+    const staff = computeVerticalWeaponFromHand(50, 60, 50, 0, 'staff');
+    assert.equal(staff.baseY, 75, '长柄底端应在手部下方 30% (+15px)');
+    assert.equal(staff.tipY, 25, '长柄顶端应在手部上方 70% (-35px)');
+
+    // 横向火枪（左侧 22% 在手后方，78% 在手前方）
+    const gun = computeHorizontalWeaponFromHand(50, 50, 100, 1, 0, 'gun');
+    assert.equal(gun.baseX, 28, '枪尾应在手部后方 22% (-22px)');
+    assert.equal(gun.tipX, 128, '枪口应在手部前方 78% (+78px)');
   });
 });

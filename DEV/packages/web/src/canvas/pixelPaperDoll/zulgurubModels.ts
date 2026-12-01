@@ -10,6 +10,13 @@ import {
   type PixelAction,
   type PixelLayerFlags,
 } from './pixelCore';
+import { computeVerticalWeaponFromHand } from '../renderLayerSystem';
+import {
+  createCreatureRig3D,
+  drawSpineCapsule,
+  flushDepthSorted,
+  type DepthDrawItem,
+} from './creatureRig3D';
 
 export type ZgBossId = 'venoxis' | 'mandokir' | 'kilnara' | 'zanzil' | 'jindo';
 export type ZgAddId =
@@ -932,77 +939,87 @@ export function renderZgBossPixel(
 
     if (opts.bossId === 'mandokir') {
       if (casting) {
-        // 曼多基尔物理蓄力：高举血槽斩首巨剑斜后蓄力 + 血红剑芒与火花汇聚
+        // 曼多基尔物理蓄力：高举血槽斩首巨剑斜后蓄力（短柄剑锚点：底端 5%，绕手旋转）
         const shake = Math.round(Math.sin(opts.timeMs * 0.045));
         const hx = mainX - Math.round(cos * 3) + shake;
-        const hy = 44 + bob;
-        const tx = hx - Math.round(sin * 14 + cos * 8);
-        const ty = 7 + bob;
-        b.line(hx, hy, tx, ty, '#ef4444', 5);
-        b.line(hx, hy, tx, ty, '#f8fafc', 2);
-        b.line(hx, hy - 1, tx, ty, '#fef08a', 1);
-        b.rect(hx - 6, hy, 13, 3, '#d97706');
-        b.hline(hx - 5, hx + 6, hy, '#fef08a');
+        const hy = 46 + bob;
+        const seg = computeVerticalWeaponFromHand(hx, hy, 44, -Math.round(sin * 14 + cos * 8), 'sword', 32);
+        const guard = seg.at(0.12);
+        const mid = seg.at(0.55);
+        b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#ef4444', 5);
+        b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#f8fafc', 2);
+        b.line(seg.baseX, seg.baseY - 1, seg.tipX, seg.tipY, '#fef08a', 1);
+        b.rect(guard.x - 6, guard.y, 13, 3, '#d97706');
+        b.hline(guard.x - 5, guard.x + 6, guard.y, '#fef08a');
         const ct = (opts.timeMs % 420) / 420;
         const rIn = Math.round((1 - ct) * 13);
-        const mx = Math.round((hx + tx) * 0.5);
-        const my = Math.round((hy + ty) * 0.5);
-        b.rect(mx + rIn, my - Math.round(rIn * 0.4), 2, 2, '#f87171');
-        b.rect(mx - rIn, my + Math.round(rIn * 0.4), 2, 2, '#fef08a');
-        b.px(tx, ty - 2, '#ffffff');
+        b.rect(mid.x + rIn, mid.y - Math.round(rIn * 0.4), 2, 2, '#f87171');
+        b.rect(mid.x - rIn, mid.y + Math.round(rIn * 0.4), 2, 2, '#fef08a');
+        b.px(seg.tipX, seg.tipY - 2, '#ffffff');
       } else {
-        b.line(mainX, 64 + wy, mainX + tilt, 15 + wy, '#64748b', 5);
-        b.line(mainX, 62 + wy, mainX + tilt, 16 + wy, '#e2e8f0', 2);
-        b.line(mainX + 1, 58 + wy, mainX + tilt + 1, 19 + wy, '#ef4444', 1);
-        b.rect(mainX - 6, 61 + wy, 13, 3, '#d97706');
-        b.hline(mainX - 5, mainX + 6, 61 + wy, '#fef08a');
-        b.rect(mainX - 1, 64 + wy, 3, 8, '#451a03');
-        b.rect(mainX - 2, 72 + wy, 5, 3, '#eab308');
+        const seg = computeVerticalWeaponFromHand(mainX, 62 + wy, 50, tilt, 'sword');
+        const guard = seg.at(0.12);
+        const bloodBot = seg.at(0.2);
+        const bloodTop = seg.at(0.92);
+        b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#64748b', 5);
+        b.line(guard.x, guard.y, seg.tipX, seg.tipY, '#e2e8f0', 2);
+        b.line(bloodBot.x + 1, bloodBot.y, bloodTop.x + 1, bloodTop.y, '#ef4444', 1);
+        b.rect(guard.x - 6, guard.y - 1, 13, 3, '#d97706');
+        b.hline(guard.x - 5, guard.x + 6, guard.y - 1, '#fef08a');
+        b.rect(seg.baseX - 1, seg.baseY, 3, 6, '#451a03');
+        b.rect(seg.baseX - 2, seg.baseY + 5, 5, 3, '#eab308');
       }
     } else if (opts.bossId === 'kilnara') {
-      // 基尔娜拉右手护腕三刃金豹爪
+      // 基尔娜拉右手护腕三刃金豹爪（短柄匕首锚点：握持点在底端 5%，绕手旋转）
       const kx = casting ? frontCastX - 5 : mainX;
       const ky = casting ? 48 + bob : 54 + wy;
+      const seg = computeVerticalWeaponFromHand(kx, ky, 15, casting ? 13 : tilt * 1.4, 'dagger', 14);
       b.rect(kx - 3, ky - 2, 6, 6, '#b45309');
       for (const dy of [-3, 0, 3]) {
-        b.line(kx, ky + dy, kx + (casting ? 13 : tilt * 1.4), ky + dy - 11, '#fde047', 2);
-        b.px(kx + (casting ? 13 : Math.round(tilt * 1.4)), ky + dy - 11, '#ffffff');
+        b.line(seg.baseX, seg.baseY + dy, seg.tipX, seg.tipY + dy, '#fde047', 2);
+        b.px(seg.tipX, seg.tipY + dy, '#ffffff');
       }
     } else if (opts.bossId === 'venoxis') {
-      // 温诺希斯毒蛇缠绕法杖
-      b.line(mainX, 75 + wy, mainX + tilt, 20 + wy, '#3f6212', 3);
-      b.line(mainX, 74 + wy, mainX + tilt, 21 + wy, '#84cc16', 1);
-      const tx = mainX + tilt;
-      b.ellipse(tx, 17 + wy, 7, 6.5, '#15803d');
-      b.ellipse(tx, 16 + wy, 4.5, 4, '#a3e635');
-      b.px(tx - 2, 15 + wy, '#ef4444');
-      b.px(tx + 2, 15 + wy, '#ef4444');
-      b.px(tx - 2, 21 + wy, '#ffffff');
-      b.px(tx + 2, 21 + wy, '#ffffff');
+      // 温诺希斯毒蛇缠绕法杖（长柄法杖锚点：握持点在底端 30%，绕手旋转）
+      const seg = computeVerticalWeaponFromHand(mainX, 58 + wy, 56, tilt, 'staff');
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#3f6212', 3);
+      b.line(seg.baseX, seg.baseY - 1, seg.tipX, seg.tipY + 1, '#84cc16', 1);
+      const tx = seg.tipX;
+      const ty = seg.tipY - 2;
+      b.ellipse(tx, ty, 7, 6.5, '#15803d');
+      b.ellipse(tx, ty - 1, 4.5, 4, '#a3e635');
+      b.px(tx - 2, ty - 2, '#ef4444');
+      b.px(tx + 2, ty - 2, '#ef4444');
+      b.px(tx - 2, ty + 4, '#ffffff');
+      b.px(tx + 2, ty + 4, '#ffffff');
     } else if (opts.bossId === 'jindo') {
-      // 金度：缠绕暗影能量的骨质妖术法杖，杖头绑献祭头骨与淡淡黑烟
-      b.line(mainX, 75 + wy, mainX + tilt, 20 + wy, '#e2e8f0', 3);
-      b.line(mainX, 75 + wy, mainX + tilt, 20 + wy, '#7e22ce', 1);
-      const tx = mainX + tilt;
-      b.ellipse(tx, 17 + wy, 6.5, 6.0, '#f8fafc');
-      b.px(tx - 2, 17 + wy, '#09090b');
-      b.px(tx + 2, 17 + wy, '#09090b');
-      b.px(tx - 2, 17 + wy, '#c084fc');
-      b.px(tx + 2, 17 + wy, '#c084fc');
-      b.rect(tx - 3, 21 + wy, 6, 2, '#991b1b');
+      // 金度：骨质妖术法杖（长柄法杖锚点：握持点在底端 30%，绕手旋转）
+      const seg = computeVerticalWeaponFromHand(mainX, 58 + wy, 56, tilt, 'staff');
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#e2e8f0', 3);
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#7e22ce', 1);
+      const tx = seg.tipX;
+      const ty = seg.tipY - 2;
+      b.ellipse(tx, ty, 6.5, 6.0, '#f8fafc');
+      b.px(tx - 2, ty, '#09090b');
+      b.px(tx + 2, ty, '#09090b');
+      b.px(tx - 2, ty, '#c084fc');
+      b.px(tx + 2, ty, '#c084fc');
+      b.rect(tx - 3, ty + 4, 6, 2, '#991b1b');
       const smokeShift = Math.round(Math.sin(opts.timeMs * 0.01) * 2);
       const smokeRise = Math.floor((opts.timeMs / 110) % 7);
-      b.px(tx + smokeShift, 10 + wy - smokeRise, '#3f3f46');
-      b.px(tx - smokeShift, 7 + wy - smokeRise, '#27272a');
+      b.px(tx + smokeShift, ty - 7 - smokeRise, '#3f3f46');
+      b.px(tx - smokeShift, ty - 10 - smokeRise, '#27272a');
       const a = opts.timeMs * 0.008;
-      b.rect(Math.round(tx + Math.cos(a) * 8), Math.round(17 + wy + Math.sin(a) * 7), 2, 2, '#c084fc');
+      b.rect(Math.round(tx + Math.cos(a) * 8), Math.round(ty + Math.sin(a) * 7), 2, 2, '#c084fc');
     } else {
-      // 赞吉尔常态右手巫毒骷髅毒杖
-      b.line(mainX, 75 + wy, mainX + tilt, 20 + wy, '#78350f', 3);
-      const tx = mainX + tilt;
-      b.ellipse(tx, 18 + wy, 6.5, 6.5, '#e2e8f0');
-      b.ellipse(tx, 18 + wy, 4, 4, '#a3e635');
-      b.px(tx - 1, 17 + wy, '#ffffff');
+      // 赞吉尔常态右手巫毒骷髅毒杖（长柄法杖锚点：握持点在底端 30%，绕手旋转）
+      const seg = computeVerticalWeaponFromHand(mainX, 58 + wy, 56, tilt, 'staff');
+      b.line(seg.baseX, seg.baseY, seg.tipX, seg.tipY, '#78350f', 3);
+      const tx = seg.tipX;
+      const ty = seg.tipY - 2;
+      b.ellipse(tx, ty, 6.5, 6.5, '#e2e8f0');
+      b.ellipse(tx, ty, 4, 4, '#a3e635');
+      b.px(tx - 1, ty - 1, '#ffffff');
     }
   };
 
@@ -1011,8 +1028,9 @@ export function renderZgBossPixel(
     if (opts.bossId === 'kilnara') {
       const kx = casting ? frontCastX + 5 : offX;
       const ky = casting ? 48 + bob : 55 + bob;
+      const seg = computeVerticalWeaponFromHand(kx, ky, 14, casting ? -12 : -6, 'dagger', 14);
       for (const dy of [-3, 0, 3]) {
-        b.line(kx, ky + dy, kx - (casting ? 12 : 6), ky + dy - 10, '#f59e0b', 2);
+        b.line(seg.baseX, seg.baseY + dy, seg.tipX, seg.tipY + dy, '#f59e0b', 2);
       }
     }
   };
@@ -1153,219 +1171,283 @@ export function renderZgAddPixel(
     b.px(orbX, orbY - 1, '#ecfccb');
     b.px(orbX, orbY - 5 + Math.floor((opts.timeMs / 160) % 4), '#bef264');
   } else if (opts.addId === 'ohgan') {
-    // 奥根（Ohgan）：四腿爬动步态的亡灵迅猛龙坐骑，焦黑枯骨、干枯发黑残肉、脊尾骨刺、腐筋骨爪、破烂巨魔皮鞍与亡灵幽光
-    const dir = cos >= 0 ? 1 : -1;
+    // 奥根（Ohgan，真 8 向 3D 水平脊柱投影）：低伏四腿爬动亡灵迅猛龙、焦黑枯骨、脊尾骨刺、腐筋骨爪、破烂巨魔皮鞍与亡灵幽光
     const crawlCycle = opts.timeMs * 0.015;
-    const lowBob = bob + 4 + Math.round(Math.abs(Math.sin(crawlCycle)) * 2.2);
+    const lowBob = bob + 3 + Math.round(Math.abs(Math.sin(crawlCycle)) * 2.0);
     const rattle = Math.round(Math.sin(crawlCycle * 3) * 1.1);
+    const bodyPitch = Math.round(Math.sin(crawlCycle) * 1.2);
+    const rig = createCreatureRig3D({ midX, baseY: 64 + lowBob, cos, sin, pitchY: 0.34 });
+    const items: DepthDrawItem[] = [];
 
-    // 四腿交替爬动（前/后爪蹬地与抬离爬行）
-    const crawlLimbs: Array<[number, number, boolean]> = [
-      [midX - 9, Math.sin(crawlCycle), false],
-      [midX - 2, Math.sin(crawlCycle + Math.PI * 0.85), false],
-      [midX + 4, Math.sin(crawlCycle + Math.PI * 0.35), true],
-      [midX + 10, Math.sin(crawlCycle + Math.PI * 1.25), true],
+    // 四条骨腿（沿局部 f 轴交替爬动 + 关节腐筋 + 锋利骨爪）
+    const crawlLimbs: Array<[number, number, number]> = [
+      [8, -5.5, Math.sin(crawlCycle)],
+      [8, 5.5, Math.sin(crawlCycle + Math.PI * 0.85)],
+      [-8, -5.5, Math.sin(crawlCycle + Math.PI * 0.35)],
+      [-8, 5.5, Math.sin(crawlCycle + Math.PI * 1.25)],
     ];
-    for (const [lx, phase, isFront] of crawlLimbs) {
-      const strideX = Math.round(phase * 3.2 * dir);
-      const liftY = Math.min(0, Math.round(phase * 3.0));
-      const hipY = 53 + lowBob;
-      const jointY = 59 + lowBob + Math.round(liftY * 0.6);
-      const footY = 65 + Math.min(2, lowBob) + liftY;
-      const footX = lx + dir * (isFront ? 2 : -1) + strideX;
-      // 焦黑枯骨短腿骨 + 少量干枯发黑皮肉
-      b.line(lx, hipY, lx + dir * (isFront ? 2 : -1), jointY, '#332924', 3);
-      b.line(lx + dir * (isFront ? 2 : -1), jointY, footX, footY, '#d6cfc2', 2);
-      if (isFront ? lx > midX + 5 : lx < midX - 5) {
-        b.rect(lx - 1, hipY + 1, 3, 3, '#241b18');
-      }
-      // 关节缠绕暗沉腐筋与惨白亡灵丝线
-      b.hline(lx - 2 + dir, lx + 2 + dir, jointY, '#4c1d3d');
-      b.px(lx + dir, jointY, '#9d174d');
-      // 粗壮锋利骨爪与爪尖高光
-      b.line(footX, footY, footX + dir * 4, footY + 1, '#f1f5f9', 2);
-      b.px(footX + dir * 4, footY + 1, '#ffffff');
-      b.px(footX + dir * 3, footY - 1, '#e2e8f0');
+    for (const [fLeg, sLeg, phase] of crawlLimbs) {
+      const strideF = phase * 3.0;
+      const liftU = Math.max(0, phase * 2.6);
+      const hip = rig.project(fLeg, sLeg, 13);
+      const knee = rig.project(fLeg + strideF * 0.4 + 1, sLeg, 7 + liftU * 0.6);
+      const foot = rig.project(fLeg + strideF + 1.5, sLeg, liftU);
+      const claw = rig.project(fLeg + strideF + 4.5, sLeg, liftU);
+      items.push({
+        z: hip.z,
+        draw: () => {
+          b.line(hip.x, hip.y, knee.x, knee.y, '#332924', 3);
+          b.line(knee.x, knee.y, foot.x, foot.y, '#d6cfc2', 2);
+          // 关节腐筋
+          b.hline(knee.x - 2, knee.x + 2, knee.y, '#4c1d3d');
+          b.px(knee.x, knee.y, '#9d174d');
+          // 骨爪与高光
+          b.line(foot.x, foot.y, claw.x, claw.y, '#f1f5f9', 2);
+          b.px(claw.x, claw.y, '#ffffff');
+        },
+      });
     }
 
-    // 低伏爬动脊柱、突出肋骨/尾骨、干枯发黑皮肉与焦黑枯骨躯干
-    const bodyPitch = Math.round(Math.sin(crawlCycle) * 1.4);
-    b.ellipse(midX, 47 + lowBob + Math.round(bodyPitch * 0.4), 14.5, 7.5, '#261d1a');
-    b.rect(midX - 10, 44 + lowBob + Math.round(bodyPitch * 0.4), 20, 6, '#3b2f2a');
-    // 突出肋骨与焦黑枯骨纹理
-    for (const rx of [-7, -3, 1, 5]) {
-      b.line(midX + rx, 44 + lowBob, midX + rx - 1, 52 + lowBob, '#cbd5e1', 1);
-    }
-    b.hline(midX - 8, midX + 7, 43 + lowBob, '#e2e8f0');
-    // 残留少量干枯发黑皮肉斑块
-    b.rect(midX - 6, 48 + lowBob, 4, 3, '#1a1210');
-    b.rect(midX + 3, 46 + lowBob, 5, 3, '#1f1613');
+    // 分段突出尾骨 + 尾尖短骨刺 + 亡灵魂火余烬
+    const t0 = rig.project(-11, 0, 15);
+    const t1 = rig.project(-18, Math.sin(crawlCycle) * 2.0, 19);
+    const t2 = rig.project(-24, Math.cos(crawlCycle) * 2.6, 22);
+    items.push({
+      z: (t0.z + t2.z) * 0.5,
+      draw: () => {
+        b.line(t0.x, t0.y, t1.x, t1.y, '#d6cfc2', 3);
+        b.line(t1.x, t1.y, t2.x, t2.y, '#e2e8f0', 2);
+        b.px(t1.x, t1.y - 2, '#ffffff');
+        b.px(t2.x, t2.y - 2, '#f8fafc');
+        const sparkOff = Math.floor((opts.timeMs / 130) % 5);
+        b.px(t2.x, t2.y - 3 - sparkOff, '#e2e8f0');
+      },
+    });
 
-    // 背脊一排短骨刺
-    for (let i = -4; i <= 4; i++) {
-      const sx = midX + i * 3;
-      const sy = 42 + lowBob - Math.round(Math.abs(i) * 0.25);
-      b.line(sx, sy + 2, sx - dir * 1, sy - 3, '#f8fafc', 1);
-      b.px(sx - dir * 1, sy - 3, '#ffffff');
-    }
+    // 低伏枯骨躯干 + 肋骨纹理 + 背脊骨刺 + 破烂巨魔皮鞍
+    const torso = rig.project(0, 0, 15);
+    items.push({
+      z: torso.z,
+      draw: () => {
+        drawSpineCapsule(b, rig, {
+          fFront: 9,
+          fRear: -10,
+          uFront: 16 - bodyPitch * 0.3,
+          uRear: 15,
+          radiusX: rig.foreshortenX(7.0, 7.2),
+          radiusY: 6.4,
+          color: '#261d1a',
+          hiColor: '#3b2f2a',
+          segments: 5,
+        });
+        // 突出肋骨与背脊短骨刺
+        for (const fRib of [-6, -2, 2, 6]) {
+          const ribTop = rig.project(fRib, 0, 20);
+          const ribBot = rig.project(fRib, 0, 12);
+          b.line(ribTop.x, ribTop.y, ribBot.x, ribBot.y, '#cbd5e1', 1);
+          b.line(ribTop.x, ribTop.y, ribTop.x, ribTop.y - 4, '#f8fafc', 1);
+          b.px(ribTop.x, ribTop.y - 4, '#ffffff');
+        }
+        // 破烂巨魔皮鞍具（沾旧血与泥污）
+        const saddle = rig.project(-1, 0, 20);
+        const srx = Math.round(rig.foreshortenX(6, 5));
+        b.rect(saddle.x - srx, saddle.y - 2, srx * 2, 5, '#5c3a21');
+        b.hline(saddle.x - srx + 1, saddle.x + srx - 1, saddle.y - 2, '#784a29');
+        b.px(saddle.x - 2, saddle.y, '#7f1d1d');
+        b.px(saddle.x + 2, saddle.y, '#991b1b');
+      },
+    });
 
-    // 背上残留破烂的巨魔皮质鞍具，沾旧血与泥污
-    b.rect(midX - 6, 41 + lowBob, 12, 5, '#5c3a21');
-    b.rect(midX - 7, 43 + lowBob, 3, 5, '#452714');
-    b.rect(midX + 4, 43 + lowBob, 3, 5, '#3b2416');
-    b.hline(midX - 5, midX + 5, 41 + lowBob, '#784a29');
-    // 泥污与暗红旧血斑点
-    b.px(midX - 4, 44 + lowBob, '#3f2e21');
-    b.px(midX + 2, 45 + lowBob, '#4a3525');
-    b.px(midX - 2, 42 + lowBob, '#7f1d1d');
-    b.px(midX + 3, 42 + lowBob, '#991b1b');
-
-    // 狭长头骨、大张颌骨、参差利齿与空洞眼窝中的惨白色亡灵幽光
-    const hx = midX + dir * 15;
-    const hy = 34 + lowBob + bodyPitch + Math.round(rattle * 0.5);
-    // 狭长上颌头骨
-    b.ellipse(hx, hy - 2, 9.5, 4.5, '#e2e8f0');
-    b.rect(hx + dir * 2, hy - 4, dir * 8, 4, '#f1f5f9');
-    // 大张下颌骨与残留干枯暗肉
-    b.line(hx - dir * 2, hy + 1, hx + dir * 9, hy + 5, '#cbd5e1', 2);
-    b.px(hx - dir * 3, hy + 1, '#261d1a');
-    // 参差上下利齿
-    for (const tx of [-1, 2, 5, 8]) {
-      b.px(hx + dir * tx, hy + 1, '#ffffff');
-      b.px(hx + dir * (tx + 1), hy + 3, '#f8fafc');
-    }
-    // 空洞眼窝浮动惨白色亡灵幽光
+    // 狭长头骨、大张颌骨、参差利齿与空洞眼窝惨白幽光（完整保留原版凶悍骨龙头型并接入 8 向 3D 投影）
+    const head = rig.project(13.5, 0, 27 - bodyPitch - rattle * 0.4);
+    const snout = rig.project(21.5, 0, 26.5 - bodyPitch);
+    const jawRoot = rig.project(11.5, 0, 24.5 - bodyPitch);
+    const jawTip = rig.project(20.5, 0, 20.5 - bodyPitch);
+    const eyeL = rig.project(15.5, -2.8, 28 - bodyPitch);
+    const eyeR = rig.project(15.5, 2.8, 28 - bodyPitch);
     const glowShift = Math.round(Math.sin(opts.timeMs * 0.02) * 1.2);
-    b.ellipse(hx + dir * 1, hy - 3, 2.8, 2.5, '#090d16');
-    b.px(hx + dir * 1 + glowShift * 0.5, hy - 3, '#f8fafc');
-    b.px(hx + dir * 2, hy - 3, '#e2e8f0');
+    items.push({
+      z: head.z + 1.2,
+      draw: () => {
+        // 狭长上颌头骨主轮廓（侧视狭长霸气，正/背视自然透视收窄）
+        b.ellipse(head.x, head.y - 1, rig.foreshortenX(9.2, 6.8), 4.6, '#e2e8f0');
+        b.ellipse(head.x, head.y - 2, rig.foreshortenX(6.5, 4.8), 2.8, '#f1f5f9');
+        if (!rig.isBack) {
+          // 前伸上颌骨梁与鼻腔暗槽
+          b.line(head.x, head.y - 2, snout.x, snout.y - 1, '#f1f5f9', 4);
+          b.line(head.x, head.y - 3, snout.x, snout.y - 2, '#f8fafc', 1);
+          b.px(snout.x - Math.round(cos * 1.5), snout.y - 2, '#334155');
+          // 大张下颌骨与颌关节干枯暗肉
+          b.line(jawRoot.x, jawRoot.y, jawTip.x, jawTip.y, '#cbd5e1', 2);
+          b.rect(jawRoot.x - 1, jawRoot.y - 1, 3, 3, '#261d1a');
+          // 参差上下利齿（沿上颌与下颌线排布 4 组交错尖牙）
+          for (const tFrac of [0.22, 0.48, 0.72, 0.94]) {
+            const ux = Math.round(head.x + (snout.x - head.x) * tFrac);
+            const uy = Math.round(head.y + (snout.y - head.y) * tFrac);
+            const lx = Math.round(jawRoot.x + (jawTip.x - jawRoot.x) * tFrac);
+            const ly = Math.round(jawRoot.y + (jawTip.y - jawRoot.y) * tFrac);
+            b.px(ux, uy + 1, '#ffffff');
+            b.px(ux, uy + 2, '#f8fafc');
+            b.px(lx, ly - 1, '#f8fafc');
+          }
+          // 空洞眼窝（深黑大眼眶 + 惨白亡灵幽光微动）
+          if (rig.isFaceFeatureVisible(15.5, -2.8, 13.5)) {
+            b.ellipse(eyeL.x, eyeL.y, 2.6, 2.3, '#090d16');
+            b.px(eyeL.x + Math.round(glowShift * 0.5), eyeL.y, '#f8fafc');
+            b.px(eyeL.x + rig.sideSign, eyeL.y, '#e2e8f0');
+          }
+          if (rig.isFaceFeatureVisible(15.5, 2.8, 13.5)) {
+            b.ellipse(eyeR.x, eyeR.y, 2.6, 2.3, '#090d16');
+            b.px(eyeR.x + Math.round(glowShift * 0.5), eyeR.y, '#f8fafc');
+            b.px(eyeR.x + rig.sideSign, eyeR.y, '#e2e8f0');
+          }
+        } else {
+          // 背视后脑枕骨棱脊与颌骨暗影
+          b.hline(head.x - 4, head.x + 4, head.y - 2, '#cbd5e1');
+          b.px(head.x, head.y - 4, '#f8fafc');
+          b.rect(head.x - 2, head.y + 1, 4, 2, '#261d1a');
+        }
+      },
+    });
 
-    // 突出尾骨与尾尖短骨刺 + 亡灵魂火余烬
-    const t0x = midX - dir * 13;
-    const t0y = 46 + lowBob;
-    const t1x = midX - dir * 21;
-    const t1y = 41 + lowBob + Math.round(Math.sin(crawlCycle) * 2.2);
-    const t2x = midX - dir * 27;
-    const t2y = 37 + lowBob + Math.round(Math.cos(crawlCycle) * 2.6);
-    b.line(t0x, t0y, t1x, t1y, '#d6cfc2', 3);
-    b.line(t1x, t1y, t2x, t2y, '#e2e8f0', 2);
-    b.px(midX - dir * 16, 43 + lowBob, '#261d1a');
-    b.px(t1x, t1y - 2, '#ffffff');
-    b.px(t2x, t2y - 2, '#f8fafc');
-    const sparkY = 34 + lowBob - Math.floor((opts.timeMs / 130) % 5);
-    b.px(t2x, sparkY, '#e2e8f0');
+    flushDepthSorted(items);
   } else if (opts.addId === 'panther') {
-    // 神殿豹：身形修长挺拔（躯干拉长20%）、腿长缩短20%、完整脚掌与乌黑肉垫、四腿爬动动画
-    const dir = cos >= 0 ? 1 : -1;
+    // 神殿豹（真 8 向 3D 水平脊柱投影）：修长黑曜石躯干 + 鎏金斑纹 + 法老黄金项圈 + 日盘圣饰 + 荧蓝眼瞳与古埃及眼线 + 弯尾金环
     const sheenShift = Math.round(Math.sin(opts.timeMs * 0.005) * 1.2);
     const crawlCycle = opts.timeMs * 0.013;
     const crawlBob = bob + 2 + Math.round(Math.abs(Math.sin(crawlCycle)) * 1.4);
-    const legPhase1 = Math.sin(crawlCycle);
-    const legPhase2 = Math.sin(crawlCycle + Math.PI * 0.85);
-    const legPhase3 = Math.sin(crawlCycle + Math.PI * 0.35);
-    const legPhase4 = Math.sin(crawlCycle + Math.PI * 1.25);
+    const rig = createCreatureRig3D({ midX, baseY: 64 + crawlBob, cos, sin, pitchY: 0.34 });
+    const items: DepthDrawItem[] = [];
 
-    // 纤细有力四肢（腿长 -20%：原 ~11px 缩短为 ~8.8px）+ 完整脚掌与乌黑肉垫（四腿交替爬动动画）
-    const limbs: Array<[number, number, string]> = [
-      [midX - 10, legPhase1, '#111318'],
-      [midX - 4, legPhase2, '#181b22'],
-      [midX + 4, legPhase3, '#181b22'],
-      [midX + 10, legPhase4, '#111318'],
+    // 四肢（短腿 + 完整前伸脚掌与乌黑肉垫，沿局部 f 轴交替爬动）
+    const limbs: Array<[number, number, number, string]> = [
+      [9, -4.8, Math.sin(crawlCycle), '#111318'],
+      [9, 4.8, Math.sin(crawlCycle + Math.PI * 0.85), '#181b22'],
+      [-9, -4.8, Math.sin(crawlCycle + Math.PI * 0.35), '#181b22'],
+      [-9, 4.8, Math.sin(crawlCycle + Math.PI * 1.25), '#111318'],
     ];
-    for (const [lx, phase, furCol] of limbs) {
-      const strideX = Math.round(phase * 2.5 * dir);
-      const liftY = Math.min(0, Math.round(phase * 2.2));
-      const topY = 55 + crawlBob + liftY;
-      const footX = lx + strideX;
-      const footY = 64 + crawlBob + liftY;
-      b.line(lx, topY, footX, footY, furCol, 3);
-      b.px(Math.round((lx + footX) * 0.5), Math.round((topY + footY) * 0.5), '#272c38');
-      if (furCol === '#111318') {
-        b.px(footX, footY - 2, '#eab308');
-      }
-      // 完整前伸脚掌、脚趾与乌黑肉垫
-      b.ellipse(footX + dir * 2, footY, 3.2, 1.6, '#14171f');
-      b.hline(footX + dir * 1 - 1, footX + dir * 3 + 1, footY, '#262b38');
-      b.px(footX + dir * 4, footY, '#3b4254');
-      b.rect(footX + dir * 1, footY + 1, 3, 1, '#07080a');
+    for (const [fLeg, sLeg, phase, furCol] of limbs) {
+      const strideF = phase * 2.5;
+      const liftU = Math.max(0, phase * 2.0);
+      const hip = rig.project(fLeg, sLeg, 11);
+      const foot = rig.project(fLeg + strideF, sLeg, liftU);
+      const paw = rig.project(fLeg + strideF + 2, sLeg, liftU);
+      items.push({
+        z: hip.z,
+        draw: () => {
+          b.line(hip.x, hip.y, foot.x, foot.y, furCol, 3);
+          if (furCol === '#111318') b.px(foot.x, foot.y - 2, '#eab308');
+          b.ellipse(paw.x, paw.y, 2.8, 1.5, '#14171f');
+          b.px(paw.x, paw.y + 1, '#07080a');
+        },
+      });
     }
 
-    // 修长挺拔的爬动躯干（长度增加20%：水平半径由 13.5 增至 16.2） + 抛光黑曜石光泽 + 细碎不规则鎏金斑纹
-    const bodyCx = midX - dir * 1;
-    const bodyCy = 48 + crawlBob;
-    b.ellipse(bodyCx, bodyCy, 16.2, 8.2, '#0e1015');
-    b.ellipse(bodyCx - dir * 1 + sheenShift, bodyCy - 3, 11.4, 4.2, '#262b38');
-    // 细碎不规则鎏金色斑纹（如金粉渗入深色毛皮并缓缓反光）
-    b.px(bodyCx - 9 + sheenShift, bodyCy - 3, '#eab308');
-    b.px(bodyCx - 6, bodyCy - 1, '#facc15');
-    b.px(bodyCx - 2 - sheenShift, bodyCy - 4, '#fef08a');
-    b.px(bodyCx + 2, bodyCy, '#eab308');
-    b.px(bodyCx + 6 + sheenShift, bodyCy - 2, '#facc15');
-    b.px(bodyCx - 11, bodyCy + 1, '#d97706');
+    // 优雅弯曲长尾 + 尾梢细金环
+    const tailWag = Math.sin(crawlCycle - 1.2) * 2.4;
+    const t0 = rig.project(-12, 0, 15);
+    const t1 = rig.project(-18, tailWag * 0.7, 22);
+    const t2 = rig.project(-22, tailWag, 29);
+    items.push({
+      z: (t0.z + t2.z) * 0.5,
+      draw: () => {
+        b.line(t0.x, t0.y, t1.x, t1.y, '#101218', 2);
+        b.line(t1.x, t1.y, t2.x, t2.y, '#141820', 2);
+        b.px(t1.x, t1.y, '#eab308');
+        b.rect(t2.x - 1, t2.y - 1, 3, 3, '#facc15');
+        b.px(t2.x, t2.y - 1, '#fef9c3');
+      },
+    });
 
-    // 宽重法老黄金项圈（青琉璃珠、圣甲虫与安卡符号）
-    const colX = midX + dir * 10;
-    const colY = 43 + crawlBob;
-    b.ellipse(colX, colY, 6.2, 3.4, '#eab308');
-    b.hline(colX - 5, colX + 5, colY - 1, '#fef08a');
-    // 青琉璃珠
-    b.px(colX - 4, colY, '#06b6d4');
-    b.px(colX + 4, colY, '#22d3ee');
-    // 圣甲虫与安卡符号吊坠
-    b.rect(colX - 1, colY + 1, 3, 3, '#0284c7');
-    b.px(colX, colY + 1, '#fef08a');
-    b.px(colX, colY + 4, '#facc15');
+    // 修长黑曜石躯干 + 细碎鎏金斑纹
+    const torso = rig.project(0, 0, 14);
+    items.push({
+      z: torso.z,
+      draw: () => {
+        drawSpineCapsule(b, rig, {
+          fFront: 10,
+          fRear: -11,
+          uFront: 15,
+          uRear: 14,
+          radiusX: rig.foreshortenX(7.6, 7.0),
+          radiusY: 6.8,
+          color: '#0e1015',
+          hiColor: '#262b38',
+          segments: 6,
+        });
+        for (const [fDot, uDot, col] of [
+          [-7, 17, '#eab308'],
+          [-3, 15, '#facc15'],
+          [1, 18, '#fef08a'],
+          [5, 16, '#eab308'],
+        ] as const) {
+          const p = rig.project(fDot + sheenShift * 0.5, 0, uDot);
+          b.px(p.x, p.y, col);
+        }
+      },
+    });
 
-    // 傲娇神猫头颅动态：仰首偏头、高傲微扬与从容侧瞥
+    // 宽重法老黄金项圈（青琉璃珠 + 圣甲虫吊坠）
+    const collar = rig.project(10, 0, 19);
+    items.push({
+      z: collar.z + 0.6,
+      draw: () => {
+        b.ellipse(collar.x, collar.y, rig.foreshortenX(5.8, 5.4), 3.2, '#eab308');
+        b.hline(collar.x - 4, collar.x + 4, collar.y - 1, '#fef08a');
+        b.px(collar.x - 3, collar.y, '#06b6d4');
+        b.px(collar.x + 3, collar.y, '#22d3ee');
+        if (!rig.isBack) {
+          b.rect(collar.x - 1, collar.y + 1, 3, 3, '#0284c7');
+          b.px(collar.x, collar.y + 1, '#fef08a');
+          b.px(collar.x, collar.y + 4, '#facc15');
+        }
+      },
+    });
+
+    // 傲娇神猫头颅 + 双耳直立 + 头顶日盘圣饰 + 荧蓝眼瞳
     const smugPhase = opts.timeMs * 0.0055;
-    const chinLiftY = -Math.round(Math.max(0, Math.sin(smugPhase)) * 2.2 + Math.sin(smugPhase * 2) * 0.8);
-    const headTurnX = Math.round(Math.sin(smugPhase * 0.7) * 1.8);
-    const earPerk = Math.round(Math.cos(smugPhase) * 1.1);
+    const chinLiftU = Math.max(0, Math.sin(smugPhase)) * 2.2;
+    const earPerk = Math.round(Math.cos(smugPhase) * 1.0);
+    const head = rig.project(13, 0, 26 + chinLiftU);
+    const earL = rig.project(12, -3.8, 33 + chinLiftU - earPerk * 0.5);
+    const earR = rig.project(12, 3.8, 33 + chinLiftU + earPerk * 0.5);
+    const sun = rig.project(12.5, 0, 38 + chinLiftU);
+    const eyeL = rig.project(15.5, -2.4, 26.5 + chinLiftU);
+    const eyeR = rig.project(15.5, 2.4, 26.5 + chinLiftU);
+    items.push({
+      z: head.z + 1.2,
+      draw: () => {
+        // 双耳
+        for (const ep of [earL, earR]) {
+          b.line(head.x + Math.round((ep.x - head.x) * 0.5), head.y - 3, ep.x, ep.y, '#12151c', 3);
+          if (!rig.isBack) b.line(head.x + Math.round((ep.x - head.x) * 0.5), head.y - 3, ep.x, ep.y + 1, '#fde68a', 1);
+        }
+        // 头顶小巧日盘圣饰
+        b.hline(sun.x - 3, sun.x + 3, sun.y + 3, '#eab308');
+        b.ellipse(sun.x, sun.y, 3.4, 3.4, '#facc15');
+        b.px(sun.x - 1, sun.y - 1, '#fef9c3');
+        b.px(sun.x, sun.y - 2, '#ffffff');
+        // 头颅
+        b.ellipse(head.x, head.y, rig.foreshortenX(6.8, 6.4), 6.0, '#101218');
+        b.ellipse(head.x, head.y - 2, rig.foreshortenX(4.4, 4.2), 3.2, '#232834');
+        b.px(head.x, head.y - 3, '#eab308');
+        // 荧蓝眼瞳 + 古埃及眼线
+        if (!rig.isBack) {
+          for (const [ef, es, ep] of [
+            [15.5, -2.4, eyeL],
+            [15.5, 2.4, eyeR],
+          ] as const) {
+            if (!rig.isFaceFeatureVisible(ef, es, 13)) continue;
+            b.px(ep.x, ep.y - 1, '#050608');
+            b.rect(ep.x - 1, ep.y, 2, 1, '#06b6d4');
+            b.px(ep.x, ep.y, '#67e8f9');
+            b.px(ep.x - 1, ep.y, '#ecfeff');
+          }
+        }
+      },
+    });
 
-    // 神猫头颅 + 双耳尖挺直立（内侧浅金绒毛） + 头顶小巧日盘圣饰
-    const hx = midX + dir * 13 + headTurnX;
-    const hy = 35 + crawlBob + chinLiftY;
-    b.ellipse(hx, hy, 7.2, 6.4, '#101218');
-    b.ellipse(hx - dir * 1, hy - 2, 4.8, 3.6, '#232834');
-    // 双耳尖挺直立，耳内侧铺浅金绒毛
-    b.line(hx - 4, hy - 4, hx - 5, 23 + crawlBob + chinLiftY - earPerk, '#12151c', 3);
-    b.line(hx + 4, hy - 4, hx + 5, 23 + crawlBob + chinLiftY + earPerk, '#12151c', 3);
-    b.line(hx - 4, hy - 4, hx - 5, 25 + crawlBob + chinLiftY - earPerk, '#fde68a', 1);
-    b.line(hx + 4, hy - 4, hx + 5, 25 + crawlBob + chinLiftY + earPerk, '#fde68a', 1);
-    // 头顶小巧日盘圣饰（托在双耳之间，随傲娇仰头轻晃）
-    const sunBob = crawlBob + chinLiftY - Math.round(earPerk * 0.5);
-    b.hline(hx - 3, hx + 3, 24 + sunBob, '#eab308');
-    b.ellipse(hx, 20 + sunBob, 3.6, 3.6, '#facc15');
-    b.px(hx - 1, 19 + sunBob, '#fef9c3');
-    b.px(hx, 18 + sunBob, '#ffffff');
-    // 细碎鎏金额纹
-    b.px(hx, hy - 3, '#eab308');
-
-    // 透亮荧蓝眼瞳 + 古埃及式黑色眼线（微眯半月傲娇神韵）
-    const eyeGlanceX = Math.round(Math.sin(smugPhase * 0.7) * 1.1);
-    const eyeX = hx + dir * 2 + eyeGlanceX;
-    b.px(eyeX, hy - 1, '#050608');
-    b.rect(eyeX, hy, 2, 1.5, '#06b6d4');
-    b.px(eyeX + 1, hy, '#67e8f9');
-    b.px(eyeX, hy, '#ecfeff');
-    // 眼尾古埃及式黑色眼线延伸
-    b.line(eyeX + 1, hy, eyeX + dir * 4, hy - 1.4, '#050608', 1);
-    b.px(eyeX + dir * 4, hy - 1.4, '#eab308');
-
-    // 优雅弯曲长尾（随爬行波浪摆动） + 尾梢细金环
-    const tailWag = Math.round(Math.sin(crawlCycle - 1.2) * 2.2);
-    const t0x = midX - dir * 15;
-    const t0y = 47 + crawlBob;
-    const t1x = midX - dir * 22;
-    const t1y = 39 + crawlBob + Math.round(tailWag * 0.6);
-    const t2x = midX - dir * 26;
-    const t2y = 31 + crawlBob + tailWag;
-    b.line(t0x, t0y, t1x, t1y, '#101218', 2);
-    b.line(t1x, t1y, t2x, t2y, '#141820', 2);
-    b.px(t1x, t1y, '#eab308');
-    // 尾梢细金环
-    b.rect(t2x - 1, t2y - 1, 3, 3, '#facc15');
-    b.px(t2x, t2y - 1, '#fef9c3');
+    flushDepthSorted(items);
   } else if (opts.addId === 'zanzili_zombie') {
     // 赞吉尔僵尸：双脚并拢僵硬跳跃前进（非交替走路），伴随腾空高度、落地缓冲与前扑惯性
     const hopCycle = opts.timeMs * 0.009;
@@ -1703,10 +1785,19 @@ export function renderZgPropPixel(
   propId: ZgPropId,
   timeMs: number,
   scale = 2.2,
-  anchor: 'center' | 'bottom-center' = 'center'
+  anchor?: 'center' | 'bottom-center'
 ) {
   const W = 80;
   const H = 64;
+  const resolvedAnchor = anchor ?? (propId === 'zg_venom_pool' ? 'center' : 'bottom-center');
+  const baseRowY =
+    propId === 'zg_brittle_barrier' ? 57 : propId === 'zg_spirit_chains' ? 58 : 54;
+  const offsetY =
+    resolvedAnchor === 'bottom-center'
+      ? Math.round((H - baseRowY) * scale)
+      : propId === 'zg_venom_pool'
+        ? Math.round((H / 2 - 43) * scale)
+        : 0;
   const animBucket = computeAnimBucket(timeMs, 100, 12);
   const bucketTimeMs = animBucket * 100;
 
@@ -1717,7 +1808,8 @@ export function renderZgPropPixel(
     width: W,
     height: H,
     scale,
-    anchor,
+    anchor: resolvedAnchor,
+    offsetY,
     namespace: 'zg_prop',
     modelId: propId,
     modelVersion: 'zg-prop-v1',

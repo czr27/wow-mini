@@ -481,6 +481,16 @@ export function CombatHudScreen(props: CombatHudScreenProps) {
             onQuickDispel={onDispelUnit}
             onSetFocus={onSetFocus}
             bossTargetId={bossTargetId}
+            enemyAddTargetIds={enemyUnits
+              .filter(
+                (e) =>
+                  e.id !== bossUnit?.id &&
+                  (e.isAlive ?? e.alive) &&
+                  e.hp > 0 &&
+                  typeof e.targetId === 'string' &&
+                  e.targetId.length > 0
+              )
+              .map((e) => e.targetId as string)}
             revivingUnitId={revivingUnitId}
             reviveProgress={reviveProgress}
             is20Man={dungeonTier === '20man'}

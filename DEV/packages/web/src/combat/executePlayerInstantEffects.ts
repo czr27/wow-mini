@@ -331,19 +331,65 @@ export function executePlayerInstantEffects(ctx: InstantEffectsCtx): boolean {
     }
 
     // Death Knight Abilities
-    if (slot.spellId === 'death_strike') {
-      if (boss && boss.alive) {
-        engine.dealDamage(player, boss, 9800, 'PHYSICAL', Math.random() < 0.3, '灵界打击');
-        engine.healUnit(player, player, 12000, false, '灵界打击');
-        engine.threatManager.addThreat(boss.id, player.id, 25000);
+    if (slot.spellId === 'death_strike' || slot.spellId === 'dk_death_strike') {
+      const targetEnemy =
+        effectiveTarget && effectiveTarget.role === 'ENEMY' && (effectiveTarget.alive ?? effectiveTarget.isAlive)
+          ? effectiveTarget
+          : boss;
+      if (targetEnemy && (targetEnemy.alive ?? targetEnemy.isAlive)) {
+        engine.dealDamage(player, targetEnemy, 9800, 'PHYSICAL', Math.random() < 0.3, '灵界打击');
+        const healAmt = Math.max(12000, Math.round((player.maxHp || 100000) * 0.08));
+        engine.healUnit(player, player, healAmt, false, '灵界打击');
+        const shieldAmt = Math.max(5200, Math.round(healAmt * 0.65));
+        player.absorb = (player.absorb || 0) + shieldAmt;
+        engine.applyBuff(player, {
+          id: `blood_shield_${Date.now()}`,
+          spellId: 'blood_shield',
+          name: '鲜血护盾',
+          kind: 'BUFF',
+          tags: ['SHIELD'],
+          sourceUnitId: player.id,
+          targetUnitId: player.id,
+          stacks: 1,
+          maxStacks: 1,
+          durationMs: 10000,
+          remainingMs: 10000,
+          school: 'SHADOW',
+        });
+        engine.threatManager.addThreat(targetEnemy.id, player.id, 25000);
         triggerSlotCooldown();
       }
       return true;
-    } else if (slot.spellId === 'heart_strike' || slot.spellId === 'rune_strike') {
-      if (boss && boss.alive) {
-        const sName = slot.spellId === 'rune_strike' ? '符文打击' : '心脏打击';
-        engine.dealDamage(player, boss, 7500, 'PHYSICAL', Math.random() < 0.25, sName);
-        engine.threatManager.addThreat(boss.id, player.id, 18000);
+    } else if (
+      slot.spellId === 'heart_strike' ||
+      slot.spellId === 'dk_heart_strike' ||
+      slot.spellId === 'rune_strike' ||
+      slot.spellId === 'dk_rune_strike'
+    ) {
+      const isHeartStrike = slot.spellId === 'heart_strike' || slot.spellId === 'dk_heart_strike';
+      const primaryEnemy =
+        effectiveTarget && effectiveTarget.role === 'ENEMY' && (effectiveTarget.alive ?? effectiveTarget.isAlive)
+          ? effectiveTarget
+          : boss;
+      if (primaryEnemy && (primaryEnemy.alive ?? primaryEnemy.isAlive)) {
+        const sName = isHeartStrike ? '心脏打击' : '符文打击';
+        engine.dealDamage(player, primaryEnemy, 7500, 'PHYSICAL', Math.random() < 0.25, sName);
+        engine.threatManager.addThreat(primaryEnemy.id, player.id, 22000);
+        // 心脏打击：大灾变顺劈 AOE，额外打击主目标附近最多 2 个敌方目标（共 3 目标）
+        if (isHeartStrike) {
+          const pPos = primaryEnemy.position || player.position || { x: 400, y: 200 };
+          const cleaveTargets = engine.enemyUnits
+            .filter((e) => {
+              if (e.id === primaryEnemy.id || !(e.alive ?? e.isAlive) || e.hp <= 0) return false;
+              const ep = e.position || pPos;
+              return Math.hypot(ep.x - pPos.x, ep.y - pPos.y) <= 110;
+            })
+            .slice(0, 2);
+          for (const extra of cleaveTargets) {
+            engine.dealDamage(player, extra, 5250, 'PHYSICAL', Math.random() < 0.25, sName);
+            engine.threatManager.addThreat(extra.id, player.id, 16000);
+          }
+        }
         triggerSlotCooldown();
       }
       return true;
@@ -492,26 +538,41 @@ export function executePlayerInstantEffects(ctx: InstantEffectsCtx): boolean {
     }
 
     // Interrupts (Mind Freeze, Wind Shear, Counterspell, Kick)
-    if (slot.spellId === 'mind_freeze' || slot.spellId === 'wind_shear' || slot.spellId === 'counterspell' || slot.spellId === 'kick') {
-      if (boss && (boss.alive || boss.isAlive) && boss.hp > 0 && bossAi) {
-        const success = bossAi.interruptCurrentCast();
+    if (
+      slot.spellId === 'mind_freeze' ||
+      slot.spellId === 'wind_shear' ||
+      slot.spellId === 'shaman_wind_shear' ||
+      slot.spellId === 'counterspell' ||
+      slot.spellId === 'kick'
+    ) {
+      const isWindShear = slot.spellId === 'wind_shear' || slot.spellId === 'shaman_wind_shear';
+      const targetEnemy =
+        effectiveTarget && effectiveTarget.role === 'ENEMY' && (effectiveTarget.alive ?? effectiveTarget.isAlive)
+          ? effectiveTarget
+          : boss;
+      if (targetEnemy && (targetEnemy.alive || targetEnemy.isAlive) && targetEnemy.hp > 0) {
+        const success = bossAi ? bossAi.interruptCurrentCast() : false;
         if (success) {
           engine.effectsManager?.addFloatingText({
-            targetId: boss.id,
-            text: '打断成功！',
+            targetId: targetEnemy.id,
+            text: isWindShear ? '风剪打断成功！' : '打断成功！',
             category: 'INTERRUPT',
             isCrit: true,
           });
           if (player.combatStats) player.combatStats.interruptCount++;
         } else {
           engine.effectsManager?.addFloatingText({
-            targetId: boss.id,
+            targetId: targetEnemy.id,
             text: '未在施法 / 无法打断',
             category: 'STATUS',
             isCrit: false,
           });
         }
-        triggerSlotCooldown();
+        // 风剪附带降低自身威胁值效果
+        if (isWindShear) {
+          engine.threatManager.addThreat(targetEnemy.id, player.id, -8000);
+        }
+        triggerSlotCooldown(isWindShear ? 6000 : undefined);
       }
       return true;
     }
@@ -571,7 +632,11 @@ export function executePlayerInstantEffects(ctx: InstantEffectsCtx): boolean {
       });
       triggerSlotCooldown();
       return true;
-    } else if (slot.spellId === 'spirit_link' || slot.spellId === 'spirit_link_totem') {
+    } else if (
+      slot.spellId === 'spirit_link' ||
+      slot.spellId === 'spirit_link_totem' ||
+      slot.spellId === 'shaman_spirit_link_totem'
+    ) {
       // Player casts go through ground-target reticle (40yd like Healing Rain).
       // This branch is fallback/AI-style: place near injured allies centroid, never force at feet.
       const linkPos = findOptimalGroundAuraCentroid(player, engine.friendlyUnits, 80, 320);
@@ -586,10 +651,10 @@ export function executePlayerInstantEffects(ctx: InstantEffectsCtx): boolean {
         colorHex: '#EAB308',
         remainingMs: 6000,
         tickIntervalMs: 1000,
-        tickElapsedMs: 0,
+        tickElapsedMs: 1000,
         tickValue: 0,
       });
-      triggerSlotCooldown();
+      triggerSlotCooldown(180000);
       return true;
     } else if (slot.spellId === 'flame_shock') {
       if (boss && boss.alive) {

@@ -27,7 +27,7 @@ export type PixelVfxKind =
   | 'charge_afterimage'
   | 'meteor_elementium_warning';
 
-export type PixelVfxTheme = 'nature' | 'holy' | 'frost' | 'fire' | 'shadow' | 'physical';
+export type PixelVfxTheme = 'nature' | 'holy' | 'frost' | 'fire' | 'shadow' | 'physical' | 'defense';
 export type MeleeWeaponVfxStyle = 'sword' | 'spear';
 
 /** 近战特效按职业绑定：剑系（砍击+旋风）vs 枪/长柄系（突刺+横扫） */
@@ -75,7 +75,7 @@ export const PIXEL_VFX_CATALOG: PixelVfxMeta[] = [
     name: '一般光圈',
     category: '治疗',
     defaultTheme: 'nature',
-    examples: '自然绿 · 神圣金 · 冰霜蓝 · 火焰红 · 暗影紫 · 物理灰金',
+    examples: '自然绿 · 神圣金 · 冰霜蓝 · 火焰红 · 暗影紫 · 物理灰棕 · 雪白防御',
     desc: '全色系无线框实体填充光圈，50% 不透明度，边缘从 90% 半径开始羽化。',
   },
   {
@@ -279,11 +279,11 @@ const THEME_PALETTES: Record<PixelVfxTheme, ThemeColors> = {
     glowRgba: 'rgba(56, 189, 248, 0.24)',
   },
   fire: {
-    core: '#fef08a',
-    mid: '#fb923c',
-    dark: '#dc2626',
+    core: '#fed7aa',
+    mid: '#ef4444',
+    dark: '#b91c1c',
     outline: '#450a0a',
-    glowRgba: 'rgba(251, 146, 60, 0.26)',
+    glowRgba: 'rgba(239, 68, 68, 0.28)',
   },
   shadow: {
     core: '#f3e8ff',
@@ -293,11 +293,18 @@ const THEME_PALETTES: Record<PixelVfxTheme, ThemeColors> = {
     glowRgba: 'rgba(168, 85, 247, 0.26)',
   },
   physical: {
+    core: '#f5efe6',
+    mid: '#a89078',
+    dark: '#6b5344',
+    outline: '#231812',
+    glowRgba: 'rgba(168, 144, 120, 0.24)',
+  },
+  defense: {
     core: '#ffffff',
-    mid: '#fde047',
-    dark: '#ef4444',
-    outline: '#270909',
-    glowRgba: 'rgba(253, 224, 71, 0.22)',
+    mid: '#e2e8f0',
+    dark: '#94a3b8',
+    outline: '#1e293b',
+    glowRgba: 'rgba(248, 250, 252, 0.30)',
   },
 };
 
@@ -407,6 +414,40 @@ export interface PixelVfxDrawParams {
   linkVariant?: PixelLinkVariant;
   /** 是否处于机制危险状态（驱动警示配色与脉冲） */
   danger?: boolean;
+  /**
+   * 环绕/横扫类特效的 2.5D 前后分层渲染通道：
+   * - 'full'（默认）：整圈绘制
+   * - 'back'：仅绘制锚点后半圈（位于角色背后，被角色像素自然遮挡）
+   * - 'front'：仅绘制锚点前半圈（位于角色前方，遮挡角色下半身）
+   */
+  renderPass?: 'full' | 'back' | 'front';
+}
+
+/** 判定特效是否需要按锚点前后半圈拆分（后半圈在角色后被遮挡，前半圈在角色前） */
+export function isWrapAroundSplitVfxKind(kind: PixelVfxKind): boolean {
+  return kind === 'melee_sword_aoe' || kind === 'melee_spear_aoe';
+}
+
+function withDepthSplitClip(
+  ctx: CanvasRenderingContext2D,
+  renderPass: 'full' | 'back' | 'front' | undefined,
+  splitY: number,
+  draw: () => void
+): void {
+  if (!renderPass || renderPass === 'full') {
+    draw();
+    return;
+  }
+  ctx.save();
+  ctx.beginPath();
+  if (renderPass === 'back') {
+    ctx.rect(-1e5, -1e5, 2e5, splitY + 1e5);
+  } else {
+    ctx.rect(-1e5, splitY, 2e5, 2e5);
+  }
+  ctx.clip();
+  draw();
+  ctx.restore();
 }
 
 /**
@@ -647,7 +688,8 @@ export function renderPixelVfx(ctx: CanvasRenderingContext2D, p: PixelVfxDrawPar
       const arcCx = 36;
       const arcCy = 34;
       const sizeMult = 0.8;
-      const travelMult = 0.3;
+      const widthMult = 1.3;
+      const travelMult = 0.45; // 0.3 * 1.5 (+50% 轨迹)
 
       const fastT = (t * 2) % 1;
       const stepIdx = Math.floor(fastT * 9);
@@ -675,7 +717,7 @@ export function renderPixelVfx(ctx: CanvasRenderingContext2D, p: PixelVfxDrawPar
             for (let i = 0; i <= samples; i++) {
               const f = i / samples;
               const a = tailA + (headA - tailA) * f;
-              const bladeW = (Math.sin(f * Math.PI) * 3.2 + (f > 0.7 ? 0.6 : 0)) * sizeMult;
+              const bladeW = (Math.sin(f * Math.PI) * 3.2 + (f > 0.7 ? 0.6 : 0)) * sizeMult * widthMult;
               const layers = Math.max(1, Math.ceil(bladeW));
               for (let k = 0; k <= layers; k++) {
                 const lf = k / layers;
@@ -760,7 +802,10 @@ export function renderPixelVfx(ctx: CanvasRenderingContext2D, p: PixelVfxDrawPar
         },
         pal.outline
       );
-      blitPixelCanvas(ctx, out, p.toX, p.toY - 2, scale, 0.96);
+      const splitY = p.toY - 2 + (34 - H / 2) * scale;
+      withDepthSplitClip(ctx, p.renderPass, splitY, () => {
+        blitPixelCanvas(ctx, out, p.toX, p.toY - 2, scale, 0.96);
+      });
       break;
     }
 
@@ -880,7 +925,10 @@ export function renderPixelVfx(ctx: CanvasRenderingContext2D, p: PixelVfxDrawPar
         },
         pal.outline
       );
-      blitRotatedPixelCanvas(ctx, out, p.fromX, p.fromY - 4 * scale, dirAngle, scale, fade, ox, oy);
+      const pivotY = p.fromY - 4 * scale;
+      withDepthSplitClip(ctx, p.renderPass, pivotY, () => {
+        blitRotatedPixelCanvas(ctx, out, p.fromX, pivotY, dirAngle, scale, fade, ox, oy);
+      });
       break;
     }
 
@@ -1085,10 +1133,10 @@ export function renderPixelVfx(ctx: CanvasRenderingContext2D, p: PixelVfxDrawPar
       const H = 68;
       const ox = 20;
       const oy = 36;
+      const maxR = 62;
       const tBucket = Math.min(8, Math.round(t * 8));
       const normT = tBucket / 8;
       const frame = getOrBuildPixelVfxFrame(`bcone|${themeId}|t${tBucket}`, W, H, (b) => {
-        const maxR = 62;
         const halfSpan = 0.46;
         const fillR = maxR * normT;
         for (let y = 4; y < H - 4; y++) {
@@ -1110,7 +1158,9 @@ export function renderPixelVfx(ctx: CanvasRenderingContext2D, p: PixelVfxDrawPar
           }
         }
       });
-      blitRotatedPixelCanvas(ctx, frame, p.fromX, p.fromY - 4 * scale, dirAngle, scale, 0.9, ox, oy);
+      // 自动将扇形顶点锚定在起点 (fromX, fromY)，并按起点到终点距离拉伸扇形半径至终点 (toX, toY)
+      const coneScale = vecDist > 8 ? Math.max(0.25, vecDist / maxR) : scale;
+      blitRotatedPixelCanvas(ctx, frame, p.fromX, p.fromY, dirAngle, coneScale, 0.9, ox, oy);
       break;
     }
 
@@ -1158,7 +1208,7 @@ export function renderPixelVfx(ctx: CanvasRenderingContext2D, p: PixelVfxDrawPar
         H,
         (b) => {
           const midX = 28;
-          const centerY = 34;
+          const centerY = 32;
           const sway = Math.round(Math.sin(normT * Math.PI * 2) * 0.8);
           const drawChainXArm = (
             x0: number,
@@ -1203,7 +1253,7 @@ export function renderPixelVfx(ctx: CanvasRenderingContext2D, p: PixelVfxDrawPar
         },
         pal.outline
       );
-      blitPixelCanvas(ctx, out, p.toX, p.toY - 6, scale * 0.85, 0.58);
+      blitPixelCanvas(ctx, out, p.toX, p.toY, scale * 0.85, 0.58);
       break;
     }
 
@@ -1231,37 +1281,41 @@ export function renderPixelVfx(ctx: CanvasRenderingContext2D, p: PixelVfxDrawPar
       const ny = dx / dist;
       const frameStep = Math.floor(Math.max(0, p.timeMs) / 85);
 
-      // 根据语义与危险状态确定像素调色板
+      // 根据显式传入的主题色（多颜色支持）与危险状态确定像素调色板
       let outlineCol = pal.outline;
       let darkCol = pal.dark;
       let midCol = pal.mid;
       let coreCol = pal.core;
       let accentCol = pal.core;
 
-      if (variant === 'toxic_link') {
-        outlineCol = isDanger ? '#3f120b' : '#052e16';
-        darkCol = isDanger ? '#65a30d' : '#15803d';
-        midCol = isDanger ? '#a3e635' : '#22c55e';
-        coreCol = isDanger ? '#fef08a' : '#bbf7d0';
-        accentCol = isDanger ? '#ef4444' : '#4ade80';
-      } else if (variant === 'resonating_crystal') {
-        outlineCol = isDanger ? '#450a0a' : '#082f49';
-        darkCol = isDanger ? '#b91c1c' : '#0369a1';
-        midCol = isDanger ? '#f87171' : '#38bdf8';
-        coreCol = isDanger ? '#fecaca' : '#e0f2fe';
-        accentCol = isDanger ? '#fb923c' : '#93c5fd';
-      } else if (variant === 'conductive_crystal' || variant === 'chain_lightning') {
-        outlineCol = '#082f49';
-        darkCol = '#0284c7';
-        midCol = '#38bdf8';
-        coreCol = '#f0f9ff';
-        accentCol = '#ffffff';
-      } else if (variant === 'chain_heal') {
-        outlineCol = '#064e3b';
-        darkCol = '#0d9488';
-        midCol = '#34d399';
-        coreCol = '#ecfdf5';
-        accentCol = '#5eead4';
+      if (!p.theme) {
+        if (variant === 'toxic_link') {
+          outlineCol = isDanger ? '#3f120b' : '#052e16';
+          darkCol = isDanger ? '#65a30d' : '#15803d';
+          midCol = isDanger ? '#a3e635' : '#22c55e';
+          coreCol = isDanger ? '#fef08a' : '#bbf7d0';
+          accentCol = isDanger ? '#ef4444' : '#4ade80';
+        } else if (variant === 'resonating_crystal') {
+          outlineCol = isDanger ? '#450a0a' : '#082f49';
+          darkCol = isDanger ? '#b91c1c' : '#0369a1';
+          midCol = isDanger ? '#f87171' : '#38bdf8';
+          coreCol = isDanger ? '#fecaca' : '#e0f2fe';
+          accentCol = isDanger ? '#fb923c' : '#93c5fd';
+        } else if (variant === 'conductive_crystal' || variant === 'chain_lightning') {
+          outlineCol = '#082f49';
+          darkCol = '#0284c7';
+          midCol = '#38bdf8';
+          coreCol = '#f0f9ff';
+          accentCol = '#ffffff';
+        } else if (variant === 'chain_heal') {
+          outlineCol = '#064e3b';
+          darkCol = '#0d9488';
+          midCol = '#34d399';
+          coreCol = '#ecfdf5';
+          accentCol = '#5eead4';
+        }
+      } else if (isDanger) {
+        accentCol = '#ef4444';
       }
 
       // 弹跳链：前段高速延伸，后段平滑淡出；持续连线：稳定呼吸透明度
@@ -1476,7 +1530,8 @@ export function renderPixelVfx(ctx: CanvasRenderingContext2D, p: PixelVfxDrawPar
         },
         pal.outline
       );
-      blitPixelCanvas(ctx, out, p.toX, p.toY - 8, scale, 0.2);
+      // 护盾壁垒：60% 透明（不透明度 0.40）、锚点对齐椭圆中心 (midX=36, midY=38)、整体缩小 10%
+      blitPixelCanvas(ctx, out, p.toX, p.toY, scale * 0.9, 0.4);
       break;
     }
 
@@ -1607,54 +1662,60 @@ export function renderPixelVfx(ctx: CanvasRenderingContext2D, p: PixelVfxDrawPar
     }
 
     case 'sh_death_pact_beam': {
-      // 斯坦索姆专属：死亡契约光束（从骷髅源点向瑞文戴尔男爵灌注的幽暗魂能光束 + 锁环与魂焰微粒）
-      const W = 128;
-      const H = 68;
-      const b = makePixBuf(W, H);
-      const sx = 24;
-      const sy = 42;
-      const tx = 104;
-      const ty = 26;
-      const dx = tx - sx;
-      const dy = ty - sy;
-      const dist = Math.max(1, Math.hypot(dx, dy));
-      const nx = -dy / dist;
-      const ny = dx / dist;
+      // 斯坦索姆专属：死亡契约光束（支持起止双锚点 p.from -> p.to，从祭品向瑞文戴尔灌注幽暗魂能光束）
+      const dx = p.toX - p.fromX;
+      const dy = p.toY - p.fromY;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 1) break;
 
-      // 主契约光束与双股交缠魂丝
-      const steps = Math.max(20, Math.floor(dist / 2));
+      const beamLen = Math.max(18, Math.round(dist / Math.max(0.25, scale)));
+      const W = Math.min(260, beamLen + 24);
+      const H = 32;
+      const midY = Math.floor(H / 2);
+      const sx = 12;
+      const tx = sx + beamLen;
+      const b = makePixBuf(W, H);
+      const span = Math.max(1, tx - sx);
+
+      // 主契约光束与双股交缠魂丝（沿 +X 局部坐标从 sx 到 tx，再整体旋转对齐 from -> to）
+      const steps = Math.max(12, Math.floor(span / 2));
       for (let i = 0; i <= steps; i++) {
         const f = i / steps;
         const env = Math.sin(f * Math.PI);
-        const waveA = Math.sin(f * Math.PI * 4 - t * Math.PI * 5) * (2.2 * env + 0.6);
+        const waveA = Math.sin(f * Math.PI * 4 - t * Math.PI * 5) * (2.4 * env + 0.6);
         const waveB = -waveA;
-        const cxPt = sx + dx * f;
-        const cyPt = sy + dy * f;
+        const cxPt = sx + span * f;
         b.line(
-          Math.round(cxPt + nx * waveA),
-          Math.round(cyPt + ny * waveA),
-          Math.round(cxPt + nx * waveB),
-          Math.round(cyPt + ny * waveB),
-          '#3b0764',
+          Math.round(cxPt),
+          Math.round(midY + waveA),
+          Math.round(cxPt),
+          Math.round(midY + waveB),
+          pal.outline,
           3
         );
-        b.px(Math.round(cxPt + nx * waveA), Math.round(cyPt + ny * waveA), '#c084fc');
-        b.px(Math.round(cxPt + nx * waveB), Math.round(cyPt + ny * waveB), '#38bdf8');
-        b.px(Math.round(cxPt), Math.round(cyPt), f > 0.75 ? '#f3e8ff' : '#a855f7');
+        b.px(Math.round(cxPt), Math.round(midY + waveA), pal.mid);
+        b.px(Math.round(cxPt), Math.round(midY + waveB), pal.core);
+        b.px(Math.round(cxPt), midY, f > 0.75 ? pal.core : pal.mid);
       }
 
-      // 沿光束向瑞文戴尔男爵方向奔涌的吞噬魂能节点
+      // 起止端点魂环
+      b.ellipse(sx, midY, 4, 4, pal.dark);
+      b.px(sx, midY, pal.mid);
+      b.ellipse(tx, midY, 5, 5, pal.dark);
+      b.px(tx, midY, pal.core);
+
+      // 沿光束向目标方向奔涌的能量节点
       for (let k = 0; k < 5; k++) {
         const pf = (t * 1.8 + k / 5) % 1;
-        const wobble = Math.sin(pf * Math.PI * 3 + k) * 2.2;
-        const px = Math.round(sx + dx * pf + nx * wobble);
-        const py = Math.round(sy + dy * pf + ny * wobble);
-        b.rect(px - 2, py - 2, 4, 4, '#581c87');
-        b.rect(px - 1, py - 1, 2, 2, k % 2 === 0 ? '#f3e8ff' : '#67e8f9');
+        const wobble = Math.sin(pf * Math.PI * 3 + k) * 2.4;
+        const px = Math.round(sx + span * pf);
+        const py = Math.round(midY + wobble);
+        b.rect(px - 2, py - 2, 4, 4, pal.dark);
+        b.rect(px - 1, py - 1, 2, 2, k % 2 === 0 ? pal.core : pal.mid);
       }
 
       const out = applyPixelOutline(b.canvas, '#12061f');
-      blitPixelCanvas(ctx, out, (p.fromX + p.toX) * 0.5, (p.fromY + p.toY) * 0.5 - 6, scale, 0.96);
+      blitRotatedPixelCanvas(ctx, out, p.fromX, p.fromY, dirAngle, scale, 0.96, sx, midY);
       break;
     }
 
@@ -1753,13 +1814,16 @@ export function renderPixelVfx(ctx: CanvasRenderingContext2D, p: PixelVfxDrawPar
     }
 
     case 'charge_afterimage': {
-      // 冲锋残影：沿突进路径留下的多帧递减残影 + 破空风线 + 终点冲击环
-      const W = 136;
-      const H = 68;
+      // 冲锋残影：支持起止双锚点 p.from -> p.to，沿突进路径留下多帧递减残影 + 破空风线 + 终点冲击环
+      const dist = Math.hypot(p.toX - p.fromX, p.toY - p.fromY);
+      if (dist < 1) break;
+      const trailLen = Math.max(24, Math.min(240, Math.round(dist / Math.max(0.25, scale))));
+      const W = trailLen + 36;
+      const H = 56;
       const b = makePixBuf(W, H);
-      const startX = 22;
-      const endX = 114;
-      const midY = 38;
+      const startX = 18;
+      const endX = startX + trailLen;
+      const midY = 28;
       const dashProg = Math.min(1, t * 1.35);
       const headX = Math.round(startX + (endX - startX) * dashProg);
 
@@ -1782,19 +1846,19 @@ export function renderPixelVfx(ctx: CanvasRenderingContext2D, p: PixelVfxDrawPar
       if (dashProg > 0.65) {
         const impT = (dashProg - 0.65) / 0.35;
         const impR = 5 + impT * 12;
-        drawPixelEllipseRing(b, endX, midY + 8, impR, impR * 0.42, pal.core, true, Math.floor(t * 24));
+        drawPixelEllipseRing(b, endX, midY, impR, impR * 0.42, pal.core, true, Math.floor(t * 24));
       }
 
       const out = applyPixelOutline(b.canvas, pal.outline);
       blitRotatedPixelCanvas(
         ctx,
         out,
-        (p.fromX + p.toX) * 0.5,
-        (p.fromY + p.toY) * 0.5 - 4 * scale,
+        p.fromX,
+        p.fromY,
         dirAngle,
         scale,
         0.95,
-        W / 2,
+        startX,
         midY
       );
       break;

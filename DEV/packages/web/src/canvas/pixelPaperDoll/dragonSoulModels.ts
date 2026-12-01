@@ -10,6 +10,13 @@ import {
   type PixelAction,
   type PixelLayerFlags,
 } from './pixelCore';
+import { computeWeaponSegmentFromHand } from '../renderLayerSystem';
+import {
+  createCreatureRig3D,
+  drawSpineCapsule,
+  flushDepthSorted,
+  type DepthDrawItem,
+} from './creatureRig3D';
 
 export type DsBossId =
   | 'morchok'
@@ -457,10 +464,41 @@ export function renderDsBossPixel(
         b.px(footX + side * 5, 93, oozeMid);
       }
 
-      // 庞大敦实躯干：深紫主色 + 暗蓝与灰黑哑光壳质甲壳 + 丛生尖锐棘刺
-      const bw = Math.round(31 * pose.shoulderScale);
+      // 庞大敦实躯干（平滑 360° 连续圆柱插值，无顿挫：躯干宽度与远近双巨螯/棘刺肩甲连续按深度分层）
+      const bw = Math.max(17, Math.round(31 * pose.shoulderScale * (1 - pose.sideFactor * 0.24)));
       const bLeft = Math.round(midX - bw / 2);
       const by = 40 + bob;
+      const clawSwing = casting ? -8 : moving ? Math.round(stepPhase * 3) : wriggle;
+      const zRig = createCreatureRig3D({ midX, baseY: 75 + bob, cos, sin, pitchY: 0.22 });
+      const lArmDepth = zRig.project(2, -16, 26).z;
+      const rArmDepth = zRig.project(2, 16, 26).z;
+
+      const drawZonozzArm = (side: -1 | 1) => {
+        const isL = side < 0;
+        const sh = zRig.project(0, side * 14, 34);
+        const elb = zRig.project(4, side * 17, 23 - (isL ? clawSwing : -clawSwing));
+        const claw = zRig.project(10, side * 18, 16 - (isL ? clawSwing : -clawSwing));
+        // 棘刺巨肩甲
+        const sc = 1 + side * cos * 0.14;
+        b.ellipse(sh.x, sh.y, 9.2 * sc, 7.2, shellDark);
+        b.ellipse(sh.x, sh.y - 1, 7.4 * sc, 5.4, shellMain);
+        b.ellipse(sh.x - side * 1.5, sh.y - 2, 4.8 * sc, 3.2, shellHi);
+        b.line(sh.x + side * 3, sh.y - 4, sh.x + side * 9, sh.y - 11, '#e0e7ff', 2);
+        b.px(sh.x + side * 9, sh.y - 11, '#ffffff');
+        b.line(sh.x - side * 1, sh.y - 5, sh.x - side * 3, sh.y - 12, '#c7d2fe', 2);
+        // 节肢巨螯臂与渗液关节
+        b.line(sh.x, sh.y + 3, elb.x, elb.y, isL ? shellMain : shellDark, 7);
+        b.rect(elb.x - 2, elb.y - 1, 5, 3, oozeDark);
+        b.px(elb.x, elb.y + 1 + (isL ? oozePulse : -oozePulse), oozeVoid);
+        b.line(elb.x, elb.y, claw.x, claw.y - 2, isL ? shellMid : shellMain, 5);
+        b.line(elb.x, elb.y + 3, claw.x, claw.y + 4, shellDark, 4);
+        b.hline(Math.min(elb.x, claw.x), Math.max(elb.x, claw.x), claw.y - 3, '#ddd6fe');
+        b.px(claw.x, claw.y, '#3f6212');
+      };
+
+      if (lArmDepth < 0) drawZonozzArm(-1);
+      if (rArmDepth < 0) drawZonozzArm(1);
+
       b.rect(bLeft, by, bw, 35, shellMain);
       b.rect(bLeft, by, 5, 35, shellHi); // 暗蓝哑光光泽带
       b.rect(bLeft + 5, by, 3, 35, shellMid);
@@ -486,24 +524,25 @@ export function renderDsBossPixel(
       b.px(bLeft + Math.round(bw * 0.5), by + 6, oozeVoid);
       b.line(bLeft + 8, by + 6, bLeft + 8, by + 10 + Math.abs(oozePulse), oozeDark, 1);
 
+      // 滚筒视窗宽度随 sideFactor 平滑透视压扁
       if (!isBack) {
-        const fx = Math.round(midX + cos * 5);
-        // 胸腹中央“滚筒洗衣机”视窗：圆筒外框 + 内部物体被高速/翻滚甩动
+        const fx = Math.round(midX + cos * 6);
         const drumX = fx;
         const drumY = by + 17;
         const drumR = 7.4;
+        const drumRx = Math.max(3.6, drumR * (1 - pose.sideFactor * 0.45));
         const spinAngle = opts.timeMs * 0.022;
         const spinCos = Math.cos(spinAngle);
         const spinSin = Math.sin(spinAngle);
-        const tumbleX = Math.round(spinCos * 3.6);
+        const tumbleX = Math.round(spinCos * 3.6 * (1 - pose.sideFactor * 0.45));
         const tumbleY = Math.round(spinSin * 3.6);
         const secondAngle = spinAngle + Math.PI * 1.15;
-        const tumble2X = Math.round(Math.cos(secondAngle) * 3.2);
+        const tumble2X = Math.round(Math.cos(secondAngle) * 3.2 * (1 - pose.sideFactor * 0.45));
         const tumble2Y = Math.round(Math.sin(secondAngle) * 3.2);
 
-        b.ellipse(drumX, drumY, drumR + 1.2, drumR + 1.2, shellDark);
-        b.ellipse(drumX, drumY, drumR, drumR, '#1e1b2e');
-        b.ellipse(drumX, drumY, drumR - 1.4, drumR - 1.4, '#0f172a');
+        b.ellipse(drumX, drumY, drumRx + 1.1, drumR + 1.2, shellDark);
+        b.ellipse(drumX, drumY, drumRx, drumR, '#1e1b2e');
+        b.ellipse(drumX, drumY, Math.max(2.2, drumRx - 1.3), drumR - 1.4, '#0f172a');
 
         // 滚筒内壁旋转叶片/水流弧线
         for (let bIdx = 0; bIdx < 3; bIdx++) {
@@ -555,63 +594,9 @@ export function renderDsBossPixel(
         b.px(bxMid, by + 15, oozeVoid);
       }
 
-      // 双臂化为巨大锋利节肢螯钳：边缘带腐蚀痕迹，关节不断渗出粘稠暗影黏液
-      const clawSwing = casting ? -8 : moving ? Math.round(stepPhase * 3) : wriggle;
-      const lArmX = bLeft - 9;
-      const rArmX = bLeft + bw + 1;
-      const lArmY = 43 + bob + clawSwing;
-      const rArmY = 43 + bob - clawSwing;
-
-      // 左节肢臂 + 关节暗影黏液 + 巨螯
-      b.rect(lArmX, lArmY, 8, 13, shellMain);
-      b.rect(lArmX, lArmY, 3, 13, shellHi);
-      b.rect(lArmX + 5, lArmY, 3, 13, shellDark);
-      b.rect(lArmX + 2, lArmY + 10, 5, 3, oozeDark); // 关节渗出粘稠暗影黏液
-      b.px(lArmX + 4, lArmY + 12 + (oozePulse > 0 ? 1 : 0), oozeVoid);
-      // 左螯钳锋利刃缘与腐蚀坑痕
-      b.rect(lArmX - 6, lArmY + 11, 11, 5, shellMid);
-      b.hline(lArmX - 7, lArmX + 4, lArmY + 11, '#ddd6fe');
-      b.rect(lArmX - 5, lArmY + 17, 9, 4, shellDark);
-      b.hline(lArmX - 6, lArmX + 3, lArmY + 20, '#c4b5fd');
-      b.px(lArmX - 4, lArmY + 12, '#3f6212'); // 腐蚀痕迹
-      b.px(lArmX - 2, lArmY + 14, oozeDark);
-      b.px(lArmX - 2, lArmY + 18, oozeVoid);
-
-      // 右节肢臂 + 关节暗影黏液 + 巨螯
-      b.rect(rArmX, rArmY, 8, 13, shellDark);
-      b.rect(rArmX, rArmY, 2, 13, shellHi);
-      b.rect(rArmX + 1, rArmY + 10, 5, 3, oozeDark);
-      b.px(rArmX + 3, rArmY + 12 - (oozePulse > 0 ? 1 : 0), oozeVoid);
-      b.rect(rArmX - 2, rArmY + 11, 11, 5, shellMain);
-      b.hline(rArmX - 2, rArmX + 9, rArmY + 11, '#ddd6fe');
-      b.rect(rArmX - 1, rArmY + 17, 9, 4, shellDark);
-      b.hline(rArmX - 2, rArmX + 7, rArmY + 20, '#c4b5fd');
-      b.px(rArmX + 4, rArmY + 12, '#3f6212'); // 腐蚀痕迹
-      b.px(rArmX + 1, rArmY + 14, oozeDark);
-      b.px(rArmX + 2, rArmY + 18, oozeVoid);
-
-      // 肩甲丛生尖锐棘刺 + 哑光壳质光泽 + 虚空软泥渗液
-      const ls = 1 - cos * 0.14;
-      const rs = 1 + cos * 0.14;
-      for (const [sx, sc, side] of [
-        [bLeft - 4, ls, -1],
-        [bLeft + bw + 4, rs, 1],
-      ] as const) {
-        const sy = 40 + bob + (side < 0 ? clawSwing * 0.45 : -clawSwing * 0.45);
-        b.ellipse(sx, sy, 9.8 * sc, 7.5, shellDark);
-        b.ellipse(sx, sy - 1, 8.0 * sc, 5.8, shellMain);
-        b.ellipse(sx - side * 1.5, sy - 2, 5.4 * sc, 3.4, shellHi);
-        b.px(sx - side * 2, sy - 3, '#a5b4fc');
-        // 尖锐锋利棘刺群
-        b.line(sx + side * 4, sy - 4, sx + side * 10, sy - 11, '#e0e7ff', 2);
-        b.px(sx + side * 10, sy - 11, '#ffffff');
-        b.line(sx - side * 1, sy - 5, sx - side * 3, sy - 12, '#c7d2fe', 2);
-        b.line(sx + side * 6, sy + 1, sx + side * 12, sy - 2, '#a5b4fc', 1);
-        // 肩甲缝隙浑浊软泥
-        b.px(sx + side * 2, sy + 1, oozeDark);
-        b.px(sx + side * 3, sy + 2, oozeMid);
-        b.px(sx, sy + 2, oozeVoid);
-      }
+      // 近侧巨螯与棘刺肩甲（z >= 0，在躯干前景绘制）
+      if (lArmDepth >= 0) drawZonozzArm(-1);
+      if (rArmDepth >= 0) drawZonozzArm(1);
     };
 
     const drawZonozzHead = () => {
@@ -769,10 +754,38 @@ export function renderDsBossPixel(
         }
       }
 
-      // 暗褐腐朽罩袍（哑光湿黏布料 + 浸透灰紫淤泥 + 缓慢蠕动轮廓 + 细小蠕动物纹 + 各色古神血球腐蚀流光）
-      const bw = Math.round(24 * pose.shoulderScale);
-      const bLeft = Math.round(midX + wriggleX * 0.6 - bw / 2);
+      // 暗褐腐朽罩袍（平滑 360° 连续圆柱插值，无顿挫：罩袍宽窄与远近双弯曲螯肢/肩触须按 3D 深度分层）
+      const bw = Math.max(15, Math.round(24 * pose.shoulderScale * (1 - pose.sideFactor * 0.24)));
       const bCenter = midX + Math.round(wriggleX * 0.6);
+      const clawLift = casting ? -8 : moving ? Math.round(stepPhase * 2) : Math.round(Math.sin(t * 0.007) * 1.0);
+      const yRig = createCreatureRig3D({ midX: bCenter, baseY: 82 + bob, cos, sin, pitchY: 0.22 });
+      const yLArmZ = yRig.project(2, -13, 30).z;
+      const yRArmZ = yRig.project(2, 13, 30).z;
+
+      const drawYorsahjArm = (side: -1 | 1) => {
+        const isL = side < 0;
+        const lift = isL ? clawLift : -clawLift;
+        const sh = yRig.project(0, side * 12, 40);
+        const elb = yRig.project(4, side * 15, 29 - lift);
+        const claw = yRig.project(9, side * 16, 22 - lift);
+        // 肩头盘绕粗壮紫触须
+        const sc = 1 + side * cos * 0.14;
+        b.ellipse(sh.x, sh.y, 6.4 * sc, 5.0, tentacleBase);
+        b.line(sh.x, sh.y, sh.x + side * 5, sh.y - 9 + sway, tentacleMid, 3);
+        b.px(sh.x + side * 5, sh.y - 8 + sway, tentacleWet);
+        b.line(sh.x + side * 2, sh.y + 1, sh.x + side * 7, sh.y - 3 - sway, tentacleMid, 2);
+        b.px(sh.x + side * 7, sh.y - 4 - sway, corrStream);
+        // 弯曲厚重紫黑滑腻螯肢
+        b.line(sh.x, sh.y + 4, elb.x, elb.y, isL ? slimeClawMid : slimeClawDark, 4);
+        b.ellipse(elb.x, elb.y, 3.0, 2.0, oozeShadow);
+        b.ellipse(claw.x, claw.y, 6.0, 7.4, slimeClawDark);
+        b.ellipse(claw.x - side, claw.y - 1, 4.0, 5.0, slimeClawMid);
+        b.px(claw.x - side, claw.y - 3, slimeClawGloss);
+        b.line(claw.x - side, claw.y + 5, claw.x + side * 2, claw.y + 11, corrStream, 2);
+      };
+
+      if (yLArmZ < 0) drawYorsahjArm(-1);
+      if (yRArmZ < 0) drawYorsahjArm(1);
 
       for (let y = 41; y <= 82; y++) {
         const prog = (y - 41) / 41;
@@ -832,56 +845,9 @@ export function renderDsBossPixel(
         b.px(fx, 69 + bob, corrSpark);
       }
 
-      // 肩头盘绕粗壮扭曲紫触须（触须表层带湿润反光）
-      const ls = 1 - cos * 0.14;
-      const rs = 1 + cos * 0.14;
-      for (const [sx, sc, side] of [
-        [bLeft - 2, ls, -1],
-        [bLeft + bw + 2, rs, 1],
-      ] as const) {
-        const sy = 40 + bob + Math.round(wriggleY * 0.4);
-        b.ellipse(sx, sy, 6.8 * sc, 5.2, tentacleBase);
-        b.line(sx, sy, sx + side * 6, sy - 9 + sway, tentacleMid, 3);
-        b.line(sx + side * 2, sy + 2, sx + side * 8, sy - 3 - sway, tentacleMid, 2);
-        // 触须表层湿润反光与腐蚀流光点缀
-        b.px(sx + side * 5, sy - 8 + sway, tentacleWet);
-        b.px(sx + side * 7, sy - 10 + sway, tentacleWet);
-        b.px(sx + side * 7, sy - 3 - sway, tentacleWet);
-        b.px(sx + side * 8, sy - 4 - sway, corrStream);
-      }
-
-      // 双臂化为弯曲厚重螯肢（表层覆紫黑滑腻黏膜 + 关节渗出浑浊暗影黏液）
-      const clawLift = casting ? -8 : moving ? Math.round(stepPhase * 2) : Math.round(Math.sin(t * 0.007) * 1.0);
-      const lArmX = bLeft - 8;
-      const rArmX = bLeft + bw + 1;
-      const lArmY = 45 + bob + clawLift;
-      const rArmY = 45 + bob - clawLift;
-
-      // 左侧弯曲厚重螯肢
-      b.line(bLeft - 1, 47 + bob + clawLift, lArmX - 2, lArmY + 8, slimeClawMid, 4);
-      // 关节渗出浑浊暗影黏液
-      b.ellipse(lArmX - 2, lArmY + 6, 3.2, 2.0, oozeShadow);
-      b.px(lArmX - 3, lArmY + 8, slimeClawDark);
-      b.ellipse(lArmX - 4, lArmY + 13, 6.5, 8.0, slimeClawDark);
-      b.ellipse(lArmX - 5, lArmY + 12, 4.5, 5.6, slimeClawMid);
-      // 紫黑滑腻黏膜反光与螯钳
-      b.px(lArmX - 6, lArmY + 10, slimeClawGloss);
-      b.px(lArmX - 5, lArmY + 12, tentacleWet);
-      b.line(lArmX - 6, lArmY + 18, lArmX - 9, lArmY + 25, corrStream, 2);
-      b.line(lArmX - 1, lArmY + 18, lArmX - 3, lArmY + 24, tentacleMid, 2);
-
-      // 右侧弯曲厚重螯肢
-      b.line(bLeft + bw, 47 + bob - clawLift, rArmX + 6, rArmY + 8, slimeClawDark, 4);
-      // 关节渗出浑浊暗影黏液
-      b.ellipse(rArmX + 5, rArmY + 6, 3.2, 2.0, oozeShadow);
-      b.px(rArmX + 6, rArmY + 8, slimeClawDark);
-      b.ellipse(rArmX + 7, rArmY + 13, 6.5, 8.0, slimeClawDark);
-      b.ellipse(rArmX + 6, rArmY + 12, 4.3, 5.4, slimeClawMid);
-      // 紫黑滑腻黏膜反光与螯钳
-      b.px(rArmX + 7, rArmY + 10, slimeClawGloss);
-      b.px(rArmX + 6, rArmY + 12, tentacleWet);
-      b.line(rArmX + 5, rArmY + 18, rArmX + 3, rArmY + 24, corrStream, 2);
-      b.line(rArmX + 9, rArmY + 18, rArmX + 11, rArmY + 25, tentacleMid, 2);
+      // 近侧弯曲厚重螯肢与肩触须（z >= 0）
+      if (yLArmZ >= 0) drawYorsahjArm(-1);
+      if (yRArmZ >= 0) drawYorsahjArm(1);
     };
 
     const drawYorsahjHead = () => {
@@ -1113,11 +1079,41 @@ export function renderDsBossPixel(
         }
       }
 
-      // 紫蓝镶边法袍裙身：被狂风拉扯扭曲、布料焦损、结覆薄冰、图腾侵蚀褪色
+      // 紫蓝镶边法袍裙身与躯干（平滑 360° 连续圆柱插值，无顿挫：法袍宽窄与远近狼型肩甲/电弧臂按 3D 深度分层）
       const windPull = Math.round(gustWave * 3.2);
+      const hScale = pose.shoulderScale * (1 - pose.sideFactor * 0.24);
+      const armLift = casting ? -6 : Math.round(stepPhase * 2.2 + gustWave);
+      const hRig = createCreatureRig3D({ midX: bx, baseY: 85 + by, cos, sin, pitchY: 0.22 });
+      const hLArmZ = hRig.project(2, -12, 34).z;
+      const hRArmZ = hRig.project(2, 12, 34).z;
+
+      const drawHagaraArm = (side: -1 | 1) => {
+        const isL = side < 0;
+        const lift = isL ? armLift : -armLift;
+        const sh = hRig.project(0, side * 12, 43);
+        const hand = hRig.project(7, side * 13, 30 - lift);
+        // 青灰兽人臂 + 肘部薄冰 + 跃动蓝白电弧
+        b.line(sh.x, sh.y + 2, hand.x, hand.y, isL ? '#64748b' : '#52606d', 5);
+        b.rect(Math.round((sh.x + hand.x) * 0.5) - 2, Math.round((sh.y + 2 + hand.y) * 0.5) - 1, 4, 3, '#bae6fd');
+        b.px(hand.x + (spark ? 2 : -2), hand.y - 1, '#e0f2fe');
+        b.px(hand.x + (spark ? -1 : 2), hand.y + 1, '#38bdf8');
+        b.px(hand.x, hand.y - 2, '#ffffff');
+        // 狼型尖刺肩甲 + 暗铁链冰晶坠饰
+        b.ellipse(sh.x, sh.y, 7.6, 5.2, '#273043');
+        b.ellipse(sh.x, sh.y - 1, 5.0, 3.4, '#3b82f6');
+        b.line(sh.x, sh.y - 4, sh.x + side * 6, sh.y - 16 + Math.round(gustWave), '#cbd5e1', 3);
+        b.px(sh.x + side * 6, sh.y - 17 + Math.round(gustWave), '#ffffff');
+        b.line(sh.x + side * 2, sh.y + 3, sh.x + side * 3, sh.y + 10, '#475569', 1);
+        b.rect(sh.x + side * 2, sh.y + 10, 3, 4, '#38bdf8');
+        b.px(sh.x + side * 3, sh.y + 14, '#e0f2fe');
+      };
+
+      if (hLArmZ < 0) drawHagaraArm(-1);
+      if (hRArmZ < 0) drawHagaraArm(1);
+
       for (let y = 57; y <= 85; y++) {
         const t = (y - 57) / 28;
-        const half = Math.max(6, Math.round((10.5 + t * 5.8) * pose.shoulderScale));
+        const half = Math.max(6, Math.round((10.5 + t * 5.8) * hScale));
         const rowShift = bx + Math.round(windPull * t);
         // 狂风拉扯扭曲的紫蓝法袍底色与焦损边
         b.hline(rowShift - half, rowShift + half, y + by, '#1e2952');
@@ -1141,7 +1137,7 @@ export function renderDsBossPixel(
       }
 
       // 躯干紫蓝镶边法袍 + 皮肤下隐现流动的风暴光丝
-      const bw = Math.round(22 * pose.shoulderScale);
+      const bw = Math.max(13, Math.round(22 * hScale));
       const bLeft = Math.round(bx - bw / 2);
       b.rect(bLeft, 41 + by, bw, 18, '#1e2952');
       b.rect(bLeft, 41 + by, 4, 18, '#3b82f6');
@@ -1160,46 +1156,9 @@ export function renderDsBossPixel(
       b.line(bLeft + 3, 45 + by, bLeft + 2 + foldBend, 54 + by, '#0f172a', 1);
       b.line(bLeft + bw - 4, 45 + by, bLeft + bw - 3 + foldBend, 54 + by, '#0f172a', 1);
 
-      // 双臂：青灰兽人肤质 + 冰痕/电弧灼纹 + 关节薄冰 + 指尖蓝白电弧
-      const armLift = casting ? -6 : Math.round(stepPhase * 2.2 + gustWave);
-      const lHandX = bLeft - 3 + Math.round(gustWave * 1.5);
-      const lHandY = 56 + by + armLift;
-      const rHandX = bLeft + bw + 3 + Math.round(gustWave * 1.5);
-      const rHandY = 56 + by - armLift;
-
-      b.rect(bLeft - 6, 44 + by + armLift, 6, 13, '#64748b'); // 青灰兽人左臂
-      b.px(bLeft - 5, 47 + by + armLift, '#7dd3fc'); // 冰痕
-      b.rect(bLeft - 6, 49 + by + armLift, 6, 3, '#bae6fd'); // 肘关节薄冰
-      b.rect(bLeft + bw, 44 + by - armLift, 6, 13, '#52606d'); // 青灰兽人右臂
-      b.px(bLeft + bw + 3, 46 + by - armLift, '#c084fc'); // 电弧灼纹
-      b.rect(bLeft + bw, 49 + by - armLift, 6, 3, '#bae6fd');
-
-      // 指尖跃动细碎蓝白电弧
-      for (const [hx, hy] of [
-        [lHandX, lHandY],
-        [rHandX, rHandY],
-      ] as const) {
-        b.px(hx + (spark ? 2 : -2), hy - 1, '#e0f2fe');
-        b.px(hx + (spark ? -1 : 2), hy + 1, '#38bdf8');
-        b.px(hx, hy - 2, '#ffffff');
-      }
-
-      // 肩头狼型尖刺肩甲 + 暗铁链垂挂冰晶坠饰
-      for (const [sx, side] of [
-        [bLeft - 4, -1],
-        [bLeft + bw + 4, 1],
-      ] as const) {
-        b.ellipse(sx, 42 + by, 8.2, 5.4, '#273043');
-        b.ellipse(sx, 41 + by, 5.5, 3.6, '#3b82f6');
-        // 狼型尖刺
-        b.line(sx, 38 + by, sx + side * 7, 26 + by + Math.round(gustWave), '#cbd5e1', 3);
-        b.line(sx + side * 2, 39 + by, sx + side * 9, 31 + by, '#7dd3fc', 2);
-        b.px(sx + side * 7, 25 + by + Math.round(gustWave), '#ffffff');
-        // 暗铁链垂挂冰晶坠饰
-        b.line(sx + side * 3, 45 + by, sx + side * 4, 52 + by, '#475569', 1);
-        b.rect(sx + side * 3, 52 + by, 3, 4, '#38bdf8');
-        b.px(sx + side * 4, 56 + by, '#e0f2fe');
-      }
+      // 近侧狼型尖刺肩甲与电弧兽人臂（z >= 0）
+      if (hLArmZ >= 0) drawHagaraArm(-1);
+      if (hRArmZ >= 0) drawHagaraArm(1);
     }
 
     if (layers.head) {
@@ -1328,268 +1287,237 @@ export function renderDsBossPixel(
     const clawBlueDim = '#38bdf8';
     const shadowDense = 'rgba(8, 7, 14, 0.56)';
 
+    // 统一 3D 骨架投影（翅膀、长尾、龙躯、四肢、龙头与双角共用同一套 uRig，彻底消除旋转断开感）
+    const uWx0 = midX + phaseJitterX;
+    const uWy0 = hover + phaseJitterY;
+    const uRig = createCreatureRig3D({ midX: uWx0, baseY: uWy0 + 68, cos, sin, pitchY: 0.34 });
+    const uItems: DepthDrawItem[] = [];
+
+    // 0. 背景浓稠暗影环绕（沉暗死寂，无熔岩或高温热浪）
     if (layers.body) {
-      // 周身浓稠暗影环绕（沉暗死寂，无熔岩或高温热浪）
       for (let i = 0; i < 10; i++) {
         const ang = t * 0.0018 + (i / 10) * Math.PI * 2;
-        const sx = Math.round(midX + phaseJitterX + Math.cos(ang) * 29);
-        const sy = Math.round(52 + hover + phaseJitterY + Math.sin(ang * 1.2) * 23);
+        const sx = Math.round(uWx0 + Math.cos(ang) * 29);
+        const sy = Math.round(52 + uWy0 + Math.sin(ang * 1.2) * 23);
         b.ellipse(sx, sy, 5.2, 3.4, shadowDense);
         if (i % 3 === 0) {
           b.px(sx + ((drift + i) % 3) - 1, sy - 1, voidDeepGlow);
         }
       }
-
-      // 强骨骼感半透膜翼：肩胛关节突 -> 折角指骨主梁 -> 三指骨放射骨架 + 翼指间凹弧翼膜与虚空脉络 + 翼缘雾化
-      const wx0 = midX + phaseJitterX;
-      const wy0 = hover + phaseJitterY;
-      const wingSpan = Math.round(29 * (1 - pose.sideFactor * 0.22));
-      const shoulderPtX = Math.round(wx0 - cos * 3);
-      const shoulderPtY = wy0 + 44;
-
-      for (const side of [-1, 1] as const) {
-        const elbowX = shoulderPtX + side * Math.round(wingSpan * 0.42);
-        const elbowY = shoulderPtY - 9 + Math.round(flap * 0.45);
-        const wristX = shoulderPtX + side * Math.round(wingSpan * 0.78);
-        const wristY = shoulderPtY - 22 + flap;
-        const finger1X = shoulderPtX + side * wingSpan;
-        const finger1Y = shoulderPtY - 28 + flap;
-        const finger2X = shoulderPtX + side * Math.round(wingSpan * 0.94);
-        const finger2Y = shoulderPtY - 12 + Math.round(flap * 0.75);
-        const finger3X = shoulderPtX + side * Math.round(wingSpan * 0.72);
-        const finger3Y = shoulderPtY + 4 + Math.round(flap * 0.4);
-
-        // 翼指间凹弧半透膜面与细密虚空脉络（先画膜面，再画锐利骨梁）
-        const steps = 10;
-        for (let s = 1; s < steps; s++) {
-          const u = s / steps;
-          const sag = Math.sin(u * Math.PI) * 3.5;
-          const xTop = Math.round(elbowX + (finger1X - elbowX) * u);
-          const yTop = Math.round(elbowY + (finger1Y - elbowY) * u + sag * 0.5);
-          const xMid = Math.round(elbowX + (finger2X - elbowX) * u);
-          const yMid = Math.round(elbowY + (finger2Y - elbowY) * u + sag);
-          const xBot = Math.round(elbowX + (finger3X - elbowX) * u);
-          const yBot = Math.round(elbowY + (finger3Y - elbowY) * u + sag * 0.8);
-
-          b.line(xTop, yTop, xMid, yMid, wingMembrane, 2);
-          b.line(xMid, yMid, xBot, yBot, s % 2 === 0 ? wingMembrane : '#13121c', 2);
-          if (s === 3 || s === 6) {
-            b.px(xMid, yMid, wingVeinGrey);
-            b.px(xBot, yBot, wingVeinDark);
-          }
-        }
-
-        // 三根分明指骨骨架主梁 + 关节节点 + 尖锐骨爪/骨刺
-        b.line(elbowX, elbowY, finger1X, finger1Y, ironHighlight, 2);
-        b.line(elbowX, elbowY + 1, finger1X, finger1Y + 1, ironDark, 2);
-        b.line(elbowX, elbowY, finger2X, finger2Y, ironMid, 2);
-        b.line(elbowX, elbowY, finger3X, finger3Y, ironDark, 2);
-        b.line(shoulderPtX + side * 6, shoulderPtY, elbowX, elbowY, ironPlate, 3);
-        b.line(elbowX, elbowY, wristX, wristY, ironHighlight, 2);
-
-        // 骨节与末端尖刺
-        b.px(elbowX, elbowY, '#94a3b8');
-        b.px(wristX, wristY, '#cbd5e1');
-        b.line(finger1X, finger1Y, finger1X + side * 3, finger1Y - 4, '#cbd5e1', 1);
-        b.line(finger2X, finger2Y, finger2X + side * 3, finger2Y - 1, '#94a3b8', 1);
-        b.line(finger3X, finger3Y, finger3X + side * 2, finger3Y + 3, '#64748b', 1);
-
-        // 翼缘细碎消融雾化粒子
-        for (let i = 0; i < 5; i++) {
-          const fy = finger1Y + i * 7 + (drift % 3);
-          const fx = finger1X - side * (i % 2) * 2 + side * ((drift + i) % 2);
-          b.px(fx, fy, i % 2 === 0 ? voidMistGrey : voidDeepGlow);
-        }
-      }
-
-      // 修长分节长尾 + 尾梢不断散出丝丝虚无烟絮
-      const tailX = midX + phaseJitterX;
-      const tailY = 67 + hover + phaseJitterY;
-      const seg1X = Math.round(tailX - cos * 6);
-      const seg1Y = tailY + 6;
-      const seg2X = Math.round(tailX - cos * 11 - sin * 2);
-      const seg2Y = tailY + 13;
-      const tipX = Math.round(tailX - cos * 15 - sin * 3);
-      const tipY = tailY + 20;
-
-      b.line(tailX, tailY, seg1X, seg1Y, ironPlate, 5);
-      b.line(seg1X, seg1Y, seg2X, seg2Y, ironMid, 4);
-      b.line(seg2X, seg2Y, tipX, tipY, ironDark, 2);
-      // 长尾分节环与扁平尾棘
-      b.hline(seg1X - 2, seg1X + 2, seg1Y, ironHighlight);
-      b.hline(seg2X - 2, seg2X + 2, seg2Y, voidMistGrey);
-      b.px(seg1X - 3, seg1Y - 1, ironHighlight);
-      b.px(seg2X + 2, seg2Y - 1, ironHighlight);
-      // 尾梢不断散出丝丝虚无烟絮
-      for (let s = 0; s < 4; s++) {
-        const wispX = tipX + Math.round(Math.sin(t * 0.008 + s * 1.4) * (2 + s)) - ((drift + s) % 2);
-        const wispY = tipY + s * 2 + (drift % 2);
-        b.px(wispX, wispY, s % 2 === 0 ? voidMistPale : voidDeepGlow);
-      }
-
-      // 暗灰幽黑龙躯：锻黑陨铁鳞甲 + 扭曲褶皱 + 甲层剥落浮动浑浊暗影软泥 + 虚空灰雾与深沉虚空微光
-      const bodyX = midX + phaseJitterX;
-      const bodyY = 55 + hover + phaseJitterY;
-      b.ellipse(bodyX, bodyY, 15.5, 18.5, ironDark);
-      b.ellipse(bodyX - 2, bodyY - 2, 11.5, 13.5, ironPlate);
-      b.ellipse(bodyX - 4, bodyY - 4, 6.5, 7.5, ironMid);
-
-      // 鳞面扭曲褶皱与陨铁冷光边缘
-      b.line(bodyX - 11, bodyY - 7, bodyX - 4, bodyY - 2, ironHighlight, 1);
-      b.line(bodyX + 4, bodyY - 8, bodyX + 11, bodyY - 1, ironPlate, 1);
-      b.line(bodyX - 9, bodyY + 4, bodyX - 2, bodyY + 9, ironMid, 1);
-      b.line(bodyX + 2, bodyY + 6, bodyX + 9, bodyY + 12, ironDark, 1);
-
-      // 多处甲层剥落，底下浮动浑浊暗影软泥
-      const oozeShift = Math.round(voidWave * 1.2);
-      b.ellipse(bodyX - 5 + oozeShift, bodyY - 1, 4.2, 3.0, oozeDark);
-      b.ellipse(bodyX - 5 + oozeShift, bodyY - 1, 2.6, 1.8, oozeSludge);
-      b.px(bodyX - 5 + oozeShift, bodyY - 1, oozeVoid);
-
-      b.ellipse(bodyX + 6 - oozeShift, bodyY + 4, 3.8, 2.8, oozeDark);
-      b.ellipse(bodyX + 6 - oozeShift, bodyY + 4, 2.2, 1.5, oozeSludge);
-      b.px(bodyX + 6 - oozeShift, bodyY + 4, oozeVoid);
-
-      if (!isBack) {
-        b.ellipse(bodyX + Math.round(cos * 3), bodyY + 1, 4.5, 3.4, oozeDark);
-        b.ellipse(bodyX + Math.round(cos * 3), bodyY + 1, 2.8, 2.0, oozeSludge);
-        b.px(bodyX + Math.round(cos * 3), bodyY + 1, oozeVoid);
-      }
-
-      // 甲面流淌虚空灰雾与深沉虚空微光缓缓游走（无熔岩火光）
-      const mistX = bodyX + Math.round(Math.cos(t * 0.005) * 7);
-      const mistY = bodyY + Math.round(Math.sin(t * 0.006) * 8);
-      b.ellipse(mistX, mistY, 4.5, 2.2, voidMistGrey);
-      b.px(mistX + (drift % 3) - 1, mistY - 1, voidMistPale);
-      const glowX = bodyX + Math.round(Math.sin(t * 0.0045) * 8);
-      const glowY = bodyY + Math.round(Math.cos(t * 0.0055) * 7);
-      b.px(glowX, glowY, voidSubtleGlow);
-      b.px(glowX + 1, glowY, voidDeepGlow);
-
-      // 背脊棘刺扁平尖锐（沿脊背排列）
-      for (let s = 0; s < 5; s++) {
-        const spY = 39 + s * 6 + hover + phaseJitterY;
-        const spX = bodyX - Math.round(cos * 4) - (s % 2);
-        b.line(spX, spY, spX - 4, spY - 3, ironPlate, 2);
-        b.line(spX - 1, spY - 1, spX - 5, spY - 3, ironHighlight, 1);
-        b.px(spX - 5, spY - 3, voidMistPale);
-      }
-
-      // 粗壮四肢 + 可爱俏皮甩动脚爪 + 爪尖泛灰蓝幽光 + 剥落甲缝暗影软泥
-      const footWagPhase = t * 0.011;
-      const lFootWagX = Math.round(Math.sin(footWagPhase) * 2.4);
-      const lFootWagY = Math.round(Math.abs(Math.sin(footWagPhase)) * -2.2);
-      const rFootWagX = Math.round(Math.sin(footWagPhase + 1.15) * 2.4);
-      const rFootWagY = Math.round(Math.abs(Math.sin(footWagPhase + 1.15)) * -2.2);
-
-      const lLegX = bodyX - 12;
-      const lLegY = bodyY + 4;
-      const rLegX = bodyX + 12;
-      const rLegY = bodyY + 4;
-      const lFootX = lLegX - 8 + lFootWagX;
-      const lFootY = lLegY + 13 + lFootWagY;
-      b.line(lLegX, lLegY, lFootX, lFootY, ironPlate, 5);
-      b.line(lLegX - 1, lLegY + 1, lFootX - 1, lFootY - 1, ironHighlight, 1);
-      b.px(lLegX - 4, lLegY + 6, oozeSludge);
-      // 左脚爪甩动与灰蓝幽光爪尖
-      b.ellipse(lFootX, lFootY + 1, 3.2, 2.0, ironMid);
-      b.px(lFootX - 1, lFootY + 1, clawGreyBlue);
-      b.px(lFootX + 1, lFootY + 2, clawBlueDim);
-      b.px(lFootX + 3, lFootY + 1, clawGreyBlue);
-
-      const rFootX = rLegX + 8 + rFootWagX;
-      const rFootY = rLegY + 13 + rFootWagY;
-      b.line(rLegX, rLegY, rFootX, rFootY, ironDark, 5);
-      b.line(rLegX, rLegY + 2, rFootX - 1, rFootY - 1, ironMid, 1);
-      b.px(rLegX + 4, rLegY + 7, oozeDark);
-      // 右脚爪甩动与灰蓝幽光爪尖
-      b.ellipse(rFootX, rFootY + 1, 3.2, 2.0, ironPlate);
-      b.px(rFootX + 1, lFootY === rFootY ? rFootY + 1 : rFootY + 1, clawGreyBlue);
-      b.px(rFootX - 1, rFootY + 2, clawBlueDim);
-      b.px(rFootX - 3, rFootY + 1, clawGreyBlue);
     }
 
-    if (layers.head) {
-      const hx = midX + phaseJitterX;
-      const hy = hover + phaseJitterY;
-      // 狭长龙头 + 扁平尖锐冠刺 + 扭曲褶皱
-      b.ellipse(hx, 28 + hy, 11.5, 8.2, ironDark);
-      b.ellipse(hx - 2, 26 + hy, 8.2, 5.4, ironPlate);
-      b.rect(hx - 5 + Math.round(ex * 0.5), 31 + hy, 10, 4, ironDark);
-      b.line(hx - 8, 22 + hy, hx - 16, 12 + hy, ironPlate, 2);
-      b.line(hx - 8, 21 + hy, hx - 16, 12 + hy, ironHighlight, 1);
-      b.line(hx + 8, 22 + hy, hx + 16, 12 + hy, ironMid, 2);
-      b.line(hx + 8, 21 + hy, hx + 16, 12 + hy, ironHighlight, 1);
-      b.px(hx - 16, 12 + hy, voidMistPale);
-      b.px(hx + 16, 12 + hy, voidMistPale);
-
-      // 颌部丛生纤细蠕动触须，无常规唇齿
-      const wriggle = Math.round(Math.sin(t * 0.011) * 1.4);
-      for (const [txOff, tLen, side] of [
-        [-7, 7, -1],
-        [-4, 9, -1],
-        [-1, 8, -1],
-        [2, 9, 1],
-        [5, 8, 1],
-        [8, 6, 1],
-      ] as const) {
-        const tx = Math.round(hx + txOff + ex * 0.6);
-        const ty = 34 + hy;
-        const w = Math.round(Math.sin(t * 0.012 + txOff) * 1.3 + wriggle * side * 0.4);
-        b.line(tx, ty, tx + w, ty + tLen, txOff % 2 === 0 ? tentacleDark : tentacleMid, 1);
-        b.px(tx + w, ty + tLen, voidDeepGlow);
+    // 1. 强骨骼感半透膜翼（左右翼根严格锚定在龙躯肩胛 (f=2, s=±8, u=22)）
+    if (layers.body) {
+      for (const side of [-1, 1] as const) {
+        const shoulder = uRig.project(2, side * 8, 22);
+        const elbow = uRig.project(-5, side * 16, 31 - flap * 0.45);
+        const wrist = uRig.project(-9, side * 25, 43 - flap);
+        const finger1 = uRig.project(-13, side * 31, 49 - flap);
+        const finger2 = uRig.project(-14, side * 29, 34 - flap * 0.75);
+        const finger3 = uRig.project(-11, side * 22, 18 - flap * 0.4);
+        const wingZ = (shoulder.z + finger2.z) * 0.5;
+        uItems.push({
+          z: wingZ,
+          draw: () => {
+            const steps = 10;
+            for (let s = 1; s < steps; s++) {
+              const u = s / steps;
+              const sag = Math.sin(u * Math.PI) * 3.5;
+              const xTop = Math.round(elbow.x + (finger1.x - elbow.x) * u);
+              const yTop = Math.round(elbow.y + (finger1.y - elbow.y) * u + sag * 0.5);
+              const xMid = Math.round(elbow.x + (finger2.x - elbow.x) * u);
+              const yMid = Math.round(elbow.y + (finger2.y - elbow.y) * u + sag);
+              const xBot = Math.round(elbow.x + (finger3.x - elbow.x) * u);
+              const yBot = Math.round(elbow.y + (finger3.y - elbow.y) * u + sag * 0.8);
+              b.line(xTop, yTop, xMid, yMid, wingMembrane, 2);
+              b.line(xMid, yMid, xBot, yBot, s % 2 === 0 ? wingMembrane : '#13121c', 2);
+              if (s === 3 || s === 6) {
+                b.px(xMid, yMid, wingVeinGrey);
+                b.px(xBot, yBot, wingVeinDark);
+              }
+            }
+            b.line(shoulder.x, shoulder.y, elbow.x, elbow.y, ironPlate, 3);
+            b.line(elbow.x, elbow.y, wrist.x, wrist.y, ironHighlight, 2);
+            b.line(elbow.x, elbow.y, finger1.x, finger1.y, ironHighlight, 2);
+            b.line(elbow.x, elbow.y + 1, finger1.x, finger1.y + 1, ironDark, 2);
+            b.line(elbow.x, elbow.y, finger2.x, finger2.y, ironMid, 2);
+            b.line(elbow.x, elbow.y, finger3.x, finger3.y, ironDark, 2);
+            const tipOutX = Math.sign(finger1.x - elbow.x) || side;
+            b.px(elbow.x, elbow.y, '#94a3b8');
+            b.px(wrist.x, wrist.y, '#cbd5e1');
+            b.line(finger1.x, finger1.y, finger1.x + tipOutX * 3, finger1.y - 4, '#cbd5e1', 1);
+            b.line(finger2.x, finger2.y, finger2.x + tipOutX * 3, finger2.y - 1, '#94a3b8', 1);
+            b.line(finger3.x, finger3.y, finger3.x + tipOutX * 2, finger3.y + 3, '#64748b', 1);
+            for (let i = 0; i < 5; i++) {
+              const fy = finger1.y + i * 7 + (drift % 3);
+              const fx = finger1.x - tipOutX * (i % 2) * 2 + tipOutX * ((drift + i) % 2);
+              b.px(fx, fy, i % 2 === 0 ? voidMistGrey : voidDeepGlow);
+            }
+          },
+        });
       }
 
-      if (pose.faceAlpha > 0.08) {
-        // 银白冷冽竖瞳，眼瞳外围裹一圈暗紫光晕
-        const leX = Math.round(hx - 5 + ex);
-        const reX = Math.round(hx + 4 + ex);
-        const ey = 27 + hy;
+      // 2. 修长分节长尾（锚定于躯干尾部 f=-8..-28）
+      const t0 = uRig.project(-8, 0, 12);
+      const t1 = uRig.project(-15, Math.sin(t * 0.006) * 2, 7);
+      const t2 = uRig.project(-22, Math.sin(t * 0.006 + 0.8) * 3.5, 2);
+      const t3 = uRig.project(-28, Math.sin(t * 0.006 + 1.6) * 4.5, -3);
+      uItems.push({
+        z: (t0.z + t3.z) * 0.5,
+        draw: () => {
+          b.line(t0.x, t0.y, t1.x, t1.y, ironPlate, 5);
+          b.line(t1.x, t1.y, t2.x, t2.y, ironMid, 4);
+          b.line(t2.x, t2.y, t3.x, t3.y, ironDark, 2);
+          b.hline(t1.x - 2, t1.x + 2, t1.y, ironHighlight);
+          b.hline(t2.x - 2, t2.x + 2, t2.y, voidMistGrey);
+          b.px(t1.x, t1.y - 2, ironHighlight);
+          b.px(t2.x, t2.y - 2, ironHighlight);
+          for (let s = 0; s < 4; s++) {
+            const wispX = t3.x + Math.round(Math.sin(t * 0.008 + s * 1.4) * (2 + s));
+            const wispY = t3.y + s * 2 + (drift % 2);
+            b.px(wispX, wispY, s % 2 === 0 ? voidMistPale : voidDeepGlow);
+          }
+        },
+      });
 
-        // 暗紫光晕外圈与内圈
-        b.ellipse(leX, ey, 3.2, 3.4, eyeHaloOuter);
-        b.ellipse(leX, ey, 2.2, 2.4, eyeHaloInner);
-        b.ellipse(reX, ey, 3.2, 3.4, eyeHaloOuter);
-        b.ellipse(reX, ey, 2.2, 2.4, eyeHaloInner);
+      // 3. 粗壮四肢 + 俏皮甩动脚爪与灰蓝幽光爪尖（挂在躯干两侧 s=±10，按 z 排序）
+      const footWagPhase = t * 0.011;
+      for (const [fLeg, sLeg, phaseOff, col] of [
+        [4, -10, 0, ironPlate],
+        [4, 10, 1.15, ironDark],
+        [-6, -9, 2.2, ironDark],
+        [-6, 9, 3.3, ironPlate],
+      ] as const) {
+        const wagF = Math.sin(footWagPhase + phaseOff) * 2.2;
+        const wagU = Math.abs(Math.sin(footWagPhase + phaseOff)) * 2.2;
+        const hip = uRig.project(fLeg, sLeg, 15);
+        const foot = uRig.project(fLeg + wagF, sLeg * 1.35, 2 + wagU);
+        uItems.push({
+          z: hip.z,
+          draw: () => {
+            b.line(hip.x, hip.y, foot.x, foot.y, col, 5);
+            b.line(hip.x - 1, hip.y, foot.x - 1, foot.y, ironHighlight, 1);
+            b.px(Math.round((hip.x + foot.x) * 0.5), Math.round((hip.y + foot.y) * 0.5), oozeSludge);
+            b.ellipse(foot.x, foot.y + 1, 3.2, 2.0, ironMid);
+            b.px(foot.x - 1, foot.y + 1, clawGreyBlue);
+            b.px(foot.x + 1, foot.y + 2, clawBlueDim);
+            b.px(foot.x + 2, foot.y + 1, clawGreyBlue);
+          },
+        });
+      }
 
-        // 银白冷冽竖瞳
-        b.rect(leX, ey - 2, 1, 4, eyeSilver);
-        b.px(leX, ey - 1, eyeCore);
-        b.rect(reX, ey - 2, 1, 4, eyeSilver);
-        b.px(reX, ey - 1, eyeCore);
+      // 4. 暗灰幽黑龙躯（3D 脊柱胶囊体，随 8 向自然旋转与透视缩短，肩部与翼根完全衔接）
+      const bodyCenter = uRig.project(0, 0, 18);
+      const oozeShift = Math.round(voidWave * 1.2);
+      uItems.push({
+        z: bodyCenter.z,
+        draw: () => {
+          drawSpineCapsule(b, uRig, {
+            fFront: 8,
+            fRear: -9,
+            uFront: 23,
+            uRear: 13,
+            radiusX: uRig.foreshortenX(12.5, 13.5),
+            radiusY: 12.5,
+            color: ironDark,
+            hiColor: ironPlate,
+            segments: 5,
+          });
+          // 剥落甲层下浮动暗影软泥
+          const ooze1 = uRig.project(2, -4, 19);
+          const ooze2 = uRig.project(-3, 4, 15);
+          b.ellipse(ooze1.x + oozeShift, ooze1.y, 4.0, 2.8, oozeDark);
+          b.ellipse(ooze1.x + oozeShift, ooze1.y, 2.4, 1.6, oozeSludge);
+          b.px(ooze1.x + oozeShift, ooze1.y, oozeVoid);
+          b.ellipse(ooze2.x - oozeShift, ooze2.y, 3.6, 2.6, oozeDark);
+          b.ellipse(ooze2.x - oozeShift, ooze2.y, 2.0, 1.4, oozeSludge);
+          // 虚空灰雾与微光
+          const mistX = bodyCenter.x + Math.round(Math.cos(t * 0.005) * 7);
+          const mistY = bodyCenter.y + Math.round(Math.sin(t * 0.006) * 6);
+          b.ellipse(mistX, mistY, 4.2, 2.0, voidMistGrey);
+          b.px(mistX, mistY - 1, voidMistPale);
+          b.px(bodyCenter.x + Math.round(Math.sin(t * 0.0045) * 7), bodyCenter.y, voidSubtleGlow);
+          // 背脊扁平尖锐棘刺（沿脊柱排列）
+          for (let s = 0; s < 5; s++) {
+            const frac = s / 4;
+            const sp = uRig.project(6 - frac * 14, 0, 29 - frac * 11);
+            b.line(sp.x, sp.y, sp.x - Math.round(cos * 3), sp.y - 3, ironPlate, 2);
+            b.px(sp.x - Math.round(cos * 3), sp.y - 3, voidMistPale);
+          }
+        },
+      });
+    }
 
-        // 周期性喷火特效：从龙口前方喷出翻涌火焰束与飞散火星
-        const breathCycle = (t * 0.0014) % 1;
-        if (breathCycle >= 0.42 && breathCycle <= 0.92) {
-          const bt = (breathCycle - 0.42) / 0.5;
-          const fade = Math.sin(bt * Math.PI);
-          const breathDir = Math.abs(cos) > 0.25 ? (cos >= 0 ? 1 : -1) : 1;
-          const mouthX = Math.round(hx + breathDir * 8 + ex * 0.5);
-          const mouthY = 32 + hy;
-          const reach = Math.max(4, Math.round((8 + bt * 24) * (0.45 + fade * 0.65)));
-
-          for (let step = 0; step <= reach; step += 2) {
-            const prog = step / Math.max(1, reach);
-            const spread = 1.2 + prog * 4.8 * (0.5 + fade * 0.6);
-            const fx = mouthX + breathDir * step;
-            const fy = Math.round(mouthY + prog * 5 + Math.sin(t * 0.03 + step * 0.5) * 1.4);
-            b.ellipse(fx, fy, spread * 1.35, spread * 0.85, '#dc2626');
-            b.ellipse(fx, fy, spread * 0.9, spread * 0.55, '#f97316');
-            if (prog < 0.72) {
-              b.ellipse(fx, fy, Math.max(1, spread * 0.48), Math.max(1, spread * 0.32), '#fde047');
+    // 5. 狭长龙头 + 3D 冠刺双角 + 颌部蠕动触须 + 银白冷冽竖瞳 + 喷火（全部锚定在 uRig 前颈 f=+11..+18）
+    if (layers.head) {
+      const neck = uRig.project(8, 0, 29);
+      const head = uRig.project(12, 0, 38);
+      const snout = uRig.project(19, 0, 35);
+      const hornL = uRig.project(6, -13, 52);
+      const hornR = uRig.project(6, 13, 52);
+      const eyeL = uRig.project(15, -4.5, 39);
+      const eyeR = uRig.project(15, 4.5, 39);
+      const wriggle = Math.round(Math.sin(t * 0.011) * 1.4);
+      uItems.push({
+        z: head.z + 1.5,
+        draw: () => {
+          // 粗壮龙颈衔接躯干与头颅
+          b.line(neck.x, neck.y, head.x, head.y, ironDark, 8);
+          b.line(neck.x, neck.y - 1, head.x, head.y - 1, ironPlate, 4);
+          // 3D 双冠刺角
+          for (const [hBaseS, hTip, col] of [
+            [-6, hornL, ironPlate],
+            [6, hornR, ironMid],
+          ] as const) {
+            const hb = uRig.project(10, hBaseS, 42);
+            b.line(hb.x, hb.y, hTip.x, hTip.y, col, 2);
+            b.line(hb.x, hb.y - 1, hTip.x, hTip.y, ironHighlight, 1);
+            b.px(hTip.x, hTip.y, voidMistPale);
+          }
+          // 狭长龙头与突出龙吻
+          b.ellipse(head.x, head.y, uRig.foreshortenX(11.0, 9.8), 7.8, ironDark);
+          b.ellipse(head.x, head.y - 2, uRig.foreshortenX(7.8, 7.0), 5.0, ironPlate);
+          if (!uRig.isBack) {
+            b.ellipse(snout.x, snout.y, uRig.foreshortenX(6.5, 5.2), 4.2, ironDark);
+            // 颌部丛生纤细蠕动触须
+            for (const sOff of [-5, -2.5, 0, 2.5, 5]) {
+              const tp = uRig.project(16.5, sOff, 33);
+              const w = Math.round(Math.sin(t * 0.012 + sOff) * 1.3 + wriggle * 0.3);
+              b.line(tp.x, tp.y, tp.x + w, tp.y + 7, sOff % 2 === 0 ? tentacleDark : tentacleMid, 1);
+              b.px(tp.x + w, tp.y + 7, voidDeepGlow);
+            }
+            // 银白冷冽竖瞳 + 暗紫光晕（按单眼可见性绘制）
+            for (const [es, ep] of [
+              [-4.5, eyeL],
+              [4.5, eyeR],
+            ] as const) {
+              if (!uRig.isFaceFeatureVisible(15, es, 12)) continue;
+              b.ellipse(ep.x, ep.y, 3.0, 3.2, eyeHaloOuter);
+              b.ellipse(ep.x, ep.y, 2.0, 2.2, eyeHaloInner);
+              b.rect(ep.x, ep.y - 2, 1, 4, eyeSilver);
+              b.px(ep.x, ep.y - 1, eyeCore);
+            }
+            // 周期性喷火特效（沿 3D 朝向 cos/sin 喷出）
+            const breathCycle = (t * 0.0014) % 1;
+            if (breathCycle >= 0.42 && breathCycle <= 0.92) {
+              const bt = (breathCycle - 0.42) / 0.5;
+              const fade = Math.sin(bt * Math.PI);
+              const reach = Math.max(4, Math.round((8 + bt * 22) * (0.45 + fade * 0.65)));
+              for (let step = 0; step <= reach; step += 2) {
+                const prog = step / Math.max(1, reach);
+                const spread = 1.2 + prog * 4.5 * (0.5 + fade * 0.6);
+                const fp = uRig.project(20 + step, Math.sin(t * 0.03 + step * 0.5) * 1.5, 34 - prog * 5);
+                b.ellipse(fp.x, fp.y, spread * 1.3, spread * 0.85, '#dc2626');
+                b.ellipse(fp.x, fp.y, spread * 0.85, spread * 0.55, '#f97316');
+                if (prog < 0.72) b.ellipse(fp.x, fp.y, Math.max(1, spread * 0.45), Math.max(1, spread * 0.3), '#fde047');
+              }
             }
           }
-
-          // 喷火伴随飞散火星像素
-          for (let sp = 0; sp < 6; sp++) {
-            const sparkProg = ((bt * 1.4 + sp * 0.17) % 1);
-            const sx = Math.round(mouthX + breathDir * (3 + sparkProg * (reach + 6)) + Math.cos(t * 0.04 + sp * 2.1) * 2.2);
-            const sy = Math.round(mouthY + sparkProg * 7 + Math.sin(t * 0.035 + sp * 1.7) * 3.5);
-            b.px(sx, sy, sp % 2 === 0 ? '#fef08a' : '#fb923c');
-          }
-        }
-      }
+        },
+      });
     }
+
+    flushDepthSorted(uItems);
 
     return flushBossCanvas();
   }
@@ -1812,18 +1740,19 @@ export function renderDsBossPixel(
       const wy = by + (casting ? -3 : 0);
       const handX = Math.round(bx + cos * 12 - sin * 18);
       const axX = casting ? Math.round(bx + cos * 16 + 4) : handX;
-      const axY = casting ? 46 + wy : 46 + wy;
-      const shaftTiltX = casting ? 12 : 0;
-      const shaftTiltY = casting ? -10 : 14;
-      const headCenterX = axX + shaftTiltX;
-      const headCenterY = axY + shaftTiltY;
+      const axY = 46 + wy;
+      // 黑角重铁战锤：以持握手 (axX, axY) 为旋转轴心，按短柄锤 (mace) 锚点计算柄尾与锤头
+      const hammerAngle = casting ? Math.atan2(-10, 12) : Math.PI / 2;
+      const seg = computeWeaponSegmentFromHand(axX, axY, 18, hammerAngle, 'mace');
+      const headCenterX = Math.round(seg.tipX);
+      const headCenterY = Math.round(seg.tipY);
       // 多层兽皮缠绕锤柄（施法时斜着持握，避免遮挡面部）
-      b.line(axX - shaftTiltX * 0.45, axY + shaftTiltY, headCenterX, headCenterY, '#292524', 3);
+      b.line(Math.round(seg.baseX), Math.round(seg.baseY), headCenterX, headCenterY, '#292524', 3);
       const wrapSteps = 6;
       for (let wIdx = 0; wIdx <= wrapSteps; wIdx++) {
         const wt = wIdx / wrapSteps;
-        const wx = Math.round(axX + shaftTiltX * wt);
-        const wyOff = Math.round(axY + shaftTiltY * wt);
+        const wx = Math.round(seg.baseX + (headCenterX - seg.baseX) * wt);
+        const wyOff = Math.round(seg.baseY + (headCenterY - seg.baseY) * wt);
         b.hline(wx - 2, wx + 2, wyOff, wIdx % 2 === 0 ? '#78350f' : '#a8a29e');
       }
       // 巨型沉暗铁锤头：厚重锤面、凸起棱脊、撞击凹痕、锈蚀与血渍
@@ -1911,228 +1840,232 @@ export function renderDsBossPixel(
       ctx.restore();
     }
 
-    const drawMadnessTailAndWings = () => {
-      if (!layers.cloak) return;
-      const tailDir = cos >= 0.15 ? -1 : 1;
+    // 统一 3D 骨架投影（翅膀、长尾、龙躯、元素铆接板甲、四肢与巨颅共用同一套 mRig，彻底消除旋转断开感）
+    const mRig = createCreatureRig3D({ midX: bx, baseY: 76 + by, cos, sin, pitchY: 0.34 });
+    const mItems: DepthDrawItem[] = [];
 
-      // 分段带棘长尾 + 尾尖喷吐火絮
-      let tpx = bx - tailDir * 14;
-      let tpy = 73 + by;
-      const segs: Array<[number, number, string, number]> = [
-        [tailDir * 7, 3, '#1c1917', 5],
-        [tailDir * 8, 2, '#292524', 4],
-        [tailDir * 7, -1 + tailSwing * 0.45, '#18181b', 3],
-        [tailDir * 7, -3 + tailSwing * 0.85, '#27272a', 2],
-      ];
-      for (let i = 0; i < segs.length; i++) {
-        const [dx, dy, col, th] = segs[i]!;
-        const nx = Math.round(tpx + dx);
-        const ny = Math.round(tpy + dy);
-        b.line(Math.round(tpx), Math.round(tpy), nx, ny, col, th);
-        b.line(Math.round(tpx), Math.round(tpy) - 1, nx, ny - 1, '#f97316', 1); // 尾节岩浆缝
-        b.px(nx, ny - th, i % 2 === 0 ? '#e2e8f0' : '#f97316'); // 尾节棘刺
-        tpx = nx;
-        tpy = ny;
-      }
-      // 尾尖喷吐火絮
-      const sparkStep = Math.floor((opts.timeMs / 85) % 7);
-      b.ellipse(tpx + tailDir * 3, tpy, 3.5, 2.5, '#f97316');
-      b.px(tpx + tailDir * 4, tpy, '#fef08a');
-      b.px(tpx + tailDir * (5 + sparkStep), tpy - 2 - (sparkStep % 3), '#fb923c');
-      b.px(tpx + tailDir * (7 + sparkStep), tpy + 1 - (sparkStep % 2), '#fde047');
-
-      // 半残破损巨翼：翼膜撕裂镂空 + 脉络贯串熔岩光带
-      const wingSpan = Math.round(28 * (1 - pose.sideFactor * 0.22));
-      for (const side of [-1, 1] as const) {
-        const rootX = bx + side * 12;
-        const rootY = 48 + by;
-        const tipX = bx + side * wingSpan;
-        const tipY = 18 + by + flap - roar;
-        const midTipX = bx + side * (wingSpan - 2);
-        const midTipY = 34 + by + Math.round(flap * 0.65);
-        const lowTipX = bx + side * Math.max(14, wingSpan - 7);
-        const lowTipY = 49 + by + Math.round(flap * 0.35);
-
-        // 撕裂镂空翼膜（带锯齿破口与橙红熔岩脉络）
-        for (let wy = tipY + 5; wy <= lowTipY; wy += 2) {
-          const t = (wy - tipY) / Math.max(1, lowTipY - tipY);
-          const xEnd = Math.round(rootX + side * (wingSpan - 12) * (1 - t * 0.32));
-          if ((wy + side * 3) % 5 === 0) continue; // 撕裂镂空缺口
-          b.hline(Math.min(rootX, xEnd), Math.max(rootX, xEnd), wy, '#18181b');
-          if (wy % 4 === 0) {
-            b.hline(Math.min(rootX, xEnd), Math.max(rootX, xEnd), wy, '#ea580c'); // 贯串熔岩脉络
+    // 1. 分段带棘长尾（锚定在躯干尾根 f=-10..-32）
+    if (layers.cloak) {
+      const t0 = mRig.project(-10, 0, 8);
+      const t1 = mRig.project(-17, tailSwing * 0.35, 5);
+      const t2 = mRig.project(-25, tailSwing * 0.75, 7);
+      const t3 = mRig.project(-32, tailSwing * 1.15, 11);
+      mItems.push({
+        z: (t0.z + t3.z) * 0.5,
+        draw: () => {
+          const pts = [
+            [t0, t1, '#1c1917', 5],
+            [t1, t2, '#292524', 4],
+            [t2, t3, '#18181b', 3],
+          ] as const;
+          for (let i = 0; i < pts.length; i++) {
+            const [pA, pB, col, th] = pts[i]!;
+            b.line(pA.x, pA.y, pB.x, pB.y, col, th);
+            b.line(pA.x, pA.y - 1, pB.x, pB.y - 1, '#f97316', 1);
+            b.px(pB.x, pB.y - th, i % 2 === 0 ? '#e2e8f0' : '#f97316');
           }
-        }
-        // 半残断裂翼骨与熔岩光带
-        b.line(rootX, rootY, tipX, tipY, '#1c1917', 4);
-        b.line(rootX, rootY, tipX, tipY, '#f97316', 1);
-        b.line(rootX, rootY + 3, midTipX, midTipY, '#292524', 3);
-        b.line(rootX, rootY + 3, midTipX, midTipY, '#ef4444', 1);
-        b.line(rootX, rootY + 6, lowTipX, lowTipY, '#18181b', 2);
-        // 残翼断刺尖端
-        b.px(tipX + side, tipY - 1, '#fde047');
-        b.px(midTipX + side, midTipY, '#f97316');
+          const sparkStep = Math.floor((opts.timeMs / 85) % 7);
+          const tipOutX = Math.sign(t3.x - t2.x) || -1;
+          b.ellipse(t3.x + tipOutX * 2, t3.y, 3.5, 2.5, '#f97316');
+          b.px(t3.x + tipOutX * 3, t3.y, '#fef08a');
+          b.px(t3.x + tipOutX * (4 + sparkStep), t3.y - 2 - (sparkStep % 3), '#fb923c');
+        },
+      });
+
+      // 2. 半残破损巨翼（翼根严格锚定在躯干肩甲 f=1, s=±10, u=26）
+      for (const side of [-1, 1] as const) {
+        const root = mRig.project(1, side * 10, 26);
+        const tip = mRig.project(-10, side * 30, 56 - flap + roar);
+        const midTip = mRig.project(-12, side * 28, 40 - flap * 0.65);
+        const lowTip = mRig.project(-10, side * 21, 25 - flap * 0.35);
+        mItems.push({
+          z: (root.z + midTip.z) * 0.5,
+          draw: () => {
+            const memSteps = 9;
+            for (let s = 1; s < memSteps; s++) {
+              if ((s + (side > 0 ? 1 : 0)) % 4 === 0) continue;
+              const u = s / memSteps;
+              const topX = Math.round(root.x + (tip.x - root.x) * u);
+              const topY = Math.round(root.y + (tip.y - root.y) * u);
+              const midXPt = Math.round(root.x + (midTip.x - root.x) * u);
+              const midYPt = Math.round(root.y + 3 + (midTip.y - (root.y + 3)) * u);
+              const botX = Math.round(root.x + (lowTip.x - root.x) * u);
+              const botY = Math.round(root.y + 6 + (lowTip.y - (root.y + 6)) * u);
+              b.line(topX, topY, midXPt, midYPt, '#18181b', 2);
+              b.line(midXPt, midYPt, botX, botY, '#18181b', 2);
+              if (s % 2 === 0) b.line(topX, topY, midXPt, midYPt, '#ea580c', 1);
+            }
+            b.line(root.x, root.y, tip.x, tip.y, '#1c1917', 4);
+            b.line(root.x, root.y, tip.x, tip.y, '#f97316', 1);
+            b.line(root.x, root.y + 3, midTip.x, midTip.y, '#292524', 3);
+            b.line(root.x, root.y + 3, midTip.x, midTip.y, '#ef4444', 1);
+            b.line(root.x, root.y + 6, lowTip.x, lowTip.y, '#18181b', 2);
+            const tipOutX = Math.sign(tip.x - root.x) || side;
+            b.px(tip.x + tipOutX, tip.y - 1, '#fde047');
+            b.px(midTip.x + tipOutX, midTip.y, '#f97316');
+          },
+        });
       }
-    };
-
-    const drawMadnessBody = () => {
-      if (!layers.body) return;
-
-      // 粗壮龙肢 + 赤红滚烫利爪 + 鳞甲下扭曲膨起肌肉
-      const legSwing = Math.round(stepPhase * 3);
-      for (const [lx, ly, side] of [
-        [bx - 16, 63 + by + legSwing, -1],
-        [bx + 9, 63 + by - legSwing, 1],
-      ] as const) {
-        b.rect(lx, ly, 8, 22, '#1c1917');
-        b.rect(lx + 1, ly + 1, 3, 18, '#451a03'); // 肌肉扭曲膨起受热暗红
-        b.line(lx + 1, ly + 4, lx + 6, ly + 15, '#ea580c', 1); // 鳞缝奔涌岩浆
-        // 赤红滚烫利爪
-        for (const cxOff of [0, 3, 6]) {
-          b.line(lx + cxOff, ly + 21, lx + cxOff + side * 2, ly + 27, '#ef4444', 2);
-          b.px(lx + cxOff + side * 2, ly + 27, '#fde047');
-        }
-      }
-
-      // 焦黑开裂龙鳞巨躯 + 肌肉扭曲膨起 + 密布焦痕 + 鳞缝橙红岩浆流淌滴落
-      b.ellipse(bx, 61 + by, 23, 19, '#18181b');
-      b.ellipse(bx - 3, 57 + by, 15 + magmaPulse * 0.4, 12 + magmaPulse * 0.4, '#451a03');
-      b.ellipse(bx + 4, 63 + by, 13, 11, '#292524');
-      // 鳞甲下扭曲膨起肌群与体表灼烧焦痕
-      b.ellipse(bx - 9, 55 + by, 5, 4, '#5c2d0c');
-      b.ellipse(bx + 9, 56 + by, 5, 4, '#451a03');
-      for (const [sx, sy] of [
-        [-12, 51],
-        [-4, 53],
-        [5, 51],
-        [13, 54],
-        [-9, 63],
-        [2, 65],
-        [10, 62],
-      ] as const) {
-        b.px(bx + sx, sy + by, '#09090b'); // 焦痕核心
-        b.px(bx + sx + 1, sy + by, '#f97316'); // 鳞缝橙红岩浆
-      }
-      // 岩浆沿裂隙流淌滴落
-      const dripLen = Math.floor((opts.timeMs / 120) % 6);
-      b.line(bx - 3, 67 + by, bx - 3, 69 + by + dripLen, '#ea580c', 1);
-      b.px(bx - 3, 69 + by + dripLen, '#fde047');
-      b.line(bx + 7, 66 + by, bx + 7, 68 + by + ((dripLen + 3) % 6), '#f97316', 1);
-
-      // 背脊锯齿棘刺（贯穿焦黑背脊，间杂熔岩光点）
-      for (let i = -2; i <= 2; i++) {
-        const spX = bx + i * 6;
-        const spTop = 39 + by - Math.abs(i) * 2 - (i === 0 ? 3 : 0);
-        b.line(spX, 47 + by, spX + i, spTop, '#27272a', 3);
-        b.px(spX + i, spTop, i === 0 ? '#fde047' : '#ef4444');
-      }
-
-      // 元素合金铆接固定板甲：金属板受热泛暗红底色 + 甲面凹凸熔蚀 + 粗大锈蚀铆钉穿透鳞肉
-      for (const [px, pw, tiltSide] of [
-        [bx - 21, 13, -1],
-        [bx + 8, 13, 1],
-      ] as const) {
-        b.rect(px, 46 + by, pw, 17, '#3b1514'); // 金属板受热泛暗红底色
-        b.rect(px, 46 + by, 3, 17, '#57534e');
-        b.hline(px, px + pw - 1, 46 + by, '#78716c');
-        // 甲面凹凸熔蚀坑与橘红熔光
-        b.rect(px + 4, 50 + by, 4, 3, '#1c1917');
-        b.px(px + 5, 51 + by, '#ea580c');
-        b.rect(px + 3, 57 + by, 5, 2, '#9a3412');
-        // 粗大锈蚀铆钉穿透鳞肉
-        for (const [rx, ry] of [
-          [px + 2, 48 + by],
-          [px + pw - 3, 48 + by],
-          [px + 2, 60 + by],
-          [px + pw - 3, 60 + by],
-        ] as const) {
-          b.rect(rx - 1, ry - 1, 3, 3, '#7c2d12'); // 锈蚀铁锈圈
-          b.px(rx, ry, '#fb923c'); // 穿透受热铆钉帽
-        }
-        // 甲片缝隙持续溢出黑烟
-        const smokeRise = Math.floor((opts.timeMs / 140) % 7);
-        b.px(px + (tiltSide < 0 ? 3 : pw - 4), 44 + by - smokeRise, '#52525b');
-        b.px(px + (tiltSide < 0 ? 5 : pw - 6), 42 + by - ((smokeRise + 3) % 7), '#3f3f46');
-      }
-    };
-
-    const drawMadnessHead = () => {
-      if (!layers.head) return;
-      const hy = by - roar;
-
-      // 弯扭尖锐黑龙角（角身布满熔烧缺口与暗红裂光）
-      b.line(bx - 9, 23 + hy, bx - 17, 15 + hy, '#18181b', 5);
-      b.line(bx - 17, 15 + hy, bx - 24, 6 + hy, '#09090b', 3);
-      b.px(bx - 13, 19 + hy, '#ea580c'); // 角身熔烧缺口
-      b.px(bx - 20, 11 + hy, '#f97316');
-      b.px(bx - 25, 5 + hy, '#ef4444');
-
-      b.line(bx + 9, 23 + hy, bx + 17, 15 + hy, '#18181b', 5);
-      b.line(bx + 17, 15 + hy, bx + 24, 6 + hy, '#09090b', 3);
-      b.px(bx + 13, 19 + hy, '#ea580c');
-      b.px(bx + 20, 11 + hy, '#f97316');
-      b.px(bx + 25, 5 + hy, '#ef4444');
-
-      // 焦黑开裂龙颅 + 顶部熔烧缺口与黑烟
-      b.ellipse(bx, 28 + hy, 13.5, 10.5, '#18181b');
-      b.ellipse(bx - 2, 24 + hy, 8.5, 6, '#3b1514');
-      b.px(bx - 3, 18 + hy, '#f97316');
-      b.px(bx + 4, 19 + hy, '#ea580c');
-      const headSmoke = Math.floor((opts.timeMs / 150) % 6);
-      b.px(bx + 2, 16 + hy - headSmoke, '#52525b');
-
-      if (pose.faceAlpha > 0.08) {
-        // 赤红狂暴竖瞳 + 眼内翻滚焰光
-        const eyeSpark = Math.floor(opts.timeMs / 90) % 2;
-        for (const ox of [-6, 4]) {
-          b.rect(bx + ox + ex, 24 + hy, 4, 4, '#450a0a');
-          b.rect(bx + ox + 1 + ex, 24 + hy, 2, 4, '#ef4444'); // 狂暴竖瞳
-          b.px(bx + ox + 1 + ex, 25 + hy + eyeSpark, '#fef08a'); // 眼内翻滚焰光
-        }
-
-        // 颌骨崩裂外露巨齿 + 涎液化作火星
-        b.ellipse(bx + ex, 34 + hy + roar, 9.5, 4.5, '#9a3412');
-        b.ellipse(bx + ex, 34 + hy + roar, 5.5, 2.2, '#fde047');
-        // 崩裂外露巨齿
-        for (const tx of [-7, -3, 1, 5]) {
-          b.rect(bx + tx + ex, 32 + hy + roar, 2, 3, '#f8fafc');
-          b.rect(bx + tx + ex, 36 + hy + roar, 2, 3, '#e2e8f0');
-        }
-        // 源质铆钉断裂下颌护片
-        b.rect(bx - 9 + ex, 38 + hy + roar, 18, 4, '#3b1514');
-        b.hline(bx - 9 + ex, bx + 8 + ex, 38 + hy + roar, '#78716c');
-        b.px(bx - 6 + ex, 40 + hy + roar, '#fb923c');
-        b.px(bx + 5 + ex, 40 + hy + roar, '#fb923c');
-        // 涎液化作火星飞溅
-        const emberStep = Math.floor((opts.timeMs / 100) % 6);
-        b.px(bx - 4 + ex, 38 + hy + roar + emberStep, emberStep % 2 === 0 ? '#fde047' : '#ef4444');
-        b.px(bx + 5 + ex, 37 + hy + roar + ((emberStep + 2) % 6), '#f97316');
-      }
-
-      if (casting) {
-        // 大灾变炽焰爆发环绕
-        for (let i = 0; i < 16; i++) {
-          const a = (i / 16) * Math.PI * 2 + opts.timeMs * 0.0055;
-          b.rect(
-            Math.round(bx + Math.cos(a) * 31),
-            Math.round(48 + by + Math.sin(a) * 26),
-            2,
-            2,
-            i % 2 === 0 ? '#fef08a' : '#ef4444'
-          );
-        }
-      }
-    };
-
-    if (!isBack) {
-      drawMadnessTailAndWings();
-      drawMadnessBody();
-      drawMadnessHead();
-    } else {
-      drawMadnessHead();
-      drawMadnessBody();
-      drawMadnessTailAndWings();
     }
+
+    // 3. 粗壮四肢 + 赤红滚烫利爪 + 焦黑开裂龙躯 + 元素铆接板甲（全部挂载到 mRig）
+    if (layers.body) {
+      const legSwing = Math.round(stepPhase * 3);
+      for (const [fLeg, sLeg, swing] of [
+        [6, -12, legSwing],
+        [6, 12, -legSwing],
+        [-7, -11, -legSwing],
+        [-7, 11, legSwing],
+      ] as const) {
+        const hip = mRig.project(fLeg, sLeg, 16);
+        const foot = mRig.project(fLeg + swing * 0.5, sLeg * 1.1, 0);
+        mItems.push({
+          z: hip.z,
+          draw: () => {
+            b.line(hip.x, hip.y, foot.x, foot.y, '#1c1917', 7);
+            b.line(hip.x, hip.y + 1, foot.x, foot.y - 2, '#451a03', 3);
+            b.line(hip.x, hip.y + 2, foot.x, foot.y - 1, '#ea580c', 1);
+            for (const cOff of [-2, 0, 2]) {
+              b.line(foot.x + cOff, foot.y, foot.x + cOff + Math.round(cos * 2), foot.y + 4, '#ef4444', 2);
+              b.px(foot.x + cOff + Math.round(cos * 2), foot.y + 4, '#fde047');
+            }
+          },
+        });
+      }
+
+      // 焦黑开裂龙躯胶囊体 + 鳞缝橙红岩浆 + 背脊锯齿棘刺
+      const torso = mRig.project(0, 0, 18);
+      mItems.push({
+        z: torso.z,
+        draw: () => {
+          drawSpineCapsule(b, mRig, {
+            fFront: 10,
+            fRear: -11,
+            uFront: 24,
+            uRear: 13,
+            radiusX: mRig.foreshortenX(15.5, 17.5),
+            radiusY: 14.5,
+            color: '#18181b',
+            hiColor: '#451a03',
+            segments: 5,
+          });
+          // 鳞缝岩浆与滴落
+          const dripLen = Math.floor((opts.timeMs / 120) % 6);
+          b.ellipse(torso.x, torso.y - 2, 7 + magmaPulse * 0.3, 5 + magmaPulse * 0.3, '#5c2d0c');
+          b.px(torso.x - 4, torso.y - 2, '#f97316');
+          b.px(torso.x + 4, torso.y + 1, '#f97316');
+          b.line(torso.x, torso.y + 6, torso.x, torso.y + 8 + dripLen, '#ea580c', 1);
+          b.px(torso.x, torso.y + 8 + dripLen, '#fde047');
+          // 背脊锯齿棘刺
+          for (let i = 0; i < 5; i++) {
+            const frac = i / 4;
+            const sp = mRig.project(8 - frac * 16, 0, 32 - frac * 11);
+            b.line(sp.x, sp.y + 3, sp.x, sp.y - 4, '#27272a', 3);
+            b.px(sp.x, sp.y - 4, i === 2 ? '#fde047' : '#ef4444');
+          }
+        },
+      });
+
+      // 左右元素合金铆接固定板甲（随 3D 肩侧旋转与遮挡）
+      const smokeRise = Math.floor((opts.timeMs / 140) % 7);
+      for (const side of [-1, 1] as const) {
+        const plate = mRig.project(3, side * 12, 23);
+        mItems.push({
+          z: plate.z + 0.6,
+          draw: () => {
+            const pw = Math.max(7, Math.round(12 * (0.65 + 0.35 * Math.abs(sin))));
+            const px = plate.x - Math.round(pw * 0.5);
+            const py = plate.y - 7;
+            b.rect(px, py, pw, 14, '#3b1514');
+            b.rect(px, py, 2, 14, '#57534e');
+            b.hline(px, px + pw - 1, py, '#78716c');
+            b.rect(px + 2, py + 4, Math.max(2, pw - 5), 3, '#1c1917');
+            b.px(px + 3, py + 5, '#ea580c');
+            b.rect(px + 1, py + 1, 2, 2, '#7c2d12');
+            b.px(px + 2, py + 2, '#fb923c');
+            b.rect(px + pw - 3, py + 10, 2, 2, '#7c2d12');
+            b.px(px + pw - 2, py + 11, '#fb923c');
+            b.px(plate.x, py - 2 - smokeRise, '#52525b');
+          },
+        });
+      }
+    }
+
+    // 4. 死亡之翼巨颅 + 3D 弯扭黑龙角 + 赤红狂暴竖瞳 + 崩裂源质下颌（锚定在 mRig 前颈 f=+12..+20）
+    if (layers.head) {
+      const neck = mRig.project(9, 0, 32);
+      const head = mRig.project(13, 0, 44 + roar);
+      const snout = mRig.project(21, 0, 40 + roar);
+      const hornL1 = mRig.project(9, -14, 54 + roar);
+      const hornL2 = mRig.project(5, -22, 63 + roar);
+      const hornR1 = mRig.project(9, 14, 54 + roar);
+      const hornR2 = mRig.project(5, 22, 63 + roar);
+      const eyeL = mRig.project(16.5, -5.5, 45 + roar);
+      const eyeR = mRig.project(16.5, 5.5, 45 + roar);
+      mItems.push({
+        z: head.z + 1.5,
+        draw: () => {
+          b.line(neck.x, neck.y, head.x, head.y, '#18181b', 9);
+          b.line(neck.x, neck.y, head.x, head.y, '#451a03', 3);
+          // 弯扭尖锐黑龙角（3D 投影）
+          for (const [hs, h1, h2] of [
+            [-8, hornL1, hornL2],
+            [8, hornR1, hornR2],
+          ] as const) {
+            const h0 = mRig.project(11, hs, 48 + roar);
+            b.line(h0.x, h0.y, h1.x, h1.y, '#18181b', 5);
+            b.line(h1.x, h1.y, h2.x, h2.y, '#09090b', 3);
+            b.px(h1.x, h1.y, '#ea580c');
+            b.px(h2.x, h2.y, '#ef4444');
+          }
+          // 焦黑开裂龙颅
+          b.ellipse(head.x, head.y, mRig.foreshortenX(13.0, 12.2), 10.0, '#18181b');
+          b.ellipse(head.x, head.y - 3, mRig.foreshortenX(8.2, 7.6), 5.6, '#3b1514');
+          b.px(head.x - 2, head.y - 8, '#f97316');
+          b.px(head.x + 3, head.y - 7, '#ea580c');
+          if (!mRig.isBack) {
+            // 颌骨崩裂巨口 + 外露巨齿 + 源质铆钉下颌护片
+            b.ellipse(snout.x, snout.y + 3, mRig.foreshortenX(8.8, 7.5), 4.2, '#9a3412');
+            b.ellipse(snout.x, snout.y + 3, mRig.foreshortenX(5.2, 4.2), 2.0, '#fde047');
+            for (const sOff of [-5, -1.5, 2, 5]) {
+              const tp = mRig.project(20.5, sOff, 39 + roar);
+              b.rect(tp.x, tp.y, 2, 3, '#f8fafc');
+              b.rect(tp.x, tp.y + 4, 2, 2, '#e2e8f0');
+            }
+            const jawPlateW = Math.round(mRig.foreshortenX(14, 16));
+            b.rect(snout.x - Math.round(jawPlateW * 0.5), snout.y + 6, jawPlateW, 4, '#3b1514');
+            b.hline(snout.x - Math.round(jawPlateW * 0.5), snout.x + Math.round(jawPlateW * 0.5) - 1, snout.y + 6, '#78716c');
+            b.px(snout.x - 4, snout.y + 8, '#fb923c');
+            b.px(snout.x + 4, snout.y + 8, '#fb923c');
+            // 赤红狂暴竖瞳
+            const eyeSpark = Math.floor(opts.timeMs / 90) % 2;
+            for (const [es, ep] of [
+              [-5.5, eyeL],
+              [5.5, eyeR],
+            ] as const) {
+              if (!mRig.isFaceFeatureVisible(16.5, es, 13)) continue;
+              b.rect(ep.x - 1, ep.y - 1, 4, 4, '#450a0a');
+              b.rect(ep.x, ep.y - 1, 2, 4, '#ef4444');
+              b.px(ep.x, ep.y + eyeSpark, '#fef08a');
+            }
+          }
+          if (casting) {
+            for (let i = 0; i < 16; i++) {
+              const a = (i / 16) * Math.PI * 2 + opts.timeMs * 0.0055;
+              b.rect(
+                Math.round(bx + Math.cos(a) * 31),
+                Math.round(48 + by + Math.sin(a) * 26),
+                2,
+                2,
+                i % 2 === 0 ? '#fef08a' : '#ef4444'
+              );
+            }
+          }
+        },
+      });
+    }
+
+    flushDepthSorted(mItems);
 
     return flushBossCanvas();
   }
@@ -2553,235 +2486,224 @@ export function renderDsAddPixel(
       void bTimeMs;
 
   if (opts.addId === 'TWILIGHT_DRAKONID') {
-    // 暮光狂热龙人（狂热祭司战士重绘）：
-    // 暗紫黑硬质鳞片泛冷光 + 细微龟裂 + 鳞缝夹冷灰霜雾 + 黑雾沿四肢缓慢游走
-    // 背脊弯棘如刀锋 + 身形前倾蓄势 + 粗旧皮绳缠绕关节 + 细锐发黑微卷利爪
-    // 龙头低伏狭长 + 幽红竖瞳像余烬 + 下颌细须沾暗色涎液 + 颚周飘淡紫黑烟
-    // 半透翼膜布满蓝紫脉络 + 肩背褪色暮光布条（暗金锤形纹）+ 胸前锈蚀金属护符 + 前臂旧铁护片磨出亮痕
-    // 粗壮分节长尾 + 尾尖浮黑紫火团
+    // 暮光狂热龙人（真 8 向 3D 半直立前倾混合骨架）：
+    // 暗紫黑硬质龙鳞泛冷光 + 鳞缝冷灰霜雾 + 背脊刀锋弯棘 + 半透蓝紫脉络双翼 + 褪色暮光布条与暗金锤纹 + 锈蚀护符 + 前臂旧铁护片 + 分节紫火长尾 + 低伏狭长龙首
     const t = opts.timeMs;
-    const dir = cos >= -0.08 ? 1 : -1;
-    const lunge = Math.round(Math.sin(t * 0.01) * 1.4);
-    const breath = Math.round(Math.cos(t * 0.008) * 1.1);
+    const lunge = Math.sin(t * 0.01) * 1.4;
+    const breath = Math.cos(t * 0.008) * 1.1;
     const frostDrift = Math.floor((t / 150) % 5);
     const smokeDrift = Math.floor((t / 135) % 6);
     const emberPulse = 0.5 + 0.5 * Math.sin(t * 0.015);
+    const wingWave = Math.sin(t * 0.01) * 2.4;
+    const rig = createCreatureRig3D({ midX, baseY: 64 + bob, cos, sin, pitchY: 0.34 });
+    const items: DepthDrawItem[] = [];
 
-    // 色板定义
-    const scaleBase = '#281d38';      // 暗紫黑硬质龙鳞主色
-    const scaleDeep = '#150f21';      // 龙鳞深暗沟壑
-    const scaleCoolLight = '#7c8ba8'; // 鳞片泛出的冷光高光
-    const frostMist = '#94a3b8';      // 鳞缝冷灰霜雾
+    const scaleBase = '#281d38';
+    const scaleDeep = '#150f21';
+    const scaleCoolLight = '#7c8ba8';
+    const frostMist = '#94a3b8';
     const frostMistSoft = '#64748b';
-    const voidMistDark = '#0c0912';   // 沿四肢缓慢游走的黑雾
+    const voidMistDark = '#0c0912';
     const voidMistMid = '#221833';
-    const emberRedCore = '#ef4444';   // 幽红竖瞳余烬
+    const emberRedCore = '#ef4444';
     const emberRedBright = '#fca5a5';
     const emberRedDim = '#7f1d1d';
-    const salivaDark = '#2a0d18';     // 下颌细须暗色涎液
+    const salivaDark = '#2a0d18';
     const salivaSheen = '#6b21a8';
-    const jawSmokePurple = '#a855f7'; // 颚周淡紫黑烟
+    const jawSmokePurple = '#a855f7';
     const jawSmokeDark = '#3b0764';
-    const wingMembrane = '#211833';   // 半透翼膜底色
-    const wingVeinBlue = '#3b82f6';   // 翼膜蓝紫脉络
+    const wingMembrane = '#211833';
+    const wingVeinBlue = '#3b82f6';
     const wingVeinViolet = '#9333ea';
-    const clothFaded = '#4a3f59';     // 褪色暮光布条
+    const clothFaded = '#4a3f59';
     const clothShadow = '#2c2438';
-    const hammerGold = '#ca8a04';     // 暗金锤形纹
+    const hammerGold = '#ca8a04';
     const hammerBright = '#eab308';
-    const amuletRust = '#78350f';     // 胸前锈蚀金属护符
-    const amuletVerdi = '#2d4f46';    // 锈蚀铜绿/暗斑
-    const bracerIron = '#3f3f46';     // 前臂旧铁护片
-    const bracerScuff = '#e4e4e7';    // 磨出的亮痕
-    const ropeOld = '#6b4f35';        // 关节粗旧皮绳
+    const amuletRust = '#78350f';
+    const amuletVerdi = '#2d4f46';
+    const bracerIron = '#3f3f46';
+    const bracerScuff = '#e4e4e7';
+    const ropeOld = '#6b4f35';
     const ropeDark = '#3d2b1c';
-    const clawBlack = '#09070d';      // 细锐发黑利爪
-    const tailFireOuter = '#581c87';  // 尾尖黑紫火团外焰
-    const tailFireMid = '#1e1b4b';    // 尾尖黑紫火团暗核
-    const tailFireSpark = '#d8b4fe';  // 火团跳动火花
+    const clawBlack = '#09070d';
+    const tailFireOuter = '#581c87';
+    const tailFireMid = '#1e1b4b';
+    const tailFireSpark = '#d8b4fe';
 
-    // 1. 粗壮分节长尾 + 尾尖浮黑紫火团
-    const tailBaseX = midX - dir * 5;
-    const tailBaseY = 53 + bob + 1;
-    const tailSeg1X = midX - dir * 12;
-    const tailSeg1Y = 57 + bob + Math.round(lunge * 0.5);
-    const tailSeg2X = midX - dir * 18;
-    const tailSeg2Y = 56 + bob + breath;
-    const tailTipX = midX - dir * 23;
-    const tailTipY = 53 + bob - breath;
+    // 1. 粗壮分节长尾 + 尾尖黑紫火团（f=-5..-22，按 z 深度排序）
+    const t0 = rig.project(-4, 0, 12);
+    const t1 = rig.project(-11, lunge * 0.7, 9);
+    const t2 = rig.project(-17, breath * 1.1, 10);
+    const t3 = rig.project(-22, -breath * 1.2, 13);
+    items.push({
+      z: (t0.z + t3.z) * 0.5,
+      draw: () => {
+        b.line(t0.x, t0.y, t1.x, t1.y, scaleBase, 5);
+        b.line(t1.x, t1.y, t2.x, t2.y, scaleBase, 4);
+        b.line(t2.x, t2.y, t3.x, t3.y, scaleDeep, 3);
+        b.px(t1.x, t1.y - 2, scaleCoolLight);
+        b.px(t2.x, t2.y - 2, frostMist);
+        const fx = t3.x + Math.round(Math.sin(t * 0.014) * 1.2);
+        const fy = t3.y - 4 - Math.abs(Math.round(Math.cos(t * 0.012) * 1.5));
+        b.ellipse(fx, fy, 3.6, 3.2, tailFireOuter);
+        b.ellipse(fx, fy + 1, 2.1, 1.8, tailFireMid);
+        b.px(fx, fy - 3 - (smokeDrift % 2), tailFireSpark);
+        b.px(fx - 2, fy - 2, jawSmokePurple);
+      },
+    });
 
-    b.line(tailBaseX, tailBaseY, tailSeg1X, tailSeg1Y, scaleBase, 5);
-    b.line(tailSeg1X, tailSeg1Y, tailSeg2X, tailSeg2Y, scaleBase, 4);
-    b.line(tailSeg2X, tailSeg2Y, tailTipX, tailTipY, scaleDeep, 3);
-    // 尾节分界环与冷光棱线
-    b.px(tailSeg1X, tailSeg1Y - 2, scaleCoolLight);
-    b.px(tailSeg1X, tailSeg1Y + 2, scaleDeep);
-    b.px(tailSeg2X, tailSeg2Y - 2, scaleCoolLight);
-    b.px(tailSeg2X, tailSeg2Y + 2, scaleDeep);
-    // 尾节背刺
-    b.px(tailSeg1X - dir, tailSeg1Y - 3, scaleCoolLight);
-    b.px(tailSeg2X - dir, tailSeg2Y - 2, frostMist);
-
-    // 尾尖上方悬浮跳动的黑紫火团
-    const flameX = tailTipX - dir * 2 + Math.round(Math.sin(t * 0.014) * 1.2);
-    const flameY = tailTipY - 4 - Math.abs(Math.round(Math.cos(t * 0.012) * 1.5));
-    b.ellipse(flameX, flameY, 3.6, 3.2, tailFireOuter);
-    b.ellipse(flameX, flameY + 1, 2.1, 1.8, tailFireMid);
-    b.px(flameX, flameY - 3 - (smokeDrift % 2), tailFireSpark);
-    b.px(flameX - dir * 2, flameY - 2, jawSmokePurple);
-    b.px(flameX + dir * 2, flameY - 1, voidMistDark);
-
-    // 2. 半透翼膜布满蓝紫脉络（身形前倾微展）
-    const wingWave = Math.round(Math.sin(t * 0.01) * 2.2);
-    const lWingTipX = midX - 18;
-    const rWingTipX = midX + 18;
-    const wingTopY = 26 + bob + wingWave;
-    const wingBotY = 44 + bob + Math.round(wingWave * 0.5);
-    // 左翼膜与蓝紫脉络
-    b.line(midX - 5, 34 + bob + 1, lWingTipX, wingTopY, scaleDeep, 2);
-    b.line(midX - 5, 35 + bob + 1, lWingTipX + 1, wingBotY, wingMembrane, 3);
-    b.line(midX - 7, 35 + bob + 1, lWingTipX + 3, wingTopY + 5, wingVeinBlue, 1);
-    b.line(midX - 9, 36 + bob + 1, lWingTipX + 4, wingBotY - 3, wingVeinViolet, 1);
-    // 右翼膜与蓝紫脉络
-    b.line(midX + 5, 34 + bob + 1, rWingTipX, wingTopY, scaleDeep, 2);
-    b.line(midX + 5, 35 + bob + 1, rWingTipX - 1, wingBotY, wingMembrane, 3);
-    b.line(midX + 7, 35 + bob + 1, rWingTipX - 3, wingTopY + 5, wingVeinViolet, 1);
-    b.line(midX + 9, 36 + bob + 1, rWingTipX - 4, wingBotY - 3, wingVeinBlue, 1);
-
-    // 3. 背脊弯棘如刀锋（前倾弧线排列）
-    for (let i = 0; i < 5; i++) {
-      const sy = 26 + i * 5 + bob + Math.round((i - 2) * 0.4 * dir);
-      const sx = midX - dir * (3 - Math.min(2, i)) + (i < 2 ? dir : 0);
-      const tipX = sx - dir * 5;
-      const tipY = sy - 4;
-      b.line(sx, sy, tipX, tipY, scaleDeep, 2);
-      b.line(sx, sy - 1, tipX, tipY, scaleCoolLight, 1);
-      b.px(tipX, tipY, frostMist);
+    // 2. 左右半透蓝紫脉络双翼（按各自翼根 z 深度排序，正/背视对称张开，侧视前后错层）
+    for (const sSide of [-1, 1] as const) {
+      const root = rig.project(-3, sSide * 4.5, 29);
+      const tipTop = rig.project(-10, sSide * 16, 37 - wingWave);
+      const tipBot = rig.project(-9, sSide * 15, 20 - wingWave * 0.5);
+      const vein1 = rig.project(-8, sSide * 12, 32 - wingWave * 0.8);
+      const vein2 = rig.project(-7, sSide * 11, 23 - wingWave * 0.5);
+      items.push({
+        z: (root.z + tipTop.z) * 0.5,
+        draw: () => {
+          b.line(root.x, root.y, tipTop.x, tipTop.y, scaleDeep, 2);
+          b.line(root.x, root.y + 1, tipBot.x, tipBot.y, wingMembrane, 3);
+          b.line(root.x, root.y + 1, vein1.x, vein1.y, sSide < 0 ? wingVeinBlue : wingVeinViolet, 1);
+          b.line(root.x, root.y + 2, vein2.x, vein2.y, sSide < 0 ? wingVeinViolet : wingVeinBlue, 1);
+        },
+      });
     }
 
-    // 4. 下肢：前倾蓄势、暗紫黑硬质鳞片泛冷光、关节粗旧皮绳、黑雾沿四肢游走、微卷发黑利爪
-    const legPairs: Array<[number, number, number]> = [
-      [midX - 8 + dir, 49 + bob + lunge, -1],
-      [midX + 3 + dir, 51 + bob - lunge, 1],
-    ];
-    for (const [legX, ly, side] of legPairs) {
-      b.rect(legX, ly, 5, 13, scaleBase);
-      b.rect(legX, ly, 2, 13, scaleCoolLight);
-      b.rect(legX + 3, ly, 2, 13, scaleDeep);
-      // 细微龟裂
-      b.px(legX + 2, ly + 2, scaleDeep);
-      b.px(legX + 1, ly + 9, scaleDeep);
-      // 关节粗旧皮绳缠绕
-      b.rect(legX - 1, ly + 4, 7, 2, ropeOld);
-      b.px(legX + 1, ly + 4, ropeDark);
-      b.px(legX + 4, ly + 5, ropeDark);
-      // 鳞缝冷灰霜雾
-      b.px(legX - 1, ly + 7 - (frostDrift % 3), frostMistSoft);
-      // 黑雾沿下肢缓慢游走
-      const legSmokeY = ly + 1 + ((smokeDrift + (side > 0 ? 2 : 0)) % 11);
-      b.px(legX + (side > 0 ? 4 : -1), legSmokeY, voidMistDark);
-      b.px(legX + (side > 0 ? 5 : -2), Math.max(ly, legSmokeY - 1), voidMistMid);
-      // 细锐发黑利爪（爪尖微卷）
-      b.rect(legX - 1, ly + 13, 7, 2, clawBlack);
-      b.px(legX - 2, ly + 13, clawBlack);
-      b.px(legX - 2, ly + 14, scaleCoolLight);
-      b.px(legX + 6, ly + 13, clawBlack);
-      b.px(legX + 6, ly + 14, scaleCoolLight);
+    // 3. 左右下肢（硬质鳞片 + 粗旧皮绳 + 黑雾 + 微卷发黑利爪）
+    for (const [sSide, phase] of [
+      [-5.5, lunge],
+      [5.5, -lunge],
+    ] as const) {
+      const hip = rig.project(0, sSide, 14);
+      const foot = rig.project(phase * 1.4, sSide, 1);
+      const knee = rig.project(phase * 0.6 + 1, sSide, 8);
+      items.push({
+        z: hip.z,
+        draw: () => {
+          b.line(hip.x, hip.y, foot.x, foot.y, scaleBase, 5);
+          b.line(hip.x - 1, hip.y, foot.x - 1, foot.y, scaleCoolLight, 1);
+          b.rect(knee.x - 3, knee.y - 1, 6, 2, ropeOld);
+          b.px(knee.x, knee.y - 1, ropeDark);
+          b.px(foot.x - 1, foot.y - 4 - (frostDrift % 3), frostMistSoft);
+          b.px(foot.x + (sSide > 0 ? 3 : -3), foot.y - 2 - (smokeDrift % 6), voidMistDark);
+          b.px(foot.x + (sSide > 0 ? 4 : -4), foot.y - 3 - (smokeDrift % 6), voidMistMid);
+          // 发黑利爪
+          b.rect(foot.x - 3, foot.y, 6, 2, clawBlack);
+          b.px(foot.x - 3, foot.y + 1, scaleCoolLight);
+          b.px(foot.x + 3, foot.y + 1, scaleCoolLight);
+        },
+      });
     }
 
-    // 5. 躯体前倾蓄势：硬质鳞片、细微龟裂与冷光、肩背褪色暮光布条（暗金锤纹）、胸前锈蚀金属护符、鳞缝冷灰霜雾
-    const torsoX = midX - 8 + dir * 2;
-    const torsoY = 33 + bob + 1;
-    b.rect(torsoX, torsoY, 17, 18, scaleBase);
-    b.rect(torsoX, torsoY, 3, 18, scaleCoolLight);
-    b.rect(torsoX + 13, torsoY, 4, 18, scaleDeep);
-    // 鳞片细微龟裂纹路
-    b.hline(torsoX + 1, torsoX + 15, torsoY + 5, scaleDeep);
-    b.hline(torsoX + 1, torsoX + 15, torsoY + 12, scaleDeep);
-    b.px(torsoX + 5, torsoY + 3, scaleDeep);
-    b.px(torsoX + 11, torsoY + 9, scaleDeep);
-    b.px(torsoX + 7, torsoY + 15, scaleCoolLight);
+    // 4. 前倾躯体 + 褪色暮光布条与暗金锤纹 + 胸前锈蚀护符 + 背脊弯棘
+    const torso = rig.project(1, 0, 22);
+    const chestFront = rig.project(6, 0, 21);
+    const backSpineTop = rig.project(-4, 0, 32);
+    const backSpineBot = rig.project(-5, 0, 17);
+    items.push({
+      z: torso.z,
+      draw: () => {
+        const trx = Math.round(rig.foreshortenX(7.5, 8.8));
+        b.rect(torso.x - trx, torso.y - 9, trx * 2, 18, scaleBase);
+        b.rect(torso.x - trx, torso.y - 9, 3, 18, scaleCoolLight);
+        b.rect(torso.x + trx - 3, torso.y - 9, 3, 18, scaleDeep);
+        b.hline(torso.x - trx + 1, torso.x + trx - 1, torso.y - 4, scaleDeep);
+        b.hline(torso.x - trx + 1, torso.x + trx - 1, torso.y + 3, scaleDeep);
+        // 褪色暮光布条 + 暗金锤形纹
+        b.rect(torso.x - trx + 1, torso.y - 8, trx * 2 - 2, 10, clothFaded);
+        b.rect(torso.x - trx + 1, torso.y - 8, trx * 2 - 2, 2, clothShadow);
+        const hx = torso.x;
+        const hy = torso.y - 5;
+        b.hline(hx - 2, hx + 2, hy, hammerBright);
+        b.hline(hx - 1, hx + 1, hy + 1, hammerGold);
+        b.px(hx, hy + 2, hammerGold);
+        b.px(hx, hy + 3, hammerBright);
+        // 胸前锈蚀护符（非背视）
+        if (!rig.isBack) {
+          b.rect(chestFront.x - 2, chestFront.y, 5, 4, amuletRust);
+          b.px(chestFront.x, chestFront.y + 1, hammerGold);
+          b.px(chestFront.x - 2, chestFront.y + 3, amuletVerdi);
+        }
+        // 背脊刀锋弯棘（背视与侧视醒目可见）
+        if (rig.isBack || rig.absCos > 0.35) {
+          for (let i = 0; i < 4; i++) {
+            const frac = i / 3;
+            const sx = Math.round(backSpineTop.x + (backSpineBot.x - backSpineTop.x) * frac);
+            const sy = Math.round(backSpineTop.y + (backSpineBot.y - backSpineTop.y) * frac);
+            const tipX = sx - Math.round(cos * 4);
+            b.line(sx, sy, tipX, sy - 3, scaleDeep, 2);
+            b.px(tipX, sy - 3, frostMist);
+          }
+        }
+        b.px(torso.x - trx + 1, torso.y - 2 - (frostDrift % 4), frostMist);
+      },
+    });
 
-    // 肩背缠绕褪色暮光布条 + 暗金锤形纹
-    b.rect(torsoX + 1, torsoY + 1, 15, 11, clothFaded);
-    b.rect(torsoX + 1, torsoY + 1, 15, 2, clothShadow);
-    b.line(torsoX + 2, torsoY + 11, torsoX + 14, torsoY + 5, clothShadow, 1);
-    // 暗金锤形纹（竖柄 + 宽锤头）
-    const hx = torsoX + 8;
-    const hy = torsoY + 4;
-    b.hline(hx - 2, hx + 2, hy, hammerBright);
-    b.hline(hx - 1, hx + 1, hy + 1, hammerGold);
-    b.px(hx, hy + 2, hammerGold);
-    b.px(hx, hy + 3, hammerBright);
-
-    // 胸前佩戴锈蚀金属护符
-    const amX = torsoX + 8 + dir * 2;
-    const amY = torsoY + 11;
-    b.rect(amX - 2, amY - 1, 5, 4, amuletRust);
-    b.px(amX, amY, hammerGold);
-    b.px(amX - 2, amY + 2, amuletVerdi);
-    b.px(amX + 2, amY - 1, amuletVerdi);
-
-    // 鳞缝夹冷灰霜雾
-    b.px(torsoX + 1, torsoY + 6 - (frostDrift % 4), frostMist);
-    b.px(torsoX + 15, torsoY + 9 - ((frostDrift + 2) % 4), frostMistSoft);
-    b.px(torsoX + 6, torsoY + 16 - (frostDrift % 3), frostMist);
-
-    // 6. 前臂：旧铁护片磨出亮痕 + 关节粗旧皮绳 + 黑雾沿前臂游走 + 微卷发黑利爪
-    const armX = midX + dir * 11;
-    const armY = 39 + bob + 1 - Math.round(lunge * 0.4);
-    b.rect(armX - 2, armY - 4, 5, 10, scaleBase);
-    // 肘关节粗旧皮绳
-    b.rect(armX - 3, armY - 3, 7, 2, ropeOld);
-    b.px(armX, armY - 3, ropeDark);
-    // 前臂旧铁护片与磨出的亮痕
-    b.rect(armX - 2, armY, 5, 6, bracerIron);
-    b.px(armX - 1, armY + 1, bracerScuff);
-    b.px(armX, armY + 2, bracerScuff);
-    b.px(armX + 1, armY + 4, bracerScuff);
-    // 黑雾沿前臂缓慢游走
-    const armSmokeY = armY - 2 + (smokeDrift % 9);
-    b.px(armX + dir * 3, armSmokeY, voidMistDark);
-    b.px(armX + dir * 4, Math.max(armY - 4, armSmokeY - 1), voidMistMid);
-    // 细锐发黑利爪（爪尖微卷）
-    b.px(armX - 1, armY + 7, clawBlack);
-    b.px(armX - 1, armY + 8, scaleCoolLight);
-    b.px(armX + 1, armY + 8, clawBlack);
-    b.px(armX + 2, armY + 7, clawBlack);
-    b.px(armX + 2, armY + 6, scaleCoolLight);
-
-    // 7. 龙头低伏狭长 + 幽红竖瞳像余烬 + 下颌细须沾暗色涎液 + 颚周飘淡紫黑烟
-    const headX = midX + dir * 4;
-    const headY = 23 + bob + 1;
-    // 低伏狭长龙首与前伸吻部
-    b.ellipse(headX, headY, 8.2, 4.8, scaleBase);
-    b.rect(headX + (dir > 0 ? 1 : -7), headY, 7, 4, scaleBase);
-    b.px(headX - dir * 2, headY - 3, scaleCoolLight);
-    b.px(headX + dir * 3, headY - 3, scaleCoolLight);
-    b.px(headX - dir * 5, headY - 4, scaleDeep);
-    // 幽红竖瞳像余烬
-    if (pose.faceAlpha > 0.12) {
-      const eyeX = headX + dir * 3 + Math.round(ex * 0.4);
-      b.rect(eyeX, headY - 2, 1, 3, emberRedCore);
-      b.px(eyeX, headY - 1, emberPulse > 0.5 ? emberRedBright : emberRedDim);
+    // 5. 左右双前臂（旧铁护片亮痕 + 皮绳 + 发黑利爪，按 z 深度分别排序）
+    for (const [sSide, phase] of [
+      [-9.5, -lunge * 0.5],
+      [9.5, lunge * 0.5],
+    ] as const) {
+      const sh = rig.project(2, sSide, 28);
+      const hand = rig.project(6 + phase, sSide, 19);
+      items.push({
+        z: (sh.z + hand.z) * 0.5 + 0.4,
+        draw: () => {
+          b.line(sh.x, sh.y, hand.x, hand.y, scaleBase, 4);
+          b.rect(sh.x - 2, sh.y + 1, 5, 2, ropeOld);
+          b.rect(hand.x - 2, hand.y - 3, 5, 5, bracerIron);
+          b.px(hand.x - 1, hand.y - 2, bracerScuff);
+          b.px(hand.x + 1, hand.y, bracerScuff);
+          b.px(hand.x - 1, hand.y + 3, clawBlack);
+          b.px(hand.x + 1, hand.y + 3, clawBlack);
+          b.px(hand.x, hand.y + 4, scaleCoolLight);
+        },
+      });
     }
-    // 下颌细须沾暗色涎液
-    b.px(headX + dir * 2, headY + 4, salivaDark);
-    b.px(headX + dir * 3, headY + 5, salivaDark);
-    b.px(headX + dir * 4, headY + 6, salivaSheen);
-    b.px(headX + dir * 5, headY + 5, salivaDark);
-    // 颚周飘淡紫黑烟
-    b.px(headX - dir * 4, headY + 2 - (smokeDrift % 4), jawSmokePurple);
-    b.px(headX - dir * 5, headY + 1 - ((smokeDrift + 1) % 4), jawSmokeDark);
-    b.px(headX + dir * 6, headY + 2 - ((smokeDrift + 2) % 4), jawSmokePurple);
-    b.px(headX + dir * 1, headY + 5 - (frostDrift % 3), jawSmokeDark);
+
+    // 6. 低伏狭长龙首 + 突出龙吻 + 幽红余烬竖瞳 + 暗色涎液 + 紫黑烟
+    const head = rig.project(5, 0, 38);
+    const snout = rig.project(11, 0, 36.5);
+    const eyeL = rig.project(7.5, -2.6, 39);
+    const eyeR = rig.project(7.5, 2.6, 39);
+    items.push({
+      z: head.z + 1.2,
+      draw: () => {
+        b.ellipse(head.x, head.y, rig.foreshortenX(7.8, 6.8), 4.8, scaleBase);
+        b.px(head.x - 2, head.y - 3, scaleCoolLight);
+        b.px(head.x + 2, head.y - 3, scaleCoolLight);
+        if (!rig.isBack) {
+          b.ellipse(snout.x, snout.y, rig.foreshortenX(4.8, 3.6), 3.0, scaleBase);
+          // 幽红竖瞳
+          const eyeCore = emberPulse > 0.5 ? emberRedBright : emberRedDim;
+          if (rig.isFaceFeatureVisible(7.5, -2.6, 5)) {
+            b.rect(eyeL.x, eyeL.y - 1, 1, 3, emberRedCore);
+            b.px(eyeL.x, eyeL.y, eyeCore);
+          }
+          if (rig.isFaceFeatureVisible(7.5, 2.6, 5)) {
+            b.rect(eyeR.x, eyeR.y - 1, 1, 3, emberRedCore);
+            b.px(eyeR.x, eyeR.y, eyeCore);
+          }
+          // 涎液与紫黑烟
+          b.px(snout.x, snout.y + 3, salivaDark);
+          b.px(snout.x + 1, snout.y + 4, salivaSheen);
+          b.px(snout.x - 2, snout.y + 1 - (smokeDrift % 4), jawSmokePurple);
+          b.px(snout.x + 2, snout.y + 1 - ((smokeDrift + 2) % 4), jawSmokeDark);
+        }
+      },
+    });
+
+    flushDepthSorted(items);
   } else if (opts.addId === 'LAVA_DRAKE') {
-    // 炽热熔岩幼龙：焦黑玄武岩鳞甲与龟裂、细碎黑灰、短钝熔浆角、琥珀色灼热竖瞳、口鼻淡白烟缕、背脊短棘、翼膜岩浆脉络、短粗四肢与赤红发烫爪尖、腹部透光鳞片、分段带棘长尾与尾尖浮动熔浆、体表热浪光晕、滴落岩浆凝成黑渣
+    // 炽热熔岩幼龙（真 8 向 3D 悬空双翼长尾骨架）：玄武岩龟裂鳞甲、短钝熔浆角、琥珀竖瞳、岩浆脉络双翼、四短爪、分段熔浆尾
     const t = opts.timeMs;
-    const hover = Math.round(Math.sin(t * 0.0085) * 2.5);
-    const flap = Math.round(Math.sin(t * 0.013) * 4.5);
-    const tailWag = Math.round(Math.sin(t * 0.011 + 0.8) * 3);
-    const dir = cos >= -0.1 ? 1 : -1;
+    const hover = Math.sin(t * 0.0085) * 2.5;
+    const flap = Math.sin(t * 0.013) * 4.5;
+    const tailWag = Math.sin(t * 0.011 + 0.8) * 3.0;
+    const legSwing = Math.sin(t * 0.011) * 1.8;
+    const rig = createCreatureRig3D({ midX, baseY: 56 + Math.round(hover), cos, sin, pitchY: 0.34 });
+    const items: DepthDrawItem[] = [];
 
     const basaltDark = '#151215';
     const basaltMid = '#262124';
@@ -2793,115 +2715,149 @@ export function renderDsAddPixel(
     const amberEye = '#f59e0b';
     const clawHot = '#ef4444';
 
-    const baseY = 44 + hover;
-    const headX = midX + dir * 9;
-    const headY = baseY - 9;
-
-    // 1. 体表断续升腾热浪光晕
+    // 1. 体表断续升腾热浪光晕（背景层）
     const wavePhase = Math.floor((t / 140) % 7);
     for (let i = -2; i <= 2; i++) {
       const wx = midX + i * 5 + Math.round(Math.sin(t * 0.01 + i) * 1.5);
-      const wy = baseY - 16 - wavePhase + Math.abs(i);
+      const wy = 28 + Math.round(hover) - wavePhase + Math.abs(i);
       if ((i + wavePhase) % 2 === 0) {
         b.px(wx, wy, '#fb923c');
-        b.px(wx + dir, wy - 2, '#fde047');
+        b.px(wx, wy - 2, '#fde047');
       }
     }
 
-    // 2. 分段带棘长尾 + 尾尖浮动熔浆
-    const tailRootX = midX - dir * 8;
-    const tailRootY = baseY + 2;
-    const tailMidX = midX - dir * 16;
-    const tailMidY = baseY + 5 + Math.round(tailWag * 0.5);
-    const tailTipX = midX - dir * 23;
-    const tailTipY = baseY + 3 + tailWag;
+    // 2. 分段带棘长尾 + 尾尖浮动熔浆（沿局部 -f 展开，正视藏后、背视前景）
+    const t0 = rig.project(-8, 0, 11);
+    const t1 = rig.project(-15, tailWag * 0.6, 8);
+    const t2 = rig.project(-22, tailWag, 10 + Math.sin(t * 0.014) * 2.0);
+    items.push({
+      z: (t0.z + t2.z) * 0.5,
+      draw: () => {
+        b.line(t0.x, t0.y, t1.x, t1.y, basaltMid, 4);
+        b.line(t1.x, t1.y, t2.x, t2.y, basaltDark, 3);
+        b.px(Math.round((t0.x + t1.x) * 0.5), Math.round((t0.y + t1.y) * 0.5) - 1, lavaCore);
+        b.px(t1.x, t1.y - 3, lavaCore);
+        b.ellipse(t2.x, t2.y, 4.0, 3.4, lavaDeep);
+        b.ellipse(t2.x, t2.y, 2.5, 2.1, lavaCore);
+        b.px(t2.x, t2.y - 1, lavaHot);
+      },
+    });
 
-    b.line(tailRootX, tailRootY, tailMidX, tailMidY, basaltMid, 4);
-    b.line(tailMidX, tailMidY, tailTipX, tailTipY, basaltDark, 3);
-    b.px(Math.round((tailRootX + tailMidX) / 2), Math.round((tailRootY + tailMidY) / 2) - 1, lavaCore);
-    b.px(Math.round((tailMidX + tailTipX) / 2), Math.round((tailMidY + tailTipY) / 2) - 1, lavaDeep);
-    b.px(tailRootX - dir * 2, tailRootY - 3, basaltHi);
-    b.px(tailMidX - dir * 2, tailMidY - 3, lavaCore);
-    const tipFloatY = tailTipY + Math.round(Math.sin(t * 0.014) * 2.2);
-    b.ellipse(tailTipX - dir * 2, tipFloatY, 4.2, 3.6, lavaDeep);
-    b.ellipse(tailTipX - dir * 2, tipFloatY, 2.6, 2.2, lavaCore);
-    b.px(tailTipX - dir * 2, tipFloatY - 1, lavaHot);
-
-    // 3. 薄脆双翼 + 翼膜布满岩浆脉络
-    const wingTipY = baseY - 18 + flap;
-    const farWingX = midX - dir * 18;
-    const nearWingX = midX + dir * 16;
-    b.line(midX - dir * 3, baseY - 6, farWingX, wingTipY, basaltDark, 3);
-    b.line(midX - dir * 2, baseY - 5, farWingX + dir * 2, wingTipY + 5, '#451a13', 3);
-    b.line(midX - dir * 3, baseY - 5, farWingX + dir * 3, wingTipY + 3, lavaCore, 1);
-    b.line(midX + dir * 2, baseY - 7, nearWingX, wingTipY - 2, basaltHi, 3);
-    b.line(midX + dir * 2, baseY - 6, nearWingX - dir * 2, wingTipY + 5, '#5c1d14', 4);
-    b.line(midX + dir * 3, baseY - 5, nearWingX - dir * 3, wingTipY + 2, lavaCore, 1);
-    b.px(Math.round((midX + nearWingX) / 2), Math.round((baseY - 6 + wingTipY) / 2), lavaHot);
+    // 3. 左右薄脆岩浆脉络双翼（按各自 z 深度排序，正/背视对称展翼）
+    for (const sSide of [-1, 1] as const) {
+      const root = rig.project(1, sSide * 4, 17);
+      const tipTop = rig.project(-5, sSide * 19, 29 - flap);
+      const tipMid = rig.project(-6, sSide * 16, 23 - flap * 0.8);
+      items.push({
+        z: (root.z + tipTop.z) * 0.5,
+        draw: () => {
+          b.line(root.x, root.y, tipTop.x, tipTop.y, sSide > 0 ? basaltHi : basaltDark, 3);
+          b.line(root.x, root.y + 1, tipMid.x, tipMid.y, sSide > 0 ? '#5c1d14' : '#451a13', 4);
+          b.line(root.x, root.y + 1, tipMid.x, tipMid.y - 1, lavaCore, 1);
+          b.px(Math.round((root.x + tipTop.x) * 0.5), Math.round((root.y + tipTop.y) * 0.5), lavaHot);
+        },
+      });
+    }
 
     // 4. 短粗四肢 + 赤红发烫爪尖
-    const legSwing = Math.round(Math.sin(t * 0.011) * 2);
-    b.rect(midX - dir * 6 - 2, baseY + 3 - legSwing, 5, 7, basaltDark);
-    b.px(midX - dir * 6 - 2, baseY + 10 - legSwing, clawHot);
-    b.px(midX - dir * 6, baseY + 10 - legSwing, lavaHot);
-    b.rect(midX + dir * 4 - 2, baseY + 3 + legSwing, 5, 7, basaltMid);
-    b.px(midX + dir * 4 - 1, baseY + 10 + legSwing, clawHot);
-    b.px(midX + dir * 4 + 1, baseY + 10 + legSwing, lavaHot);
-
-    // 5. 焦黑玄武岩躯干、龟裂纹路、短小背棘与偏薄透光腹部
-    b.ellipse(midX, baseY, 10.5, 7.2, basaltMid);
-    b.ellipse(midX - dir * 2, baseY - 2, 7.5, 4.5, basaltHi);
-    b.ellipse(midX + dir * 1, baseY + 3.5, 6.2, 3.2, lavaDeep);
-    b.ellipse(midX + dir * 1, baseY + 3.8, 4.0, 1.8, lavaCore);
-    b.px(midX + dir * 1, baseY + 3.5, lavaHot);
-    b.line(midX - 5, baseY - 3, midX + 3, baseY + 2, lavaCore, 1);
-    b.line(midX + 2, baseY - 4, midX - 2, baseY + 3, lavaDeep, 1);
-    b.px(midX - 1, baseY - 1, lavaHot);
-    for (let s = 0; s < 4; s++) {
-      const sx = midX - dir * (7 - s * 3);
-      const sy = baseY - 6 - (s % 2);
-      b.px(sx, sy, basaltDark);
-      b.px(sx, sy - 1, s % 2 === 0 ? lavaCore : basaltHi);
+    for (const [fLeg, sLeg, swing] of [
+      [5, -4.5, legSwing],
+      [5, 4.5, -legSwing],
+      [-5, -4.5, -legSwing],
+      [-5, 4.5, legSwing],
+    ] as const) {
+      const hip = rig.project(fLeg, sLeg, 10);
+      const foot = rig.project(fLeg + swing * 0.5, sLeg, 3 + swing * 0.4);
+      items.push({
+        z: hip.z,
+        draw: () => {
+          b.line(hip.x, hip.y, foot.x, foot.y, fLeg > 0 ? basaltMid : basaltDark, 4);
+          b.px(foot.x - 1, foot.y + 1, clawHot);
+          b.px(foot.x + 1, foot.y + 1, lavaHot);
+        },
+      });
     }
 
-    // 6. 幼龙头部、短钝龙角缠绕熔浆纹路、琥珀色灼热竖瞳与口鼻淡白烟缕
-    b.ellipse(headX, headY, 6.2, 5.0, basaltMid);
-    b.ellipse(headX + dir * 2, headY + 1, 3.8, 3.0, basaltDark);
-    b.px(headX - dir * 1, headY - 2, lavaCore);
-    b.px(headX - dir * 3, headY - 4, ashGrey);
-    const hornX = headX - dir * 3;
-    const hornY = headY - 4;
-    b.line(hornX, hornY, hornX - dir * 3, hornY - 4, basaltDark, 2);
-    b.px(hornX - dir * 1, hornY - 1, lavaCore);
-    b.px(hornX - dir * 2, hornY - 3, lavaHot);
-    if (pose.faceAlpha > 0.12) {
-      const eyeX = headX + dir * 3 + Math.round(ex * 0.4);
-      const eyeY = headY - 1;
-      b.rect(eyeX, eyeY - 1, 1, 3, amberEye);
-      b.px(eyeX, eyeY, lavaHot);
-    }
-    const puff = Math.floor((t / 150) % 8);
-    const snoutX = headX + dir * 6;
-    const snoutY = headY + 1;
-    b.px(snoutX + dir * (puff % 3), snoutY - puff, puff > 4 ? '#cbd5e1' : '#e2e8f0');
-    b.px(snoutX + dir * ((puff + 1) % 3) + 1, snoutY - puff - 1, '#94a3b8');
+    // 5. 焦黑玄武岩躯干 + 透光熔浆腹鳞 + 短背棘
+    const torso = rig.project(0, 0, 12);
+    const belly = rig.project(2, 0, 8.5);
+    items.push({
+      z: torso.z,
+      draw: () => {
+        drawSpineCapsule(b, rig, {
+          fFront: 7,
+          fRear: -7,
+          uFront: 13,
+          uRear: 11.5,
+          radiusX: rig.foreshortenX(7.2, 7.6),
+          radiusY: 6.4,
+          color: basaltMid,
+          hiColor: basaltHi,
+          segments: 4,
+        });
+        b.ellipse(belly.x, belly.y, rig.foreshortenX(5.4, 5.2), 2.8, lavaDeep);
+        b.ellipse(belly.x, belly.y, rig.foreshortenX(3.4, 3.2), 1.6, lavaCore);
+        b.px(belly.x, belly.y, lavaHot);
+        b.line(torso.x - 4, torso.y - 2, torso.x + 3, torso.y + 2, lavaCore, 1);
+        for (const fSpine of [-5, -1, 3]) {
+          const sp = rig.project(fSpine, 0, 18.5);
+          b.px(sp.x, sp.y, basaltDark);
+          b.px(sp.x, sp.y - 1, fSpine === -1 ? lavaCore : basaltHi);
+        }
+      },
+    });
 
-    // 7. 表层浮着细碎黑灰 + 滴落的岩浆接触空气凝成黑渣
-    for (let a = 0; a < 5; a++) {
-      const ax = midX - 11 + ((a * 5 + Math.floor(t / 260)) % 22);
-      const ay = baseY - 11 + ((a * 3 + Math.floor(t / 190)) % 14);
+    // 6. 幼龙头部 + 短钝熔浆双角 + 琥珀灼热竖瞳 + 口鼻淡白烟缕
+    const head = rig.project(9.5, 0, 21);
+    const snout = rig.project(14, 0, 19.5);
+    const hornL = rig.project(6.5, -3.2, 27);
+    const hornR = rig.project(6.5, 3.2, 27);
+    const eyeL = rig.project(11.5, -2.2, 21.8);
+    const eyeR = rig.project(11.5, 2.2, 21.8);
+    items.push({
+      z: head.z + 1.2,
+      draw: () => {
+        // 双熔浆角
+        for (const hp of [hornL, hornR]) {
+          b.line(head.x + Math.round((hp.x - head.x) * 0.4), head.y - 3, hp.x, hp.y, basaltDark, 2);
+          b.px(hp.x, hp.y, lavaHot);
+          b.px(Math.round((head.x + hp.x) * 0.5), Math.round((head.y + hp.y) * 0.5) - 1, lavaCore);
+        }
+        b.ellipse(head.x, head.y, rig.foreshortenX(6.0, 5.6), 4.8, basaltMid);
+        b.px(head.x, head.y - 2, lavaCore);
+        if (!rig.isBack) {
+          b.ellipse(snout.x, snout.y, rig.foreshortenX(3.6, 3.0), 2.8, basaltDark);
+          if (rig.isFaceFeatureVisible(11.5, -2.2, 9.5)) {
+            b.rect(eyeL.x, eyeL.y - 1, 1, 3, amberEye);
+            b.px(eyeL.x, eyeL.y, lavaHot);
+          }
+          if (rig.isFaceFeatureVisible(11.5, 2.2, 9.5)) {
+            b.rect(eyeR.x, eyeR.y - 1, 1, 3, amberEye);
+            b.px(eyeR.x, eyeR.y, lavaHot);
+          }
+          const puff = Math.floor((t / 150) % 7);
+          b.px(snout.x, snout.y - puff, puff > 3 ? '#cbd5e1' : '#e2e8f0');
+        }
+      },
+    });
+
+    flushDepthSorted(items);
+
+    // 7. 细碎黑灰 + 滴落岩浆凝成黑渣
+    for (let a = 0; a < 4; a++) {
+      const ax = midX - 10 + ((a * 5 + Math.floor(t / 260)) % 20);
+      const ay = 34 + Math.round(hover) + ((a * 3 + Math.floor(t / 190)) % 14);
       b.px(ax, ay, ashGrey);
     }
     const dropCycle = (t % 1600) / 1600;
-    const dropX = midX + dir * 2;
     if (dropCycle < 0.65) {
-      const dy = Math.round(baseY + 6 + (dropCycle / 0.65) * 14);
-      b.px(dropX, dy, lavaCore);
-      b.px(dropX, dy + 1, lavaHot);
+      const dy = Math.round(48 + hover + (dropCycle / 0.65) * 14);
+      b.px(belly.x, dy, lavaCore);
+      b.px(belly.x, dy + 1, lavaHot);
     } else {
-      const slagY = baseY + 20;
-      b.rect(dropX - 1, slagY, 3, 2, '#27272a');
-      b.px(dropX, slagY - 1, '#3f3f46');
+      const slagY = Math.round(62 + hover);
+      b.rect(belly.x - 1, slagY, 3, 2, '#27272a');
+      b.px(belly.x, slagY - 1, '#3f3f46');
     }
   } else if (opts.addId === 'yorsahj_blood') {
     // 六色软泥血滴：中型凝胶畸变史莱姆 · 圆润不规则团状 · 主色半透
@@ -3278,10 +3234,24 @@ export function renderDsPropPixel(
   propId: DsPropId,
   timeMs: number,
   scale = 2.2,
-  anchor: 'center' | 'bottom-center' = 'center'
+  anchor?: 'center' | 'bottom-center'
 ) {
   const W = 80;
   const H = 64;
+  const resolvedAnchor =
+    anchor ??
+    (propId === 'ds_pillar' || propId === 'ds_resonance_crystal' || propId === 'ds_ship_fire'
+      ? 'bottom-center'
+      : 'center');
+  const offsetY =
+    resolvedAnchor === 'bottom-center'
+      ? Math.round(
+          (H - (propId === 'ds_resonance_crystal' ? 61 : propId === 'ds_ship_fire' ? 54 : 53)) *
+            scale
+        )
+      : propId === 'ds_scorched_pit'
+        ? Math.round((H / 2 - 41) * scale)
+        : 0;
   const animBucket = computeAnimBucket(timeMs, 100, 12);
   const bucketTimeMs = animBucket * 100;
 
@@ -3292,11 +3262,11 @@ export function renderDsPropPixel(
     width: W,
     height: H,
     scale,
-    offsetY: anchor === 'bottom-center' && propId === 'ds_pillar' ? Math.round(11 * scale) : 0,
-    anchor,
+    offsetY,
+    anchor: resolvedAnchor,
     namespace: 'ds_prop',
     modelId: propId,
-    modelVersion: 'ds-prop-v2',
+    modelVersion: 'ds-prop-v3',
     variantKey: 'default',
     yawBucket: 0,
     animBucket,
@@ -3524,87 +3494,111 @@ export function renderDsPropPixel(
       }
     }
   } else if (propId === 'ds_ship_fire') {
-    // 独立模型：【飞艇火区】分段桁架蒙皮飞艇 + 巨大饱满氦气气囊包裹在骨架内部、轮廓舒展 + 尾部两个独立突出的发动机短舱爆炸起火
-    const t = timeMs;
-    const step = Math.floor(t / 115);
+    // 独立模型：【飞艇火区】坠落斜插起火的纸娃娃像素飞艇（斜栽撞地焦坑 + 断裂桁架与撕裂燃火气囊 + 倾斜尾翼短舱起火 + 滚滚黑烟与飞散火星）
+    const t = tBucket;
+    const step = Math.floor(t / 110);
+    const flick = step % 2;
 
     const zoneX = midX;
-    const hullY = 33;
-    const charBlack = '#141316';    // 焦黑底色与烧焦处
-    const hullWood = '#5c3a21';     // 枯木棕船身与吊舱/短舱木质结构
-    const woodDark = '#3b2312';     // 枯木棕暗部
-    const metalRib = '#475569';     // 金属桁架骨架
-    const metalHi = '#94a3b8';      // 金属桁架高光
-    const balloonMain = '#7c2d12';  // 巨大饱满氦气气囊深橙褐蒙皮
-    const balloonMid = '#c2410c';   // 气囊饱满中调
-    const balloonHi = '#ea580c';    // 气囊受光高亮
-    const flameOrange = '#f97316';  // 亮橙火焰
-    const flameBright = '#fde047';  // 炽亮焰心
-    const smokeGrey = '#52606d';    // 烟青灰浓烟
+    const charBlack = '#141316';
+    const hullWood = '#5c3a21';
+    const woodDark = '#3b2312';
+    const metalRib = '#475569';
+    const metalHi = '#94a3b8';
+    const balloonMain = '#7c2d12';
+    const balloonMid = '#c2410c';
+    const balloonHi = '#ea580c';
+    const flameRed = '#dc2626';
+    const flameOrange = '#f97316';
+    const flameBright = '#fde047';
+    const smokeGrey = '#52606d';
     const smokeLight = '#7b8794';
 
-    // 1. 舒展轮廓的巨大饱满氦气气囊（包裹在骨架内部，分段蒙皮鼓胀）
-    const bagLeft = zoneX - 24;
-    const bagRight = zoneX + 14;
-    const bagCenterX = (bagLeft + bagRight) * 0.5;
-    b.ellipse(bagCenterX, hullY - 4, 21, 10.5, balloonMain);
-    b.ellipse(bagCenterX - 2, hullY - 5, 17, 7.8, balloonMid);
-    b.ellipse(bagCenterX - 4, hullY - 7, 11.5, 4.4, balloonHi);
+    // 1. 地面坠毁焦黑撞击坑与散落断木/甲板碎屑（底部中心落在 y=54）
+    b.ellipse(zoneX + 2, 52, 29, 7.5, charBlack);
+    b.ellipse(zoneX + 3, 52, 23, 5.2, '#291d18');
+    b.ellipse(zoneX + 8, 51, 14, 3.2, '#7f1d1d');
+    b.rect(zoneX - 25, 52, 6, 2, woodDark);
+    b.rect(zoneX + 21, 51, 6, 2, charBlack);
+    b.line(zoneX - 18, 54, zoneX - 11, 51, hullWood, 2);
+    b.px(zoneX + 16, 54, flameOrange);
+    b.px(zoneX - 8, 54, flameRed);
 
-    // 2. 飞艇分段桁架蒙皮骨架（纵向主弦梁 + 分段肋环 + 斜撑桁架）
-    const segXs = [zoneX - 22, zoneX - 13, zoneX - 4, zoneX + 5, zoneX + 14];
-    b.line(zoneX - 24, hullY - 12, zoneX + 16, hullY - 11, metalHi, 2);
-    b.line(zoneX - 24, hullY + 4, zoneX + 16, hullY + 5, metalRib, 2);
-    b.line(zoneX - 26, hullY - 4, zoneX + 17, hullY - 3, woodDark, 2);
-    for (let i = 0; i < segXs.length; i++) {
-      const sx = segXs[i]!;
-      const topRibY = hullY - 12 + Math.abs(i - 2) * 1.2;
-      const botRibY = hullY + 5 - Math.abs(i - 2) * 1.0;
-      b.line(sx, topRibY, sx, botRibY, i % 2 === 0 ? metalHi : metalRib, 2);
-      if (i < segXs.length - 1) {
-        const nx = segXs[i + 1]!;
-        b.line(sx, topRibY + 1, nx, botRibY - 1, 'rgba(148, 163, 184, 0.55)', 1);
-        b.line(sx, botRibY - 1, nx, topRibY + 1, 'rgba(71, 85, 105, 0.55)', 1);
+    // 2. 斜栽扎入地面的飞艇艇身（艇尾翘起在左上，艇首斜插撞地于右下）
+    const noseX = zoneX + 18;
+    const noseY = 47;
+    const tailX = zoneX - 24;
+    const tailY = 27;
+    const dxShip = noseX - tailX;
+    const dyShip = noseY - tailY;
+
+    // 破裂撕开的巨型氦气气囊蒙皮（沿倾斜艇身分段铺绘）
+    for (let s = 0; s <= 12; s++) {
+      const f = s / 12;
+      const sx = Math.round(tailX + dxShip * f);
+      const sy = Math.round(tailY + dyShip * f);
+      const rEnv = Math.sin(Math.pow(f, 0.85) * Math.PI) * 9.5 + 3.2;
+      if (s === 6 || s === 7) {
+        // 中段撕裂焦黑破口，露出内部烈焰
+        b.ellipse(sx, sy, rEnv * 0.9, rEnv * 0.72, charBlack);
+        b.ellipse(sx, sy - 1, rEnv * 0.55, rEnv * 0.55, flameRed);
+      } else {
+        b.ellipse(sx, sy, rEnv, rEnv * 0.72, s > 8 ? charBlack : balloonMain);
+        if (s < 9) {
+          b.ellipse(sx - 1, sy - 2, rEnv * 0.72, rEnv * 0.45, balloonMid);
+          if (s % 2 === 0) b.px(sx - 2, sy - 3, balloonHi);
+        }
       }
     }
 
-    // 船身下方悬挂木质吊舱与尾翼安定面
-    b.rect(zoneX - 15, hullY + 7, 17, 5, hullWood);
-    b.hline(zoneX - 15, zoneX + 1, hullY + 7, woodDark);
-    b.line(zoneX - 24, hullY - 5, zoneX - 31, hullY - 12, metalRib, 2);
-    b.line(zoneX - 24, hullY - 2, zoneX - 31, hullY + 6, hullWood, 2);
+    // 3. 变形断裂的金属桁架骨架与倾斜吊舱
+    b.line(tailX - 1, tailY - 5, noseX + 1, noseY - 4, metalHi, 2);
+    b.line(tailX, tailY + 5, noseX - 2, noseY + 4, metalRib, 2);
+    for (let r = 0; r < 5; r++) {
+      const rf = (r + 1) / 6;
+      const rx = Math.round(tailX + dxShip * rf);
+      const ry = Math.round(tailY + dyShip * rf);
+      const bend = r === 2 ? 2 : 0;
+      b.line(rx - 2, ry - 7, rx + 2 + bend, ry + 6, r % 2 === 0 ? metalHi : metalRib, 2);
+    }
+    // 撞歪变形的木质吊舱
+    b.line(zoneX - 8, 39, zoneX + 10, 48, hullWood, 5);
+    b.line(zoneX - 8, 39, zoneX + 8, 47, woodDark, 2);
 
-    // 3. 飞艇尾部向外伸出的两个独立突出发动机短舱 + 爆炸起火
-    const flick = step % 2;
-    const nacelles: Array<{ nx: number; ny: number; side: number }> = [
-      { nx: zoneX - 29, ny: hullY - 7, side: -1 },
-      { nx: zoneX - 28, ny: hullY + 7, side: 1 },
-    ];
-    for (const [idx, nac] of nacelles.entries()) {
-      // 独立突出短舱支架与短舱外壳
-      b.line(zoneX - 21, hullY + nac.side * 4, nac.nx + 3, nac.ny, metalHi, 2);
-      b.rect(nac.nx - 5, nac.ny - 3, 9, 6, woodDark);
-      b.rect(nac.nx - 4, nac.ny - 2, 7, 4, hullWood);
-      b.rect(nac.nx - 5, nac.ny - 3, 3, 6, charBlack); // 爆炸烧焦破口
+    // 4. 翘起的断裂尾翼与冒火短舱
+    b.line(tailX, tailY, tailX - 8, tailY - 9, metalRib, 2);
+    b.line(tailX, tailY + 3, tailX - 7, tailY + 9, hullWood, 2);
+    const nacX = tailX - 3;
+    const nacY = tailY + 6;
+    b.rect(nacX - 4, nacY - 3, 8, 5, woodDark);
+    b.rect(nacX - 4, nacY - 3, 3, 5, charBlack);
+    b.ellipse(nacX - 3, nacY - flick, 4.2, 3.8, flameRed);
+    b.ellipse(nacX - 2, nacY - flick, 2.5, 2.2, flameOrange);
+    b.px(nacX - 2, nacY, flameBright);
 
-      // 短舱爆炸起火火球与外焰
-      const blastR = 4.2 + ((step + idx) % 2) * 1.1;
-      b.ellipse(nac.nx - 3, nac.ny - flick * nac.side * 0.6, blastR * 1.25, blastR * 1.05, '#dc2626');
-      b.ellipse(nac.nx - 3, nac.ny - flick * nac.side * 0.6, blastR * 0.85, blastR * 0.72, flameOrange);
-      b.ellipse(nac.nx - 2, nac.ny, blastR * 0.45, blastR * 0.4, flameBright);
-      b.px(nac.nx - 2, nac.ny, '#ffffff');
+    // 5. 艇首撞击点 + 中段破口熊熊烈火与滚滚浓烟
+    for (const [fx, fy, fr] of [
+      [zoneX + 1, 34, 5.8],
+      [noseX - 4, noseY - 3, 5.0],
+      [zoneX - 10, 46, 3.6],
+    ] as const) {
+      const hJit = flick * 1.4;
+      b.ellipse(fx, fy - hJit, fr, fr * 1.15, flameRed);
+      b.ellipse(fx, fy - 1 - hJit, fr * 0.7, fr * 0.85, flameOrange);
+      b.ellipse(fx, fy - hJit, fr * 0.4, fr * 0.5, flameBright);
+      b.px(fx, fy - 1 - hJit, '#ffffff');
     }
 
-    // 尾部爆炸浓烟翻卷与飞溅火星
-    for (let sm = 0; sm < 5; sm++) {
-      const rise = (step + sm * 2) % 10;
-      const sx = zoneX - 28 + Math.round(Math.sin(t * 0.005 + sm * 1.5) * 4.2);
-      const sy = hullY - 12 - rise * 1.4;
-      b.ellipse(sx, sy, 4.0 + rise * 0.22, 2.3, sm % 2 === 0 ? smokeGrey : smokeLight);
+    // 滚滚斜飘黑青浓烟与飞溅火星
+    for (let sm = 0; sm < 6; sm++) {
+      const rise = (step + sm * 2) % 11;
+      const sx = zoneX - 2 + Math.round(Math.sin(t * 0.005 + sm * 1.3) * 4) - rise * 0.7;
+      const sy = 28 - rise * 1.6;
+      b.ellipse(sx, sy, 4.2 + rise * 0.25, 2.4, sm % 2 === 0 ? smokeGrey : smokeLight);
     }
-    b.px(zoneX - 33, hullY - 11 - (step % 4), flameOrange);
-    b.px(zoneX - 31, hullY + 11 - ((step + 2) % 4), flameBright);
-    b.px(zoneX + 12, hullY - 9 - ((step + 1) % 4), flameOrange);
+    b.px(zoneX - 4, 21 - (step % 5), flameBright);
+    b.px(noseX - 6, 33 - ((step + 2) % 5), flameOrange);
+    b.px(tailX - 6, 17 - ((step + 3) % 4), flameBright);
   } else if (propId === 'ds_spine_plate') {
     // 独立模型：【龙背装甲】大型黑龙背部嵌合装甲（暗金属灰/熔岩橙红/焦黑、厚重分段合金板甲、粗大锈蚀铆钉入开裂焦黑鳞肉、熔蚀凹坑/撞击砸痕、甲缝流熔岩沿沟槽下淌、边缘翘起锋利、局部受热泛红、灼烧炭黑、顺背脊排布棘刺、裂隙间肌肉隆起、持续溢黑烟与热浪）
     const t = timeMs;
