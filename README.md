@@ -183,3 +183,20 @@ npm test --workspace=@cata-raid-sim/engine
 ## 📄 开源许可与致敬 (License & Credits)
 
 本项目为面向战术机制研究、AI 协同算法验证与混合权威网络同步架构展示的非商业开源致敬项目。《魔兽世界》(World of Warcraft) 及相关职业、副本与首领设定版权归 **Blizzard Entertainment (暴雪娱乐)** 所有。
+
+## 👤 作者与许可 (Author & License)
+
+- **作者 / Author**：[czr27](https://github.com/czr27)
+- **邮箱 / Email**：[czr27@qq.com](mailto:czr27@qq.com)
+- **GitHub**：https://github.com/czr27
+- **开源协议 / License**：[CC BY-NC-SA 4.0](./LICENSE)（署名-非商业性使用-相同方式共享 4.0 国际许可协议 / Attribution-NonCommercial-ShareAlike 4.0 International — **仅供个人学习与非商业用途，严禁任何商业使用 / Strictly for personal study and non-commercial use only**）
+
+## ☕ 支持与赞赏 (Support & Sponsor)
+
+如果这个项目对你有帮助，欢迎点亮右上角的 **⭐ Star** 支持一下！你的鼓励是持续维护与更新的最大动力。也欢迎通过微信扫码赞赏，请作者喝杯咖啡 ☕：
+
+If you find this project helpful, please consider giving it a **⭐ Star** in the top-right corner! You can also buy the author a coffee via WeChat Sponsor ☕:
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/czr27/.github/main/assets/wechat-sponsor.jpg" width="200" alt="微信赞赏码 / WeChat Sponsor QR Code" />
+</p>
